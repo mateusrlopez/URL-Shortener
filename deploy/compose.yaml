@@ -30,6 +30,9 @@ x-app: &app
 services:
   nginx:
     image: nginx:1.30.9-alpine3.24
+    labels:
+      # Set by `make up`, so that a changed nginx.conf recreates the container.
+      nginx.conf.sha256: ${NGINX_CONF_SHA256:-}
     ports:
       - "127.0.0.1:${NGINX_PORT:-8080}:80"
     volumes:
@@ -78,7 +81,7 @@ services:
         condition: service_healthy
 
   postgres:
-    image: postgres:19.0-alpine3.25
+    image: postgres:18.7-alpine3.25
     environment:
       # Local development values only.
       POSTGRES_USER: shortener
@@ -120,10 +123,21 @@ services:
       start_period: 30s
       start_interval: 500ms
 
-  # Holds the event stream and the rate limit counters: never evicts keys.
+  # Holds the event stream and the rate limit counters: never evicts keys, and
+  # persists with an append-only file synced every second, which replaces the
+  # periodic snapshots.
   redis-state:
     image: redis:8.12.2-alpine3.23
-    command: ["redis-server", "--maxmemory-policy", "noeviction"]
+    command:
+      - redis-server
+      - --maxmemory-policy
+      - noeviction
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --save
+      - ""
     volumes:
       - redis-state-data:/data
     healthcheck: *redis-healthcheck
