@@ -65,10 +65,10 @@ Almost entirely sequential. No parallel work before slice 04 is approved.
   - Depends on: 01
   - Owns: `.github/`
   - Verify: a PR with a broken test and another with outdated generated code both fail.
-- [ ] **04 · API contract** (approved by Mateus before any code uses it)
+- [x] **04 · API contract** (approved by Mateus before any code uses it)
   - Goal: `openapi.yaml` covering accounts, links and dashboard, with errors and pagination, plus Go and TypeScript generation.
   - Depends on: 01
-  - Owns: `api/`, generation configuration, the generated code step of the workflow in `.github/`
+  - Owns: `api/`, generation configuration, the generated code step and the Node setup of the workflow in `.github/`, the `generate` target of the `Makefile`, `web/package.json`, `web/package-lock.json`, `web/.gitignore`, the generated types in `web/src/api/`, the generated Go code in `server/internal/identity/`, `server/internal/links/` and `server/internal/metrics/`, `server/internal/platform/problem/`, and `server/go.mod` and `server/go.sum` for what the generated code needs
   - Verify: `make generate` leaves no diff, and every API criterion has a matching operation. The CI step becomes unconditional, so a missing `generate` target fails CI.
 - [ ] **05 · Minimal web app**
   - Goal: React with routes, layout, generated API client, error handling and test setup.
