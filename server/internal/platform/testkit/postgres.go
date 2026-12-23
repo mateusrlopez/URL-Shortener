@@ -2,9 +2,7 @@ package testkit
 
 import (
 	"context"
-	"fmt"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -108,11 +106,7 @@ func startSharedPostgres() (*postgresServer, error) {
 		return nil, err
 	}
 
-	root, err := serverDir()
-	if err != nil {
-		return nil, fmt.Errorf("find the migrations: %w", err)
-	}
-	if err := applyMigrations(ctx, postgresDSN(address, templateDatabase), filepath.Join(root, "migrations")); err != nil {
+	if err := migrateTemplate(ctx, address); err != nil {
 		return nil, err
 	}
 

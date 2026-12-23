@@ -22,6 +22,9 @@
 // with "too many clients". Redis has one container for each server in use at
 // the same time, kept for the next test.
 //
+// A test that stops, pauses or restarts a server asks for one of its own, with
+// DedicatedPostgres, DedicatedRedisCache or DedicatedRedisState.
+//
 // The testcontainers reaper removes the containers after the run, also after a
 // panic, a timeout or an interruption.
 package testkit
