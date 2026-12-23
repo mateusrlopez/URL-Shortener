@@ -1,0 +1,7 @@
+# Only what deploy/Dockerfile copies.
+*
+!server/go.mod
+!server/go.sum
+!server/cmd
+!server/internal
+!server/migrations

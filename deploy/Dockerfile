@@ -1,0 +1,30 @@
+# Build context: the repository root. Targets: server and migrate.
+
+FROM golang:1.27.5-alpine3.25 AS build-server
+WORKDIR /src
+COPY server/go.mod server/go.sum ./
+RUN go mod download
+COPY server/cmd ./cmd
+COPY server/internal ./internal
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
+
+# goose is pinned here and is not a dependency of the server module. The tags
+# leave out the drivers of other databases.
+FROM golang:1.27.5-alpine3.25 AS build-goose
+RUN CGO_ENABLED=0 GOBIN=/out go install -trimpath -ldflags="-s -w" \
+    -tags="no_clickhouse no_libsql no_mssql no_mysql no_sqlite3 no_vertica no_ydb" \
+    github.com/pressly/goose/v3/cmd/goose@v3.30.2
+
+FROM alpine:3.25.1 AS migrate
+COPY --from=build-goose /out/goose /usr/local/bin/goose
+COPY server/migrations /migrations
+ENV GOOSE_MIGRATION_DIR=/migrations
+USER 65532:65532
+ENTRYPOINT ["goose"]
+CMD ["up"]
+
+FROM alpine:3.25.1 AS server
+COPY --from=build-server /out/server /usr/local/bin/server
+USER 65532:65532
+# Exec form, so that SIGTERM reaches the server itself.
+ENTRYPOINT ["/usr/local/bin/server"]
