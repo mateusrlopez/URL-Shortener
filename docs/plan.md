@@ -94,13 +94,13 @@ Sequential. Can run in parallel with phase C.
 - [ ] **10 · Redirect from the database**
   - Goal: `links` and `alias_claims` tables, link resolution, `302`, `404` and `410` responses, and a seed command for 100,000 links.
   - Depends on: 06, 07
-  - Owns: `server/internal/links/` (reads and schema), `server/internal/redirect/`, its migration in `server/migrations/`, and `server/cmd/seed/`
+  - Owns: `server/internal/links/` (reads and schema), `server/internal/redirect/`, its migration in `server/migrations/`, `server/cmd/seed/`, the seed binary in `deploy/Dockerfile`, and the `seed` target of the `Makefile`
   - Criteria: AC-RED-01 to AC-RED-06, AC-RED-08, AC-RED-10
   - Verify: integration tests for each state, and an indexed query plan with 100,000 links.
 - [ ] **11 · Load and baseline**
-  - Goal: the three k6 scenarios and the report, run against the version without a cache.
+  - Goal: the three k6 scenarios and the report, run against the version without a cache. Usage of each PostgreSQL pool in `/metrics`, to read the baseline.
   - Depends on: 10
-  - Owns: `load/`
+  - Owns: `load/`, and the pool metrics in `server/internal/platform/observability/` and `server/cmd/server/`
   - Criteria: AC-LOD-04, AC-LOD-05 (partial)
   - Verify: `make load` produces the report, and the baseline is saved in `load/results/`. Missing the target does not block this slice.
 - [ ] **12 · Link cache**
@@ -158,7 +158,7 @@ Sequential. Can run in parallel with phases A and B.
 - [ ] **30 · Sign-up and verification**
   - Goal: accounts, Argon2id with limited concurrency, verification email and resend.
   - Depends on: 04, 06, 07
-  - Owns: `server/internal/identity/`, its migration in `server/migrations/`, the email and public address settings in `server/internal/platform/config/` and `deploy/compose.yaml`, `server/go.mod` and `server/go.sum` for Argon2id, and one sentence in [ADR 0006](adr/0006-authentication.md) naming the library
+  - Owns: `server/internal/identity/`, its migration in `server/migrations/`, the email and public address settings in `server/internal/platform/config/` and `deploy/compose.yaml`, the validation of `DATABASE_URL`, reduced to the URL form, `server/go.mod` and `server/go.sum` for Argon2id, and one sentence in [ADR 0006](adr/0006-authentication.md) naming the library
   - Criteria: AC-AUT-01, AC-AUT-02, AC-AUT-03 (partial), AC-AUT-13 (partial)
   - Verify: the link arrives in Mailpit, works once and expires.
 - [ ] **31 · Login and sessions**
