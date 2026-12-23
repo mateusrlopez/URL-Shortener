@@ -282,6 +282,62 @@ func TestRunRefusesInvalidConfiguration(t *testing.T) {
 	}
 }
 
+func TestServeStopsWhenAListenerDies(t *testing.T) {
+	listeners := map[string]func(*app) net.Listener{
+		"public":   func(a *app) net.Listener { return a.publicListener },
+		"internal": func(a *app) net.Listener { return a.internalListener },
+	}
+	for name, listener := range listeners {
+		t.Run(name, func(t *testing.T) {
+			s := start(t, waitLimit, nil)
+			// Both servers are running.
+			get(t, s.client, s.publicURL+"/healthz")
+			get(t, s.client, s.metricURL+"/metrics")
+
+			if err := listener(s.app).Close(); err != nil {
+				t.Fatalf("close listener: %v", err)
+			}
+
+			if err := receive(t, s.done); !errors.Is(err, net.ErrClosed) {
+				t.Errorf("serve = %v, want the listener's error", err)
+			}
+		})
+	}
+}
+
+func TestListenReleasesPublicPortWhenMetricsPortFails(t *testing.T) {
+	// A port that was just free, so that it can be checked afterwards.
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	publicAddr := probe.Addr().String()
+	if err := probe.Close(); err != nil {
+		t.Fatalf("close probe: %v", err)
+	}
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("occupy a port: %v", err)
+	}
+	defer func() { _ = busy.Close() }()
+
+	a := newApp(config.Config{
+		HTTPAddr:    publicAddr,
+		MetricsAddr: busy.Addr().String(),
+	}, slog.New(slog.DiscardHandler))
+	if err := a.listen(t.Context()); err == nil {
+		t.Fatal("listen with the metrics port in use succeeded")
+	}
+
+	again, err := net.Listen("tcp", publicAddr)
+	if err != nil {
+		t.Fatalf("the public port was not released: %v", err)
+	}
+	if err := again.Close(); err != nil {
+		t.Errorf("close: %v", err)
+	}
+}
+
 func TestListenFailsOnPortInUse(t *testing.T) {
 	s := start(t, waitLimit, nil)
 	a := newApp(config.Config{

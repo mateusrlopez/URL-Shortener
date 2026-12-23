@@ -108,13 +108,15 @@ func TestLabelsAndLogsDoNotCarryClientInput(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.target, nil)
 			req.RemoteAddr = "203.0.113.7:1234"
 			req.Header.Set("Cookie", "session=private-cookie")
+			req.Header.Set("Authorization", "Bearer private-authorization")
+			req.Header.Set("X-Forwarded-For", "198.51.100.9")
 
 			_, log, metrics := instrumented(t, mux, req)
 
 			if !strings.Contains(metrics, tt.series) {
 				t.Errorf("missing series %s in:\n%s", tt.series, metrics)
 			}
-			for _, secret := range []string{"private", "PRIVATE", "203.0.113.7"} {
+			for _, secret := range []string{"private", "PRIVATE", "203.0.113.7", "198.51.100.9"} {
 				if strings.Contains(log, secret) || strings.Contains(metrics, secret) {
 					t.Errorf("%q reached the log or the metrics: %s", secret, log)
 				}
