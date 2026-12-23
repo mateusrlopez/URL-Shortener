@@ -43,7 +43,7 @@ The graph is a summary. The dependencies in each slice are what counts.
 
 Almost entirely sequential. No parallel work before slice 04 is approved.
 
-- [ ] **00 · Tag and cleanup**
+- [x] **00 · Tag and cleanup**
   - Goal: tag the current state as `v1-legacy`, then remove the old code. Keep `docs/`, `AGENTS.md` and `CLAUDE.md`.
   - Depends on: nothing
   - Owns: entire repository
