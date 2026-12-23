@@ -1,0 +1,140 @@
+package links
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mateusrlopez/URL-Shortener/server/internal/links/internal/db"
+)
+
+// ID is the UUID of a link or of its owner.
+type ID [16]byte
+
+// Target is what an address leads to. It says nothing about whether the link
+// still redirects: the caller decides that from the two times, when it answers.
+type Target struct {
+	LinkID      ID
+	Destination string
+	// ExpiresAt is nil when the link never expires.
+	ExpiresAt *time.Time
+	// DeactivatedAt is nil while the link is not deactivated.
+	DeactivatedAt *time.Time
+}
+
+// ErrNotFound means that no link has the address.
+var ErrNotFound = errors.New("link not found")
+
+// Store reads and writes the links in PostgreSQL. Its errors never carry a key,
+// an alias or a destination.
+type Store struct{ queries *db.Queries }
+
+// NewStore returns a Store that uses pool.
+func NewStore(pool *pgxpool.Pool) *Store { return &Store{queries: db.New(pool)} }
+
+// ResolveKey returns the link of a key, which is case-sensitive. A key that
+// cannot exist is ErrNotFound without a read of the database.
+func (s *Store) ResolveKey(ctx context.Context, key string) (Target, error) {
+	if !validKey(key) {
+		return Target{}, ErrNotFound
+	}
+	row, err := s.queries.GetByKey(ctx, key)
+	if err != nil {
+		return Target{}, readError("resolve a key", err)
+	}
+	return Target{
+		LinkID:        ID(row.ID.Bytes),
+		Destination:   row.Destination,
+		ExpiresAt:     row.ExpiresAt,
+		DeactivatedAt: row.DeactivatedAt,
+	}, nil
+}
+
+// ResolveAlias returns the link that holds an alias, in any case. An alias that
+// cannot exist is ErrNotFound without a read of the database.
+func (s *Store) ResolveAlias(ctx context.Context, alias string) (Target, error) {
+	// Checked before lowering the case, which would turn some letters outside
+	// ASCII into ASCII ones.
+	if !validAlias(alias) {
+		return Target{}, ErrNotFound
+	}
+	row, err := s.queries.GetByAlias(ctx, strings.ToLower(alias))
+	if err != nil {
+		return Target{}, readError("resolve an alias", err)
+	}
+	return Target{
+		LinkID:        ID(row.ID.Bytes),
+		Destination:   row.Destination,
+		ExpiresAt:     row.ExpiresAt,
+		DeactivatedAt: row.DeactivatedAt,
+	}, nil
+}
+
+// KeyLink is a link with a key that the caller chose.
+type KeyLink struct {
+	Key         string
+	Destination string
+}
+
+// InsertMissingKeyLinks creates, in one statement, the links whose key no link
+// has yet, and returns how many it created. A link that already has one of the
+// keys is left as it is. It serves the seed command: links that users create
+// get a random key.
+func (s *Store) InsertMissingKeyLinks(ctx context.Context, owner ID, links []KeyLink) (int64, error) {
+	params := db.InsertMissingKeyLinksParams{
+		OwnerID:      pgtype.UUID{Bytes: owner, Valid: true},
+		Keys:         make([]string, len(links)),
+		Destinations: make([]string, len(links)),
+	}
+	for i, link := range links {
+		params.Keys[i], params.Destinations[i] = link.Key, link.Destination
+	}
+	created, err := s.queries.InsertMissingKeyLinks(ctx, params)
+	if err != nil {
+		return 0, fmt.Errorf("insert links: %w", err)
+	}
+	return created, nil
+}
+
+func readError(doing string, err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	return fmt.Errorf("%s: %w", doing, err)
+}
+
+// A key has 7 base62 characters (AC-LNK-02).
+func validKey(key string) bool {
+	if len(key) != 7 {
+		return false
+	}
+	for i := range len(key) {
+		if !isBase62(key[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// An alias has 3 to 32 ASCII letters, digits and hyphens (AC-ALI-02).
+func validAlias(alias string) bool {
+	if len(alias) < 3 || len(alias) > 32 {
+		return false
+	}
+	for i := range len(alias) {
+		if !isBase62(alias[i]) && alias[i] != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func isBase62(c byte) bool {
+	return '0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z'
+}
