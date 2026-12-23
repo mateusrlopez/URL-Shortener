@@ -35,7 +35,7 @@ paths:
       tags: [identity]
       summary: Sign up
       description: |
-        Creates an account and sends a verification link, single use and valid
+        Creates one account and sends a verification link, single use and valid
         for 24 h. The response is the same whether or not the email already has
         an account.
 
