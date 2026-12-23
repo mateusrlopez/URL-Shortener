@@ -13,6 +13,7 @@ Agents write both the code and the tests. An agent that misunderstands a require
 - Unit tests only for pure logic, such as IP masking, validation and the circuit breaker.
 - Few end-to-end tests, with Playwright. Vitest for interface logic and components.
 - Each test of a criterion cites its ID.
+- The interface is linted with **ESLint**, and its components are tested with **Testing Library** on **jsdom**.
 
 **Load**
 - k6 in a container, with a constant arrival rate.
