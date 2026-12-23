@@ -1,0 +1,235 @@
+# Architecture
+
+Describes **how** the system meets the [requirements](requirements.md). Reasons and alternatives are in the [ADRs](#decisions).
+
+Values marked † are starting points to calibrate with measurements. Changing them does not need a new ADR.
+
+## Overview
+
+```mermaid
+flowchart LR
+    B[Browser] --> N[NGINX]
+    N -->|app.localhost| W[React SPA]
+    N -->|app.localhost/api<br/>s.localhost| S1[Go 1]
+    N -->|app.localhost/api<br/>s.localhost| S2[Go 2]
+    S1 & S2 --> RC[(redis-cache<br/>links)]
+    S1 & S2 --> RS[(redis-state<br/>stream and limits)]
+    S1 & S2 --> P[(PostgreSQL)]
+    S1 & S2 --> M[Mailpit]
+```
+
+| Component | Role |
+|---|---|
+| **NGINX** | Serves the SPA, separates the domains, balances instances and sets the client IP |
+| **Go** | Modular monolith. All instances are identical and also consume events |
+| **PostgreSQL** | Source of truth |
+| **redis-cache** | Link cache. Can lose everything. Evicts keys when memory runs out |
+| **redis-state** | Event stream and rate limit counters. Never evicts keys (`noeviction`) |
+| **Mailpit** | Receives email in the local environment |
+
+## Modules
+
+```mermaid
+flowchart TD
+    redirect -->|resolves link| links
+    redirect -->|records visit| metrics
+    metrics -->|checks owner| links
+    links -->|authenticated, verified account| identity
+```
+
+| Module | Responsibility | Tables |
+|---|---|---|
+| `identity` | Accounts, passwords, sessions, email | `users`, `sessions`, `refresh_tokens`, `email_tokens` |
+| `links` | Creation, aliases, expiration, deactivation | `links`, `alias_claims` |
+| `redirect` | Hot path: cache, circuit breaker, response | None |
+| `metrics` | Buffer, stream, storage, retention, dashboard | `access_events`, `link_totals` |
+
+**Boundary rules**
+
+1. A module never reads or writes another module's table. It uses the owning module's Go API.
+2. There are no foreign keys between tables of different modules.
+3. Dependencies follow the arrows above, without cycles.
+4. Interfaces exist only where there is more than one implementation or a module boundary, and are declared by the consumer.
+5. `platform` holds infrastructure without business rules and imports no module.
+
+## Repository layout
+
+```text
+api/openapi.yaml          contract, written by hand
+server/
+  cmd/server/             wiring and lifecycle
+  internal/identity/      each module holds its queries.sql and generated code
+  internal/links/
+  internal/redirect/
+  internal/metrics/
+  internal/platform/      config, http, postgres, redis, rate limit, observability
+  migrations/             goose SQL, with timestamped names
+web/                      React SPA
+load/                     k6 scenarios and report
+deploy/                   Compose, NGINX, blocklist
+docs/
+```
+
+## Flows
+
+### Redirect
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant G as Go
+    participant R as redis-cache
+    participant P as PostgreSQL
+    C->>G: GET /{key} or /a/{alias}
+    G->>R: GET, short timeout
+    alt cached
+        R-->>G: link
+    else missing, or circuit open
+        G->>P: read, within the concurrency limit
+        P-->>G: link
+        G->>R: SET, with the remaining lifetime
+    end
+    G->>G: check expiration and deactivation
+    G->>G: if 302, try to buffer the event, never waiting
+    G-->>C: 302, 404, 410 or 503
+```
+
+- **Cache lifetime:** 5 s counted from the **start** of the database read. If the read took 1 s, 4 s remain. This satisfies AC-RED-07 without invalidation.
+- **Cache content:** link ID, destination, expiration and deactivation times. Expiration is checked on every visit.
+- **Cache keys:** separate prefixes for keys and aliases. Each link has a single address, so it takes a single entry.
+- **Unknown addresses** are not cached.
+- **Identical concurrent reads** within an instance are merged, so a popular link expiring from the cache does not cause a burst on the database.
+- **Circuit breaker:** opens after consecutive `redis-cache` failures and probes again after a pause.
+
+### Events
+
+```mermaid
+flowchart LR
+    H[Redirect] -->|never blocks| Q[Buffer<br/>10,000 †]
+    Q -->|batch: 500 or 100 ms †| S[Stream<br/>cap 100,000]
+    S -->|batch: 1,000 or 500 ms †| K[Consumer]
+    K -->|one transaction| E[(access_events)]
+    K -->|same transaction| T[(link_totals)]
+    Q -.->|full| D[Counted drop]
+    S -.->|full or down| D
+    K -.->|repeated failure| D
+```
+
+1. The redirect creates the event with a UUID and timestamp and tries to buffer it. If the buffer is full, the event is dropped and counted.
+2. A script in `redis-state` checks the stream size and publishes the batch atomically. Anything over the cap is rejected and counted. Native trimming (`MAXLEN`) is not used, because it would hide drops.
+3. The consumer extracts referrer domain, browser, operating system and device.
+4. In one transaction, it inserts the events, ignoring duplicates, and adds **only the inserted rows** to the totals. Totals are updated in link ID order to avoid deadlocks between consumers.
+5. After the commit, it acknowledges and deletes the messages. Stream size therefore equals pending events.
+6. Another consumer takes over the messages of one that crashed. After 5 † failed deliveries with the database available, a message is dropped and counted.
+
+Referrer and user agent are truncated to 2,048 and 512 † characters.
+
+### Authentication
+
+- **Access token:** 15-minute JWT signed with HS256, carrying account and session. Validated without a database read.
+- **Refresh token:** random value, stored as a hash and sent only to the authentication routes.
+- **Refresh:** issues a new token and marks the previous one as used. If presented again within 10 s, the previous one yields another token for the same session. After that, the session is revoked.
+- **Cookies:** `HttpOnly`, `Secure`, `SameSite=Lax`, host-only on `app.localhost` (no `Domain` attribute). They never reach `s.localhost`.
+- **Verified account:** read from the database when creating a link, never taken from the JWT.
+- **Argon2id:** concurrent computations are limited, so logins do not take the redirect's CPU.
+- **Email links:** open an SPA page that confirms with `POST`, so an automatic preview does not consume the token.
+
+### Aliases
+
+`alias_claims` has one row per alias, with its current link and the time it becomes available:
+
+| Situation | Available at |
+|---|---|
+| Active, no expiration | Never |
+| Active, with expiration | Expiration + 90 days |
+| Deactivated before expiring | Deactivation + 90 days |
+
+Creation inserts the row, or takes over an existing one only if its date has passed, in a single atomic statement. No periodic task is needed. Until someone takes the alias, it keeps returning `410`.
+
+## Data model
+
+```mermaid
+erDiagram
+    users ||--o{ sessions : has
+    sessions ||--o{ refresh_tokens : rotates
+    users ||--o{ email_tokens : receives
+    links ||--o| alias_claims : holds
+    links ||..o{ access_events : "no FK"
+    links ||..o| link_totals : "no FK"
+```
+
+| Table | Key points |
+|---|---|
+| `users` | Unique normalized email, verification time |
+| `sessions` | Start, last use, revocation |
+| `refresh_tokens` | Unique hash, session, time of use |
+| `email_tokens` | Hash, purpose, expiration, time of use |
+| `links` | Nullable `key` and `alias`, with a constraint requiring **exactly one**. `key` is unique and case-sensitive. `alias` repeats across successive links. Also owner, destination, expiration, deactivation |
+| `alias_claims` | Lowercase alias as primary key. Resolves an alias to its current link |
+| `access_events` | Partitioned by day (UTC). Primary key: event time and event ID. Index: link and time |
+| `link_totals` | Total and last visit, permanent |
+
+All timestamps use `timestamptz` in UTC.
+
+**Partitions** are created 7 days ahead and dropped once all their content is over 30 days old. The routine runs at startup and every hour †, guarded by an advisory lock.
+
+## PostgreSQL connections
+
+Each instance has three pools. Their sum across instances must stay below the database limit.
+
+| Pool | Use | Size † | Time limit † |
+|---|---|---|---|
+| Redirect | Resolving links | 10 | 500 ms |
+| Management | Accounts, links, dashboard | 10 | 5 s |
+| Events | Storage and retention | 4 | 10 s |
+
+## Failure behavior
+
+| Failure | Redirect | Metrics | Management |
+|---|---|---|---|
+| `redis-cache` | PostgreSQL, `503` for the excess | Normal | Normal |
+| `redis-state` | Normal | Drops and counts | Local limit per instance |
+| PostgreSQL | Cache for up to 5 s, then `503` | Pile up in the stream up to the cap | Unavailable |
+| One Go instance | The other takes over | Loses only its buffer | The other takes over |
+| Mailpit | Normal | Normal | Account is created, email can be resent |
+
+`/healthz` says the process is alive. `/readyz` fails only during startup and shutdown: if it depended on the database, an outage would remove instances that can still answer from the cache.
+
+## API
+
+- The contract lives in `api/openapi.yaml` and is written before the implementation. Go and TypeScript types are generated from it.
+- Prefix `/api/v1`, only on `app.localhost`. The `s.localhost` routes are not part of the contract.
+- Errors use `application/problem+json` with a stable code for the interface.
+- Lists use an opaque cursor.
+
+## Observability
+
+JSON logs with a request ID and without passwords, tokens, cookies or IPs. `/metrics` is on an internal port of each instance and includes at least:
+
+- Redirect latency and count by result
+- Cache hits and misses, and circuit breaker state
+- Reads refused by the concurrency limit
+- Drops by location (`buffer`, `stream`, `consumer`) and reason
+- Pending, stored and duplicate events
+- Usage of each pool
+
+## Configuration
+
+All through environment variables, validated at startup. The blocklist is a file with one domain per line. Ports and the Compose project name are configurable, so worktrees can run at the same time.
+
+## Decisions
+
+| ADR | Decision |
+|---|---|
+| [0001](adr/0001-modular-monolith.md) | Modular monolith by domain |
+| [0002](adr/0002-multiple-instances.md) | Multiple instances and shared state |
+| [0003](adr/0003-link-cache.md) | Link cache and failure behavior |
+| [0004](adr/0004-event-pipeline.md) | Event pipeline with Redis Streams |
+| [0005](adr/0005-event-model-privacy.md) | Event model, retention and privacy |
+| [0006](adr/0006-authentication.md) | JWT and refresh token in cookies |
+| [0007](adr/0007-rate-limit.md) | Distributed rate limit with a local fallback |
+| [0008](adr/0008-keys-and-aliases.md) | Random keys, aliases and cooldown |
+| [0009](adr/0009-data-access.md) | PostgreSQL with sqlc, pgx and goose |
+| [0010](adr/0010-api-contract-frontend.md) | OpenAPI first and a React SPA |
+| [0011](adr/0011-testing-load-observability.md) | Testing, load and observability |
+| [0012](adr/0012-agent-workflow.md) | Agent workflow and integration |

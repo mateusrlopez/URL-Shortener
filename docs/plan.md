@@ -1,0 +1,270 @@
+# Implementation plan
+
+Small slices, each fitting in one PR and leaving `master` working. Criteria are in [requirements.md](requirements.md), and the design is in [architecture.md](architecture.md).
+
+## How to run a slice
+
+1. Confirm that every dependency is merged into `master`.
+2. Create the worktree and the branch `slice/NN-short-name`.
+3. The implementer delivers code, tests citing the `AC` IDs, and a passing `make check`.
+4. A different agent reviews the PR against the criteria and the module boundaries.
+5. Mateus approves and merges. The slice is then checked off below.
+
+**Conflict rules**
+
+- At most three worktrees at a time, each with its own ports and Compose project name.
+- `api/openapi.yaml` only changes in its own slice, approved by Mateus. If a slice needs a change, it stops and asks.
+- Each slice changes only the paths it owns, plus its one-line registration in `server/cmd/server/`.
+- Merged migrations are never edited.
+- After a rebase, generated code is regenerated, never merged by hand.
+- The load test runs alone on the machine.
+
+**Complete and partial criteria:** when a criterion appears in more than one slice, the last one must verify it in full.
+
+## Order
+
+```mermaid
+flowchart LR
+    F[0 Foundation] --> A[A Redirect]
+    F --> C[C Identity]
+    F --> W[F Web]
+    A --> B[B Events]
+    A --> D[D Links]
+    C --> D
+    B --> E[E Dashboard API]
+    D --> E
+    E --> W
+    W --> G[G Closing]
+```
+
+The graph is a summary. The dependencies in each slice are what counts.
+
+## Phase 0: Foundation
+
+Almost entirely sequential. No parallel work before slice 04 is approved.
+
+- [ ] **00 · Tag and cleanup**
+  - Goal: tag the current state as `v1-legacy`, then remove the old code. Keep `docs/`, `AGENTS.md` and `CLAUDE.md`.
+  - Depends on: nothing
+  - Owns: entire repository
+  - Verify: the tag points to the old code, and only documents and Git files remain. Pushing the tag needs Mateus's approval.
+- [ ] **01 · Minimal server**
+  - Goal: validated configuration, JSON logs, `/healthz`, `/readyz`, `/metrics` on an internal port, graceful shutdown, and a Makefile with `check` and `test`.
+  - Depends on: 00
+  - Owns: `server/`, `Makefile`
+  - Criteria: AC-OPS-07, AC-OPS-08 (partial)
+  - Verify: invalid configuration prevents startup, and an in-flight request finishes during shutdown.
+- [ ] **02 · Local environment**
+  - Goal: Compose with NGINX, two Go instances, PostgreSQL, both Redis instances, Mailpit and the migration step.
+  - Depends on: 01
+  - Owns: `deploy/`, `server/migrations/`
+  - Criteria: AC-OPS-09 (partial), AC-OPS-10, AC-OPS-08 (`/metrics` not exposed)
+  - Verify: `make up` from a clean clone, both domains respond, and both instances receive traffic.
+- [ ] **03 · CI**
+  - Goal: GitHub Actions with lint, tests, build and a check that generated code is current.
+  - Depends on: 01
+  - Owns: `.github/`
+  - Verify: a PR with a broken test and another with outdated generated code both fail.
+- [ ] **04 · API contract** (approved by Mateus before any code uses it)
+  - Goal: `openapi.yaml` covering accounts, links and dashboard, with errors and pagination, plus Go and TypeScript generation.
+  - Depends on: 01
+  - Owns: `api/`, generation configuration
+  - Verify: `make generate` leaves no diff, and every API criterion has a matching operation.
+- [ ] **05 · Minimal web app**
+  - Goal: React with routes, layout, generated API client, error handling and test setup.
+  - Depends on: 02, 04
+  - Owns: `web/`
+  - Criteria: AC-WEB-05
+  - Verify: reloading an internal route through NGINX works.
+- [ ] **06 · Integration test base**
+  - Goal: helpers for PostgreSQL and Redis with testcontainers, migrations applied, and isolation between tests.
+  - Depends on: 02
+  - Owns: `server/internal/platform/testkit/`
+  - Verify: two test packages run in parallel without interfering, locally and in CI.
+
+## Phase A: Redirect
+
+Sequential. Can run in parallel with phase C.
+
+- [ ] **10 · Redirect from the database**
+  - Goal: `links` and `alias_claims` tables, link resolution, `302`, `404` and `410` responses, and a seed command for 100,000 links.
+  - Depends on: 06
+  - Owns: `server/internal/links/` (reads and schema), `server/internal/redirect/`
+  - Criteria: AC-RED-01 to AC-RED-06, AC-RED-08, AC-RED-10
+  - Verify: integration tests for each state, and an indexed query plan with 100,000 links.
+- [ ] **11 · Load and baseline**
+  - Goal: the three k6 scenarios and the report, run against the version without a cache.
+  - Depends on: 10
+  - Owns: `load/`
+  - Criteria: AC-LOD-04, AC-LOD-05 (partial)
+  - Verify: `make load` produces the report, and the baseline is saved in `load/results/`. Missing the target does not block this slice.
+- [ ] **12 · Link cache**
+  - Goal: cache in `redis-cache` with a 5 s lifetime and merged identical reads.
+  - Depends on: 11
+  - Owns: `server/internal/redirect/`
+  - Criteria: AC-RED-07, AC-RED-08, AC-RED-09, AC-OPS-03
+  - Verify: a slow database read does not extend the 5 s, and the report compares with the baseline (see [ADR 0003](adr/0003-link-cache.md)).
+- [ ] **13 · Circuit breaker and read limit**
+  - Goal: continue without `redis-cache`, with controlled degradation.
+  - Depends on: 12
+  - Owns: `server/internal/redirect/`
+  - Criteria: AC-OPS-01, AC-OPS-02
+  - Verify: stop and restart Redis under load, with no restart of the server.
+
+## Phase B: Events
+
+20 and 21 can run in parallel, using the event format defined in the architecture.
+
+- [ ] **20 · Idempotent event storage**
+  - Goal: partitioned table, totals, attribute extraction and batch insertion. Startup creates the partitions it needs.
+  - Depends on: 10
+  - Owns: `server/internal/metrics/store/`
+  - Criteria: AC-EVT-02, AC-EVT-05
+  - Verify: the same batch, inserted twice and concurrently, adds to the total once and causes no deadlock.
+- [ ] **21 · Buffer and publishing**
+  - Goal: capture on redirect, bounded buffer, and capped batch publishing.
+  - Depends on: 13
+  - Owns: `server/internal/metrics/ingest/`, capture point in `redirect`
+  - Criteria: AC-EVT-01, AC-EVT-03, AC-EVT-06 (partial), AC-EVT-07, AC-OPS-04, AC-OPS-07
+  - Verify: with the stream full or `redis-state` stopped, redirects stay normal and the drop count is exact.
+- [ ] **22 · Consumers**
+  - Goal: consumer group, acknowledgment after commit, recovery of abandoned messages, and dropping of messages that always fail.
+  - Depends on: 20, 21
+  - Owns: `server/internal/metrics/consume/`
+  - Criteria: AC-EVT-04, AC-EVT-05, AC-EVT-06, AC-EVT-08
+  - Verify: kill an instance mid-batch and compare events published with events stored.
+- [ ] **23 · Partitions and retention**
+  - Goal: periodic creation and removal of partitions, guarded by an advisory lock.
+  - Depends on: 20
+  - Owns: `server/internal/metrics/retention/`
+  - Criteria: AC-EVT-09, AC-EVT-10, AC-OPS-09
+  - Verify: with a controlled clock and two concurrent runs, only expired partitions go away and totals stay.
+- [ ] **24 · Load with events**
+  - Goal: run the acceptance test with the full pipeline and calibrate the † values.
+  - Depends on: 22, 23
+  - Owns: `load/`, default configuration values
+  - Criteria: AC-LOD-01, AC-LOD-02, AC-LOD-03, AC-LOD-05, AC-OPS-08
+  - Verify: three consecutive approved runs. If the target is missed, report the bottleneck to Mateus instead of changing the architecture.
+
+## Phase C: Identity
+
+Sequential. Can run in parallel with phases A and B.
+
+- [ ] **30 · Sign-up and verification**
+  - Goal: accounts, Argon2id with limited concurrency, verification email and resend.
+  - Depends on: 04, 06
+  - Owns: `server/internal/identity/`
+  - Criteria: AC-AUT-01, AC-AUT-02, AC-AUT-03 (partial), AC-AUT-13 (partial)
+  - Verify: the link arrives in Mailpit, works once and expires.
+- [ ] **31 · Login and sessions**
+  - Goal: login, refresh with rotation, logout, authentication middleware and CSRF protection.
+  - Depends on: 30
+  - Owns: `server/internal/identity/`
+  - Criteria: AC-AUT-04 to AC-AUT-08, AC-AUT-12, AC-AUT-14
+  - Verify: two concurrent refreshes work, late reuse ends the session, and the session works on both instances.
+- [ ] **32 · Password recovery and change**
+  - Goal: recovery by email, change with the current password, and revocation of every session.
+  - Depends on: 31
+  - Owns: `server/internal/identity/`
+  - Criteria: AC-AUT-03, AC-AUT-09, AC-AUT-10, AC-AUT-11, AC-AUT-13
+  - Verify: old refresh tokens stop working after both flows, and logs contain no secrets.
+- [ ] **33 · Rate limit**
+  - Goal: Redis limiter with a local fallback, applied to the authentication routes.
+  - Depends on: 32
+  - Owns: `server/internal/platform/ratelimit/`
+  - Criteria: AC-LIM-01, AC-LIM-03, AC-LIM-04, AC-LIM-05, AC-OPS-05 (partial)
+  - Verify: the same test suite passes on both implementations, and the limit holds across two instances.
+
+## Phase D: Links
+
+- [ ] **40 · Create links**
+  - Goal: creation with a random key, destination validation, blocklist and expiration.
+  - Depends on: 10, 31
+  - Owns: `server/internal/links/`, `deploy/blocklist.txt`
+  - Criteria: AC-LNK-01 to AC-LNK-08
+  - Verify: a forced collision is resolved, and variations in case, port and subdomain do not bypass the blocklist.
+- [ ] **41 · Aliases**
+  - Goal: creation with an alias instead of a key, and a 90-day cooldown.
+  - Depends on: 40
+  - Owns: `server/internal/links/`
+  - Criteria: AC-ALI-01 to AC-ALI-05, AC-RED-02, AC-LNK-02
+  - Verify: 50 concurrent requests for one alias yield exactly one success, for both new and released aliases.
+- [ ] **42 · List and deactivate**
+  - Goal: paginated list, details, deactivation and ownership check.
+  - Depends on: 41
+  - Owns: `server/internal/links/`
+  - Criteria: AC-LNK-09 to AC-LNK-12, AC-ALI-04, AC-RED-06, AC-RED-07
+  - Verify: another account gets `404` on every route, and deactivation starts the alias cooldown.
+- [ ] **43 · Creation limit**
+  - Goal: apply the per-account limit.
+  - Depends on: 33, 40
+  - Owns: creation route registration
+  - Criteria: AC-LIM-02, AC-OPS-05
+  - Verify: the limit follows the account, not the IP, and still applies with `redis-state` stopped.
+
+## Phase E: Dashboard API
+
+The three slices can run in parallel, each in its own files.
+
+- [ ] **50 · Summary and time series**
+  - Goal: total, last visit, and series by hour or day.
+  - Depends on: 22, 42
+  - Owns: `server/internal/metrics/summary/`
+  - Criteria: AC-DSH-01, AC-DSH-02, AC-DSH-06, AC-ALI-06
+  - Verify: empty periods appear as zero, and a query over the time limit returns `503`.
+- [ ] **51 · Referrers and agents**
+  - Goal: rankings of domains, browsers, operating systems and devices.
+  - Depends on: 22, 42
+  - Owns: `server/internal/metrics/breakdown/`
+  - Criteria: AC-DSH-03, AC-DSH-06
+  - Verify: response time measured with one million events on a single link.
+- [ ] **52 · Event list**
+  - Goal: cursor-paginated list with masked IPs.
+  - Depends on: 22, 42
+  - Owns: `server/internal/metrics/eventlist/`
+  - Criteria: AC-DSH-04, AC-DSH-05
+  - Verify: no repeated or skipped rows with new events and equal timestamps, and no response contains a full IP.
+
+## Phase F: Web
+
+Can start from the contract, using simulated responses. Merging requires the real API.
+
+- [ ] **60 · Accounts**
+  - Goal: every account screen and automatic session refresh.
+  - Depends on: 05, 32
+  - Owns: `web/src/features/account/`
+  - Criteria: AC-WEB-01, AC-WEB-06 (partial)
+  - Verify: every flow against the real API, including two open tabs.
+- [ ] **61 · Links**
+  - Goal: create, copy, list and deactivate.
+  - Depends on: 42, 60
+  - Owns: `web/src/features/links/`
+  - Criteria: AC-WEB-02, AC-WEB-03, AC-WEB-06 (partial)
+  - Verify: `409`, `429` and validation errors show clear messages.
+- [ ] **62 · Metrics**
+  - Goal: summary, chart, rankings and event list.
+  - Depends on: 50, 51, 52, 61
+  - Owns: `web/src/features/metrics/`
+  - Criteria: AC-WEB-04, AC-WEB-06
+  - Verify: link with no visits, link with many visits, and a clear distinction between the total and the last 30 days.
+
+## Phase G: Closing
+
+- [ ] **70 · End-to-end tests**
+  - Goal: Playwright from sign-up to a visit appearing on the dashboard, and the recovery flow.
+  - Depends on: 43, 62
+  - Owns: `web/e2e/`
+  - Criteria: AC-WEB-01, AC-WEB-02, AC-WEB-04, AC-EVT-04
+  - Verify: runs in CI against the full environment.
+- [ ] **71 · Failure tests**
+  - Goal: one script that stops each component in turn and checks the failure table.
+  - Depends on: 24, 70
+  - Owns: `load/failures/`
+  - Criteria: AC-OPS-01 to AC-OPS-06
+  - Verify: every row of the [failure table](architecture.md#failure-behavior) is confirmed.
+- [ ] **72 · Final load and README**
+  - Goal: repeat the acceptance test on the finished system, write the README, and record what the measurements say about each ADR.
+  - Depends on: 71
+  - Owns: `README.md`, `load/results/`
+  - Criteria: AC-LOD-01 to AC-LOD-05, AC-OPS-10
+  - Verify: three consecutive approved runs, and a clean clone started by following only the README.
