@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/mail"
@@ -91,6 +92,18 @@ func TestSendingFailures(t *testing.T) {
 			}
 			noSecrets(t, logs, email)
 		})
+	}
+}
+
+// A network failure is named in the log, without the address of the server.
+func TestNetworkFailureReasons(t *testing.T) {
+	for want, err := range map[string]error{
+		"name lookup failed":    &net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", Name: "mailpit"}},
+		"network error on read": &net.OpError{Op: "read", Err: errors.New("reset by peer")},
+	} {
+		if got := reason(err); got != want {
+			t.Errorf("reason(%v) = %q, want %q", err, got, want)
+		}
 	}
 }
 

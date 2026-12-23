@@ -213,6 +213,8 @@ func reason(err error) string {
 	var pg *pgconn.PgError
 	var reply *textproto.Error
 	var network net.Error
+	var lookup *net.DNSError
+	var operation *net.OpError
 	switch {
 	case errors.Is(err, errBusy):
 		return "too many password computations"
@@ -229,6 +231,10 @@ func reason(err error) string {
 		return "connection refused"
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return "connection closed"
+	case errors.As(err, &lookup):
+		return "name lookup failed"
+	case errors.As(err, &operation):
+		return "network error on " + operation.Op
 	default:
 		return fmt.Sprintf("error of type %T", err)
 	}
