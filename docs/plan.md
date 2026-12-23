@@ -8,7 +8,7 @@ Small slices, each fitting in one PR and leaving `master` working. Criteria are 
 2. Create the worktree and the branch `slice/NN-short-name`.
 3. The implementer delivers code, tests citing the `AC` IDs, and a passing `make check`.
 4. A different agent reviews the PR against the criteria and the module boundaries.
-5. Mateus approves and merges. The slice is then checked off below.
+5. Mateus approves and merges. The PR itself checks off the slice below.
 
 **Conflict rules**
 
@@ -48,7 +48,7 @@ Almost entirely sequential. No parallel work before slice 04 is approved.
   - Depends on: nothing
   - Owns: entire repository
   - Verify: the tag points to the old code, and only documents and Git files remain. Pushing the tag needs Mateus's approval.
-- [ ] **01 · Minimal server**
+- [x] **01 · Minimal server**
   - Goal: validated configuration, JSON logs, `/healthz`, `/readyz`, `/metrics` on an internal port, graceful shutdown, and a Makefile with `check` and `test`.
   - Depends on: 00
   - Owns: `server/`, `Makefile`
