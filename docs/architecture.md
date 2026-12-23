@@ -24,7 +24,7 @@ flowchart LR
 | **Go** | Modular monolith. All instances are identical and also consume events |
 | **PostgreSQL** | Source of truth |
 | **redis-cache** | Link cache. Can lose everything. Evicts keys when memory runs out |
-| **redis-state** | Event stream and rate limit counters. Never evicts keys (`noeviction`) |
+| **redis-state** | Event stream and rate limit counters. Never evicts keys (`noeviction`). Persists with an append-only file synced every second |
 | **Mailpit** | Receives email in the local environment |
 
 ## Modules
@@ -190,7 +190,7 @@ Each instance has three pools. Their sum across instances must stay below the da
 | `redis-cache` | PostgreSQL, `503` for the excess | Normal | Normal |
 | `redis-state` | Normal | Drops and counts | Local limit per instance |
 | PostgreSQL | Cache for up to 5 s, then `503` | Pile up in the stream up to the cap | Unavailable |
-| One Go instance | The other takes over | Loses only its buffer | The other takes over |
+| One Go instance | The other takes over. NGINX sends a failed `GET` or `HEAD` through the instances once more | Loses only its buffer | The other takes over. A `POST` in flight may get a `502` and is not retried |
 | Mailpit | Normal | Normal | Account is created, email can be resent |
 
 `/healthz` says the process is alive. `/readyz` fails only during startup and shutdown: if it depended on the database, an outage would remove instances that can still answer from the cache.
@@ -204,7 +204,7 @@ Each instance has three pools. Their sum across instances must stay below the da
 
 ## Observability
 
-JSON logs with a request ID and without passwords, tokens, cookies or IPs. `/metrics` is on an internal port of each instance and includes at least:
+JSON logs with a request ID and without passwords, tokens, cookies or client IPs. `/metrics` is on an internal port of each instance and includes at least:
 
 - Redirect latency and count by result
 - Cache hits and misses, and circuit breaker state
