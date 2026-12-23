@@ -37,7 +37,7 @@ URL shortener rebuilt as a local scale lab: Go modular monolith, React SPA, Post
 - `api/openapi.yaml` only changes in its own slice.
 - Integration tests use real PostgreSQL and Redis. Mocks do not replace them.
 - Tests of a criterion cite its ID, such as `AC-RED-01`.
-- Never log passwords, tokens, cookies or IPs.
+- Never log passwords, tokens, cookies or client IPs.
 - Conventional Commits, on a `slice/NN-short-name` branch.
 - Do not use the code under the `v1-legacy` tag as a reference: it has known bugs.
 
