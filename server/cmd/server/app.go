@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mateusrlopez/URL-Shortener/server/internal/identity"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/httpserver"
@@ -31,6 +32,9 @@ type app struct {
 	// The connection pools, closed on shutdown.
 	redirectDB   *pgxpool.Pool
 	managementDB *pgxpool.Pool
+
+	// accounts is the identity module, which sends email in the background.
+	accounts *identity.Module
 
 	public   *http.Server
 	internal *http.Server
@@ -60,6 +64,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 
 	// Each module registers its routes here, in one line, with the pool it
 	// uses: redirectDB or managementDB.
+	accounts := identity.Register(ctx, mux, managementDB, logger, cfg.AppURL, cfg.Mail)
 	redirect.New(links.NewStore(redirectDB), logger, time.Now).Register(mux)
 
 	internalMux := http.NewServeMux()
@@ -72,6 +77,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 		readiness:    readiness,
 		redirectDB:   redirectDB,
 		managementDB: managementDB,
+		accounts:     accounts,
 		public:       httpserver.New(httpserver.Instrument(mux, logger, metrics), logger),
 		internal:     httpserver.New(internalMux, logger),
 	}, nil
@@ -140,6 +146,7 @@ func (a *app) shutdown(ctx context.Context) error {
 
 	// Work that depends on requests being over, such as publishing buffered
 	// events, goes here, before the database is closed.
+	a.accounts.Close(ctx)
 
 	// 3. Close the database pools, which no request uses anymore. A connection
 	// that is not released is waited for only until the limit of step 2.

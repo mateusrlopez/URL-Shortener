@@ -15,6 +15,12 @@ x-app: &app
     # The default listens on loopback only, out of reach of the network.
     METRICS_ADDR: ":9090"
     DATABASE_URL: postgres://shortener:local-dev-only@postgres:5432/shortener?sslmode=disable
+    # The address the browser uses: links in email start with it, and the API
+    # answers on its host name only.
+    APP_URL: http://app.localhost:${NGINX_PORT:-8080}
+    # Mailpit. The instances do not depend on it to start.
+    SMTP_ADDR: mailpit:1025
+    MAIL_FROM: no-reply@app.localhost
   # Longer than SHUTDOWN_TIMEOUT (15s by default).
   stop_grace_period: 20s
   depends_on:

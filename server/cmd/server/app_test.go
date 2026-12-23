@@ -42,6 +42,9 @@ func build(t *testing.T, cfg config.Config) *app {
 	if cfg.Database == (config.Database{}) {
 		cfg.Database = testDatabase(downDatabase)
 	}
+	if cfg.AppURL == "" {
+		cfg.AppURL = "http://app.localhost:8080"
+	}
 	a, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("newApp: %v", err)

@@ -134,7 +134,7 @@ Referrer and user agent are truncated to 2,048 and 512 † characters.
 - **Argon2id:** concurrent computations are limited, so logins do not take the redirect's CPU.
 - **Sign-up with an existing email:** the response is the same and the password never changes. An unverified account gets a new verification link, and a verified one gets a notice that the account exists.
 - **Sending email:** in the background, so the response time reveals nothing. A crash can lose an email, and the person asks for another.
-- **Email links:** open an SPA page that confirms with `POST`, so an automatic preview does not consume the token.
+- **Email links:** open an SPA page that confirms with `POST`, so an automatic preview does not consume the token. A new link cancels the earlier ones of that account with the same purpose, verification or recovery.
 
 ### Aliases
 
