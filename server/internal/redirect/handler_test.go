@@ -256,6 +256,22 @@ func TestExpirationIsCheckedAfterTheRead(t *testing.T) {
 	}
 }
 
+// A whole resolution is bounded, however many steps it takes, so that the 503
+// arrives before NGINX gives up on the instance.
+func TestResolutionIsBounded(t *testing.T) {
+	t.Parallel()
+	s := serve(t, resolver(func(ctx context.Context) (links.Target, error) {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 1500*time.Millisecond {
+			t.Errorf("the resolution has a deadline = %v, %s away; want at most 1.5 s", ok, time.Until(deadline))
+		}
+		return links.Target{}, links.ErrNotFound
+	}), time.Now)
+
+	for _, path := range []string{"/abcdefg", "/a/my-alias"} {
+		s.do(t, http.MethodGet, path)
+	}
+}
+
 // resolver stands for the links module where a test needs a state that a real
 // database does not produce on demand.
 type resolver func(context.Context) (links.Target, error)
