@@ -36,7 +36,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-RED-03**: Keys are case-sensitive.
 - **AC-RED-04**: An unknown key or alias returns `404`.
 - **AC-RED-05**: An expired link returns `410`, and the page says it expired.
-- **AC-RED-06**: A deactivated link returns `410`, and the page says it was deactivated.
+- **AC-RED-06**: A deactivated link returns `410`, and the page says it was deactivated. If a link was deactivated and its expiration time has also passed, whichever happened first counts, here and in AC-LNK-11.
 - **AC-RED-07**: Once deactivation is confirmed, the link stops redirecting within 5 s on every instance.
 - **AC-RED-08**: A link never redirects after its expiration time, even when cached.
 - **AC-RED-09**: A newly created link works immediately, even if its address was requested before it existed.
