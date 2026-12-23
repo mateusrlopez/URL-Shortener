@@ -5,13 +5,13 @@ GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$
 OAPI_CODEGEN_VERSION := v2.9.0
 OAPI_CODEGEN := go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@$(OAPI_CODEGEN_VERSION)
 
-.PHONY: check fmt-check lint build test up down generate
+.PHONY: check fmt-check lint build test up down
 
 check: fmt-check lint build test
 
 # The old output is removed first, so that nothing stale survives.
 # The problem package goes first, because the module packages import it.
-generate:
+generate-removed:
 	rm -f server/internal/*/api.gen.go server/internal/platform/problem/problem.gen.go web/src/api/*.gen.ts
 	cd server && for config in problem identity links metrics; do \
 		$(OAPI_CODEGEN) -config ../api/oapi-codegen/$$config.yaml ../api/openapi.yaml || exit 1; \
