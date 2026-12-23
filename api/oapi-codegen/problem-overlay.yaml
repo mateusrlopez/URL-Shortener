@@ -1,0 +1,15 @@
+overlay: 1.0.0
+info:
+  title: Keep only the shared schemas
+  version: 1.0.0
+actions:
+  - target: $.paths.*
+    remove: true
+  - target: $.components.responses
+    remove: true
+  - target: $.components.parameters
+    remove: true
+  - target: $.components.headers
+    remove: true
+  - target: $.components.schemas[?(!@['x-shared'])]
+    remove: true

@@ -54,7 +54,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-LNK-08**: Expiration is optional, set only at creation, and must be in the future.
 - **AC-LNK-09**: The owner can deactivate a link. This is permanent, and repeating it is not an error.
 - **AC-LNK-10**: The destination cannot change after creation.
-- **AC-LNK-11**: The owner can list their links with pagination and see each status: active, expired or deactivated.
+- **AC-LNK-11**: The owner can list their links with pagination and see each one's creation date and status: active, expired or deactivated.
 - **AC-LNK-12**: To any other account, someone else's link returns `404` from the API, as if it did not exist.
 
 ### Aliases (`ALI`)
@@ -68,9 +68,9 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 
 ### Accounts and sessions (`AUT`)
 
-- **AC-AUT-01**: Users can sign up with an email and a password of at least 12 characters, with no composition rules.
+- **AC-AUT-01**: Users can sign up with an email and a password of 12 to 128 characters, with no composition rules.
 - **AC-AUT-02**: Sign-up sends a single-use verification link, valid for 24 h, which can be resent.
-- **AC-AUT-03**: Sign-up, resend, login and recovery do not reveal whether an email has an account.
+- **AC-AUT-03**: Sign-up, resend, login and recovery do not reveal, each response on its own, whether an email has an account.
 - **AC-AUT-04**: Login issues a 15-minute access token and a refresh token, both in `HttpOnly` cookies.
 - **AC-AUT-05**: A session lasts 7 days without use, up to 30 days after login.
 - **AC-AUT-06**: Each refresh replaces the refresh token. The previous one is tolerated for 10 s.
@@ -78,7 +78,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-AUT-08**: Logout revokes the current session and clears the cookies.
 - **AC-AUT-09**: Password recovery uses a single-use link, valid for 30 min.
 - **AC-AUT-10**: An authenticated user can change their password by providing the current one.
-- **AC-AUT-11**: Changing or recovering the password revokes every session, including the current one. An access token already issued may remain valid for up to 15 min.
+- **AC-AUT-11**: Changing or recovering the password revokes every session, including the current one. An access token already issued may remain valid for up to 15 min. The response clears the cookies.
 - **AC-AUT-12**: State-changing requests from another origin are refused with `403`.
 - **AC-AUT-13**: Passwords are stored with Argon2id, and email and refresh tokens only as hashes. None of them appear in logs.
 - **AC-AUT-14**: A session created on one instance works on the others.
@@ -86,7 +86,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 
 ### Rate limiting (`LIM`)
 
-- **AC-LIM-01**: Each authentication route accepts 5 requests per IP every 15 min. Refresh and logout are exempt.
+- **AC-LIM-01**: Each authentication route, including the password change, accepts 5 requests per IP every 15 min. Refresh and logout are exempt.
 - **AC-LIM-02**: Each account can make 20 link creation requests per hour.
 - **AC-LIM-03**: Excess requests get `429` with `Retry-After`.
 - **AC-LIM-04**: Limits are shared across instances.
@@ -109,8 +109,8 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 
 - **AC-DSH-01**: The owner sees total visits and the last visit since creation.
 - **AC-DSH-02**: The owner sees visits over the last 30 days by hour or by day (UTC), with empty periods shown as zero.
-- **AC-DSH-03**: The owner sees the top referrer domains, browsers, operating systems and devices for the last 30 days.
-- **AC-DSH-04**: The owner sees individual events, newest first, with cursor pagination. New visits cause no repeated or skipped rows.
+- **AC-DSH-03**: The owner sees the top 10 referrer domains, browsers, operating systems and devices for the last 30 days. Visits without a value count as one entry of their own.
+- **AC-DSH-04**: The owner sees individual events, newest first, with cursor pagination. Each shows its time, masked IP, referrer domain, browser, operating system and device. New visits cause no repeated or skipped rows.
 - **AC-DSH-05**: The API only returns masked IPs: last octet hidden for IPv4, only the first 48 bits for IPv6.
 - **AC-DSH-06**: Dashboard queries have a time limit. When they exceed it they fail with `503`, without affecting redirects.
 
@@ -166,3 +166,4 @@ Nothing on this list may be implemented, not even partially. Adding an item requ
 - Full IPs are stored for up to 31 days, and accounts cannot be deleted. A real deployment would require an LGPD (Brazilian data protection law) review.
 - After the cooldown, old material may lead to someone else's destination.
 - Mass requests for unknown keys reach the database, contained only by the concurrent read limit.
+- Signing up and then logging in with the same password reveals whether the email already had an account, because unverified accounts can log in. The rate limit only slows this down.

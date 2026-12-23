@@ -1,0 +1,1056 @@
+openapi: 3.0.3
+
+info:
+  title: URL Shortener API
+  version: 1.0.0
+  description: |
+    Management API of the URL shortener, served only on `app.localhost`. The
+    redirect routes on `s.localhost` and the operational endpoints are not part
+    of this contract. It is internal to the web interface, not a public
+    contract.
+
+    Session tokens travel only in cookies and never appear in a JSON body. The
+    tokens of email links are sent in request bodies. Every error produced by
+    the API is `application/problem+json` with a stable `code`; a proxy in front
+    of it may answer with another body. Timestamps are UTC, in RFC 3339 format.
+
+    A request that changes state and comes from another origin is refused with
+    `403` and the code `origin_not_allowed` (AC-AUT-12).
+
+servers:
+  - url: /api/v1
+    description: Only on `app.localhost`.
+
+tags:
+  - name: identity
+    description: Accounts and sessions.
+  - name: links
+    description: Creation, listing and deactivation of links.
+  - name: metrics
+    description: Dashboard of one link.
+
+paths:
+  /auth/signup:
+    post:
+      operationId: signUp
+      tags: [identity]
+      summary: Sign up
+      description: |
+        Creates an account and sends a verification link, single use and valid
+        for 24 h. The response is the same whether or not the email already has
+        an account.
+
+        Criteria: AC-AUT-01, AC-AUT-02, AC-AUT-03, AC-AUT-12, AC-AUT-13,
+        AC-LIM-01, AC-LIM-03.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignUpRequest'
+      responses:
+        '202':
+          description: Accepted. Says nothing about the account.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /auth/verify-email:
+    post:
+      operationId: verifyEmail
+      tags: [identity]
+      summary: Verify the email
+      description: |
+        Consumes the token of a verification link. The link opens a page of the
+        interface, which calls this operation.
+
+        Criteria: AC-AUT-02, AC-AUT-12, AC-AUT-13, AC-LIM-01, AC-LIM-03.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
+      responses:
+        '204':
+          description: The email is verified.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '422':
+          $ref: '#/components/responses/InvalidToken'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /auth/resend-verification:
+    post:
+      operationId: resendVerification
+      tags: [identity]
+      summary: Resend the verification link
+      description: |
+        The response is the same whether or not the email has an account.
+
+        Criteria: AC-AUT-02, AC-AUT-03, AC-AUT-12, AC-LIM-01, AC-LIM-03.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRequest'
+      responses:
+        '202':
+          description: Accepted. Says nothing about the account.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /auth/login:
+    post:
+      operationId: logIn
+      tags: [identity]
+      summary: Log in
+      description: |
+        Starts a session. An account whose email is not verified can log in. An
+        unknown email and a wrong password get the same response. So does a
+        password longer than 128 characters: it is not a validation error.
+
+        Success sets two cookies, both `HttpOnly`, `Secure`, `SameSite=Lax` and
+        without `Domain`:
+
+        - `access_token`, `Path=/api/v1`: valid for 15 minutes.
+        - `refresh_token`, `Path=/api/v1/auth`: the session lasts 7 days
+          without use, up to 30 days after login.
+
+        Criteria: AC-AUT-03, AC-AUT-04, AC-AUT-05, AC-AUT-12, AC-AUT-13,
+        AC-AUT-14, AC-LIM-01, AC-LIM-03.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogInRequest'
+      responses:
+        '204':
+          description: Logged in.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookies'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          description: 'Code `invalid_credentials`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /auth/refresh:
+    post:
+      operationId: refreshSession
+      tags: [identity]
+      summary: Refresh the session
+      description: |
+        Replaces the refresh token and issues a new access token, setting both
+        cookies with the same attributes as login. The previous refresh token is
+        tolerated for 10 s. Reusing it later ends the session. Not rate
+        limited.
+
+        Criteria: AC-AUT-04, AC-AUT-05, AC-AUT-06, AC-AUT-07, AC-AUT-12,
+        AC-AUT-13, AC-AUT-14, AC-LIM-01.
+      security:
+        - refreshCookie: []
+      responses:
+        '204':
+          description: Refreshed.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookies'
+        '401':
+          description: 'Code `session_ended`: there is no valid session to refresh.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /auth/logout:
+    post:
+      operationId: logOut
+      tags: [identity]
+      summary: Log out
+      description: |
+        Revokes the current session and clears both cookies. It also succeeds
+        when there is no session. Not rate limited.
+
+        Criteria: AC-AUT-08, AC-AUT-12, AC-LIM-01.
+      security:
+        - refreshCookie: []
+        - {}
+      responses:
+        '204':
+          description: Logged out.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/ClearedSessionCookies'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /auth/password-recovery:
+    post:
+      operationId: requestPasswordRecovery
+      tags: [identity]
+      summary: Request password recovery
+      description: |
+        Sends a recovery link, single use and valid for 30 min. The response is
+        the same whether or not the email has an account.
+
+        Criteria: AC-AUT-03, AC-AUT-09, AC-AUT-12, AC-LIM-01, AC-LIM-03.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRequest'
+      responses:
+        '202':
+          description: Accepted. Says nothing about the account.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /auth/password-reset:
+    post:
+      operationId: resetPassword
+      tags: [identity]
+      summary: Reset the password
+      description: |
+        Sets a new password with the token of a recovery link, revokes every
+        session and clears both cookies. An access token already issued may
+        remain valid for up to 15 min. The link opens a page of the interface,
+        which calls this operation.
+
+        Criteria: AC-AUT-09, AC-AUT-11, AC-AUT-12, AC-AUT-13, AC-LIM-01,
+        AC-LIM-03.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '204':
+          description: The password was changed.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/ClearedSessionCookies'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '422':
+          description: |
+            Code `invalid_token` for the token, or `validation_failed` for the
+            password.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /account:
+    get:
+      operationId: getAccount
+      tags: [identity]
+      summary: Read the current account
+      description: |
+        Criteria: AC-AUT-14, AC-AUT-15.
+      security:
+        - accessCookie: []
+      responses:
+        '200':
+          description: The account of the session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /account/password:
+    put:
+      operationId: changePassword
+      tags: [identity]
+      summary: Change the password
+      description: |
+        Requires the current password, revokes every session, including this
+        one, and clears both cookies. An access token already issued may remain
+        valid for up to 15 min. A current password longer than 128 characters is
+        answered like a wrong one.
+
+        Criteria: AC-AUT-10, AC-AUT-11, AC-AUT-12, AC-AUT-13, AC-LIM-01,
+        AC-LIM-03.
+      security:
+        - accessCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: The password was changed.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/ClearedSessionCookies'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '422':
+          description: |
+            Code `current_password_incorrect` for the current password, or
+            `validation_failed` for the new one.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /links:
+    post:
+      operationId: createLink
+      tags: [links]
+      summary: Create a link
+      description: |
+        Without an alias, the link gets a random key. The destination cannot
+        change afterwards. An alias in use or in cooldown is refused, even for
+        its previous owner.
+
+        Criteria: AC-LNK-01, AC-LNK-02, AC-LNK-03, AC-LNK-04, AC-LNK-05,
+        AC-LNK-06, AC-LNK-07, AC-LNK-08, AC-LNK-10, AC-ALI-01, AC-ALI-02,
+        AC-ALI-03, AC-ALI-04, AC-ALI-05, AC-AUT-12, AC-LIM-02, AC-LIM-03.
+      security:
+        - accessCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLinkRequest'
+      responses:
+        '201':
+          description: The link was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: |
+            Code `email_not_verified` for an unverified account, or
+            `origin_not_allowed` for another origin.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: 'Code `alias_unavailable`: the alias is in use or in cooldown.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    get:
+      operationId: listLinks
+      tags: [links]
+      summary: List the links of the account
+      description: |
+        Criteria: AC-LNK-11, AC-LNK-12.
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of links.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  # The linkId parameter is declared per operation: at path level, it would
+  # also be generated in the packages of the other modules.
+  /links/{linkId}:
+    get:
+      operationId: getLink
+      tags: [links]
+      summary: Read one link
+      description: |
+        Criteria: AC-LNK-11, AC-LNK-12.
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/LinkId'
+      responses:
+        '200':
+          description: The link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /links/{linkId}/deactivate:
+    post:
+      operationId: deactivateLink
+      tags: [links]
+      summary: Deactivate a link
+      description: |
+        Permanent. Repeating it is not an error. The link stops redirecting
+        within 5 s.
+
+        Criteria: AC-LNK-09, AC-LNK-12, AC-ALI-04, AC-RED-07, AC-AUT-12.
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/LinkId'
+      responses:
+        '204':
+          description: The link is deactivated.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /links/{linkId}/metrics/summary:
+    get:
+      operationId: getMetricsSummary
+      tags: [metrics]
+      summary: Total visits and last visit
+      description: |
+        Counted since creation, so it also covers events already removed.
+
+        Criteria: AC-DSH-01, AC-DSH-06, AC-EVT-10, AC-ALI-06, AC-LNK-12.
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/LinkId'
+      responses:
+        '200':
+          description: The summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsSummary'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/QueryTimeout'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /links/{linkId}/metrics/timeseries:
+    get:
+      operationId: getMetricsTimeSeries
+      tags: [metrics]
+      summary: Visits over the last 30 days
+      description: |
+        Grouped by hour or by day in UTC, oldest first. Empty periods are
+        present with zero visits.
+
+        Criteria: AC-DSH-02, AC-DSH-06, AC-ALI-06, AC-LNK-12.
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/LinkId'
+        - name: interval
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/TimeSeriesInterval'
+      responses:
+        '200':
+          description: The series.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeSeries'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/QueryTimeout'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /links/{linkId}/metrics/rankings:
+    get:
+      operationId: getMetricsRankings
+      tags: [metrics]
+      summary: Top referrer domains and agents
+      description: |
+        The top 10 over the last 30 days, each ranking with the most visits
+        first.
+
+        Criteria: AC-DSH-03, AC-DSH-06, AC-ALI-06, AC-LNK-12.
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/LinkId'
+      responses:
+        '200':
+          description: The rankings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rankings'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/QueryTimeout'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /links/{linkId}/metrics/events:
+    get:
+      operationId: listMetricsEvents
+      tags: [metrics]
+      summary: List individual events
+      description: |
+        Newest first. New visits cause no repeated or skipped rows while
+        paginating. IPs are masked.
+
+        Criteria: AC-DSH-04, AC-DSH-05, AC-DSH-06, AC-EVT-02, AC-ALI-06,
+        AC-LNK-12.
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/LinkId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of events.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/QueryTimeout'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+components:
+  securitySchemes:
+    accessCookie:
+      type: apiKey
+      in: cookie
+      name: access_token
+      description: 'Access token, `HttpOnly`, valid for 15 minutes.'
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: refresh_token
+      description: 'Refresh token, `HttpOnly`, sent only under `/api/v1/auth`.'
+
+  headers:
+    SessionCookies:
+      description: |
+        Sets `access_token` and `refresh_token`, one header each. Both are
+        `HttpOnly`, `Secure`, `SameSite=Lax` and without `Domain`.
+      schema:
+        type: string
+    ClearedSessionCookies:
+      description: Expires `access_token` and `refresh_token`, one header each.
+      schema:
+        type: string
+
+  parameters:
+    LinkId:
+      name: linkId
+      in: path
+      required: true
+      description: Identifier of the link. Another account's link is not found.
+      schema:
+        type: string
+    Cursor:
+      name: cursor
+      in: query
+      description: The `nextCursor` of the previous page. Absent for the first one.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      description: Page size. Outside 1 to 100, the response is `400 invalid_request`.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    InvalidRequest:
+      description: 'Code `invalid_request`: malformed body, parameter or cursor.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ValidationFailed:
+      description: 'Code `validation_failed`, with one entry in `errors` per field.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidToken:
+      description: 'Code `invalid_token`: the token is unknown, used or expired.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthenticated:
+      description: 'Code `unauthenticated`: no valid access token.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    OriginNotAllowed:
+      description: 'Code `origin_not_allowed`: the request comes from another origin.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: 'Code `not_found`: no such link for this account.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: 'Code `rate_limited`.'
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again.
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    QueryTimeout:
+      description: 'Code `query_timeout`: the query exceeded its time limit.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnexpectedError:
+      description: 'Any other failure, with the code `internal_error`.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    # The schemas marked x-shared are used by every module. Their Go types are
+    # generated once, in internal/platform/problem. A new one that a module
+    # would generate must be excluded in the configurations under
+    # oapi-codegen/, or aliased in module-overlay.yaml if a module schema refers
+    # to it. `make generate` fails otherwise.
+    Problem:
+      x-shared: true
+      type: object
+      description: Problem details (RFC 9457).
+      required: [title, status, code]
+      properties:
+        title:
+          type: string
+          description: Short text for people. The interface relies on `code`.
+        status:
+          type: integer
+        code:
+          $ref: '#/components/schemas/ProblemCode'
+        errors:
+          type: array
+          description: Only with `validation_failed`.
+          items:
+            $ref: '#/components/schemas/FieldError'
+    ProblemCode:
+      x-shared: true
+      type: string
+      enum:
+        - invalid_request
+        - validation_failed
+        - invalid_token
+        - current_password_incorrect
+        - invalid_credentials
+        - unauthenticated
+        - session_ended
+        - email_not_verified
+        - origin_not_allowed
+        - not_found
+        - alias_unavailable
+        - rate_limited
+        - query_timeout
+        - internal_error
+    FieldError:
+      x-shared: true
+      type: object
+      required: [field, code]
+      properties:
+        field:
+          type: string
+          description: Name of the request body property.
+        code:
+          $ref: '#/components/schemas/FieldErrorCode'
+    FieldErrorCode:
+      x-shared: true
+      type: string
+      enum:
+        - required
+        - invalid_format
+        - too_short
+        - too_long
+        - not_in_future
+        - own_domain
+        - blocked_domain
+
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+    NewPassword:
+      type: string
+      format: password
+      minLength: 12
+      maxLength: 128
+      description: No composition rules.
+    CurrentPassword:
+      type: string
+      format: password
+      description: |
+        No length limit here: one longer than 128 characters is answered like
+        any wrong password, never with a validation error.
+    EmailToken:
+      type: string
+      description: The token carried by the link sent by email.
+
+    SignUpRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+        password:
+          $ref: '#/components/schemas/NewPassword'
+    VerifyEmailRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          $ref: '#/components/schemas/EmailToken'
+    EmailRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+    LogInRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+        password:
+          $ref: '#/components/schemas/CurrentPassword'
+    ResetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          $ref: '#/components/schemas/EmailToken'
+        password:
+          $ref: '#/components/schemas/NewPassword'
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          $ref: '#/components/schemas/CurrentPassword'
+        newPassword:
+          $ref: '#/components/schemas/NewPassword'
+    Account:
+      type: object
+      required: [email, emailVerified]
+      properties:
+        email:
+          type: string
+          format: email
+        emailVerified:
+          type: boolean
+
+    CreateLinkRequest:
+      type: object
+      required: [destination]
+      properties:
+        destination:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: |
+            Absolute `http` or `https` URL with a host. The shortener's own
+            domains and blocklisted domains, with their subdomains, are
+            rejected.
+        alias:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: '^[A-Za-z0-9-]+$'
+          description: Case-insensitive, stored in lowercase.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Must be in the future. Without it, the link never expires.
+    Link:
+      type: object
+      description: Has either `key` or `alias`, never both.
+      required: [id, destination, shortUrl, status, createdAt]
+      properties:
+        id:
+          type: string
+        destination:
+          type: string
+          format: uri
+        key:
+          type: string
+          pattern: '^[0-9A-Za-z]{7}$'
+          description: Case-sensitive. Present when the link has no alias.
+        alias:
+          type: string
+          pattern: '^[a-z0-9-]{3,32}$'
+          description: Present when the link has no key.
+        shortUrl:
+          type: string
+          format: uri
+          description: Full short address, with `/a/` before an alias.
+        status:
+          $ref: '#/components/schemas/LinkStatus'
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+    LinkStatus:
+      type: string
+      enum: [active, expired, deactivated]
+    LinkPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+
+    MetricsSummary:
+      type: object
+      required: [totalVisits]
+      properties:
+        totalVisits:
+          type: integer
+          format: int64
+          minimum: 0
+        lastVisitAt:
+          type: string
+          format: date-time
+          description: Absent when there was no visit.
+    TimeSeriesInterval:
+      type: string
+      enum: [hour, day]
+    TimeSeries:
+      type: object
+      required: [interval, points]
+      properties:
+        interval:
+          $ref: '#/components/schemas/TimeSeriesInterval'
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeSeriesPoint'
+    TimeSeriesPoint:
+      type: object
+      required: [start, visits]
+      properties:
+        start:
+          type: string
+          format: date-time
+          description: Start of the hour or day, in UTC.
+        visits:
+          type: integer
+          format: int64
+          minimum: 0
+    Rankings:
+      type: object
+      required: [referrerDomains, browsers, operatingSystems, devices]
+      properties:
+        referrerDomains:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/RankingEntry'
+        browsers:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/RankingEntry'
+        operatingSystems:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/RankingEntry'
+        devices:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/RankingEntry'
+    RankingEntry:
+      type: object
+      required: [visits]
+      properties:
+        name:
+          type: string
+          description: |
+            Absent in the entry of the visits without a value: no referrer, or
+            unknown browser, operating system or device. They count as one
+            entry, which takes one of the 10 places when it ranks.
+        visits:
+          type: integer
+          format: int64
+          minimum: 0
+    Event:
+      type: object
+      required: [occurredAt, maskedIp]
+      properties:
+        occurredAt:
+          type: string
+          format: date-time
+        maskedIp:
+          type: string
+          description: |
+            Masked IP: last octet hidden for IPv4, only the first 48 bits for
+            IPv6.
+        referrerDomain:
+          type: string
+        browser:
+          type: string
+        operatingSystem:
+          type: string
+        device:
+          type: string
+    EventPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        nextCursor:
+          type: string
+          description: Absent on the last page.

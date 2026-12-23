@@ -1,0 +1,11 @@
+overlay: 1.0.0
+info:
+  title: Use the shared Problem type
+  version: 1.0.0
+actions:
+  - target: $.components.schemas.Problem
+    update:
+      x-go-type: problem.Problem
+      x-go-type-import:
+        name: problem
+        path: github.com/mateusrlopez/URL-Shortener/server/internal/platform/problem
