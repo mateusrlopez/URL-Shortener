@@ -54,7 +54,7 @@ Almost entirely sequential. No parallel work before slice 04 is approved.
   - Owns: `server/`, `Makefile`
   - Criteria: AC-OPS-07, AC-OPS-08 (partial)
   - Verify: invalid configuration prevents startup, and an in-flight request finishes during shutdown.
-- [ ] **02 · Local environment**
+- [x] **02 · Local environment**
   - Goal: Compose with NGINX, two Go instances, PostgreSQL, both Redis instances, Mailpit and the migration step. Includes an initial migration with no effect, which proves that the step runs, and a minimal static page on `app.localhost`, replaced in slice 05.
   - Depends on: 01
   - Owns: `deploy/`, `server/migrations/`, `Makefile` (`up` and `down`)
