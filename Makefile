@@ -33,3 +33,7 @@ build:
 
 test:
 	cd server && go test -race ./...
+
+.PHONY: generate
+generate:
+	echo current > proof-generated.txt
