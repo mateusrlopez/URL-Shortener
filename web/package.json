@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint --max-warnings 0 .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "generate": "openapi-typescript ../api/openapi.yaml --output src/api/schema.gen.ts && tsc --noEmit --strict src/api/schema.gen.ts"
   },

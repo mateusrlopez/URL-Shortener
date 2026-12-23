@@ -12,11 +12,14 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
 }
 
 export function createQueryClient(): QueryClient {
+  // networkMode: a browser that reports being offline may still reach the
+  // server, as app.localhost does. By default the request would wait, silently,
+  // instead of failing with an error to show.
   return new QueryClient({
     defaultOptions: {
-      queries: { retry: shouldRetry },
+      queries: { retry: shouldRetry, networkMode: 'always' },
       // A repeated mutation could apply twice.
-      mutations: { retry: false },
+      mutations: { retry: false, networkMode: 'always' },
     },
   })
 }

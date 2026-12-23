@@ -1,7 +1,22 @@
-import { Link, Outlet } from 'react-router'
+import { useEffect, useRef } from 'react'
+import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import type { Feature } from './feature'
 
 export function Layout({ navigation }: { navigation: Feature['navigation'] }) {
+  const main = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+  const shownPath = useRef(pathname)
+
+  // Moving to another page without a new load leaves the focus on a link that
+  // may be gone. The first page, and a jump within a page, keep it where it is.
+  useEffect(() => {
+    if (shownPath.current !== pathname) {
+      shownPath.current = pathname
+      // The scroll position is left to ScrollRestoration.
+      main.current?.focus({ preventScroll: true })
+    }
+  }, [pathname])
+
   return (
     <div className="min-h-screen text-slate-900">
       <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:bg-white focus:p-2">
@@ -19,9 +34,10 @@ export function Layout({ navigation }: { navigation: Feature['navigation'] }) {
           ))}
         </nav>
       </header>
-      <main id="content" tabIndex={-1} className="mx-auto max-w-3xl p-4 break-words">
+      <main ref={main} id="content" tabIndex={-1} className="mx-auto max-w-3xl p-4 break-words">
         <Outlet />
       </main>
+      <ScrollRestoration />
     </div>
   )
 }

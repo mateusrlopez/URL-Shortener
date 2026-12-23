@@ -79,6 +79,32 @@ describe('AC-WEB-06 (partial): API errors', () => {
   })
 
   it.each([
+    ['no Retry-After', {}],
+    ['a Retry-After that is a date', { 'Retry-After': 'Wed, 23 Dec 2026 12:00:00 GMT' }],
+  ])('says to try later after a 429 with %s', async (_, headers) => {
+    answer(problem(429, { status: 429, code: 'rate_limited' }, headers))
+
+    const error = await failure(logIn())
+
+    expect(error.retryAfter).toBeUndefined()
+    expect(errorMessage(error)).toBe('Too many requests. Try again later.')
+  })
+
+  it('leaves out a field error that does not follow the contract', async () => {
+    answer(
+      problem(422, {
+        status: 422,
+        code: 'validation_failed',
+        errors: [{ field: 'email', code: 'new_field_code' }, { code: 'required' }, null, { field: 'password', code: 'too_short' }],
+      }),
+    )
+
+    const error = await failure(logIn())
+
+    expect(error.fieldErrors).toEqual([{ field: 'password', code: 'too_short' }])
+  })
+
+  it.each([
     ['an HTML page from a proxy', 502, '<html><h1>502 Bad Gateway</h1></html>', 'text/html'],
     ['a body over the limit of a proxy', 413, '<html>Too Large</html>', 'text/html'],
     ['an empty body', 500, '', 'application/problem+json'],
