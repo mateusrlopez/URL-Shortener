@@ -167,3 +167,5 @@ Nothing on this list may be implemented, not even partially. Adding an item requ
 - After the cooldown, old material may lead to someone else's destination.
 - Mass requests for unknown keys reach the database, contained only by the concurrent read limit.
 - Signing up and then logging in with the same password reveals whether the email already had an account, because unverified accounts can log in. The rate limit only slows this down.
+- A new email link cancels the earlier ones just before it is sent. If sending fails, no link works until another one is requested. If two are requested almost at once, the last email to arrive may carry the canceled one.
+- Someone can sign up with another person's email and a password of their own. If the owner later verifies that account, that person can log in to it until the owner recovers the password.
