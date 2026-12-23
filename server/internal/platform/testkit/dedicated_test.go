@@ -7,6 +7,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 // within runs a call that is expected to answer quickly or not at all.
@@ -87,9 +89,12 @@ func TestDedicatedRedis(t *testing.T) {
 			if err := r.Client.Set(ctx, "key", "value", 0).Err(); err != nil {
 				t.Fatal(err)
 			}
+			// go-redis ignores the deadline of a context unless told otherwise.
+			impatient := redis.NewClient(&redis.Options{Addr: r.Addr, ContextTimeoutEnabled: true})
+			t.Cleanup(func() { _ = impatient.Close() })
 			// The append-only file is synced every second, and written before that.
 			breakAndRestore(t, r.Outage, func(ctx context.Context) error {
-				return r.Client.Ping(ctx).Err()
+				return impatient.Ping(ctx).Err()
 			})
 
 			if count, err := r.Client.Exists(ctx, "key").Result(); err != nil || count != test.kept {
