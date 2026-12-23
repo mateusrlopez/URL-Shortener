@@ -23,6 +23,12 @@ type Config struct {
 	LogLevel slog.Level
 	// Database is how to reach PostgreSQL.
 	Database Database
+	// AppURL is the public address of the web application, such as
+	// http://app.localhost:8080, without a trailing slash. The API answers on
+	// its host name only.
+	AppURL string
+	// Mail is how to send email.
+	Mail Mail
 }
 
 // Database holds the PostgreSQL settings.
@@ -74,6 +80,9 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			Redirect:   Pool{MaxConns: 10, Timeout: 500 * time.Millisecond},
 			Management: Pool{MaxConns: 10, Timeout: 5 * time.Second},
 		},
+		// The local environment, with Mailpit on its own port.
+		AppURL: "http://app.localhost:8080",
+		Mail:   Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
 	}
 	var problems []string
 	invalid := func(name, rule string) {
@@ -121,9 +130,30 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 
 	connString, _ := lookup("DATABASE_URL")
 	if !namesTarget(connString) {
-		invalid("DATABASE_URL", "is required and must be a PostgreSQL connection string that names a host, user and database")
+		invalid("DATABASE_URL", "is required and must be a PostgreSQL URL (postgres://) that names a host, user and database")
 	}
 	cfg.Database.URL = NewSecret(connString)
+
+	if v, set := lookup("APP_URL"); set {
+		cfg.AppURL = v
+	}
+	if appURL, ok := parseAppURL(cfg.AppURL); ok {
+		cfg.AppURL = appURL
+	} else {
+		invalid("APP_URL", "must be an http or https URL with a host name and no path, such as http://app.localhost:8080")
+	}
+	if v, set := lookup("SMTP_ADDR"); set {
+		if !isSMTPAddr(v) {
+			invalid("SMTP_ADDR", "must be host:port, with a port from 1 to 65535")
+		}
+		cfg.Mail.SMTPAddr = v
+	}
+	if v, set := lookup("MAIL_FROM"); set {
+		if !isBareAddress(v) {
+			invalid("MAIL_FROM", "must be an email address alone, such as no-reply@app.localhost")
+		}
+		cfg.Mail.From = v
+	}
 
 	pool := func(prefix string, dst *Pool) {
 		if v, set := lookup(prefix + "_MAX_CONNS"); set {

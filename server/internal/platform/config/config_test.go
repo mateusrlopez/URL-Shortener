@@ -30,6 +30,8 @@ func TestLoadDefaults(t *testing.T) {
 			Redirect:   Pool{MaxConns: 10, Timeout: 500 * time.Millisecond},
 			Management: Pool{MaxConns: 10, Timeout: 5 * time.Second},
 		},
+		AppURL: "http://app.localhost:8080",
+		Mail:   Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
@@ -57,6 +59,8 @@ func TestLoadValues(t *testing.T) {
 		MetricsAddr:     "[::1]:0",
 		ShutdownTimeout: 2 * time.Second,
 		LogLevel:        slog.LevelDebug,
+		AppURL:          "http://app.localhost:8080",
+		Mail:            Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
