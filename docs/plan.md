@@ -155,7 +155,7 @@ Sequential. Can run in parallel with phase C.
 
 Sequential. Can run in parallel with phases A and B.
 
-- [ ] **30 · Sign-up and verification**
+- [x] **30 · Sign-up and verification**
   - Goal: accounts, Argon2id with limited concurrency, verification email and resend.
   - Depends on: 04, 06, 07
   - Owns: `server/internal/identity/`, its migration in `server/migrations/`, the email and public address settings in `server/internal/platform/config/` and `deploy/compose.yaml`, the validation of `DATABASE_URL`, reduced to the URL form, `server/go.mod` and `server/go.sum` for Argon2id, and one sentence in [ADR 0006](adr/0006-authentication.md) naming the library
