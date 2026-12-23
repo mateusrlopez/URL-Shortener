@@ -1,0 +1,16 @@
+{
+  "name": "url-shortener-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": "26.15.1"
+  },
+  "scripts": {
+    "generate": "openapi-typescript ../api/openapi.yaml --output src/api/schema.gen.ts && tsc --noEmit --strict src/api/schema.gen.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

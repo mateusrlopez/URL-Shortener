@@ -1,0 +1,14 @@
+package: metrics
+output: internal/metrics/api.gen.go
+generate:
+  std-http-server: true
+  models: true
+compatibility:
+  always-prefix-enum-values: true
+output-options:
+  include-tags: [metrics]
+  # The shared types come from internal/platform/problem: the overlay turns
+  # Problem into an alias, and the rest is left out.
+  overlay:
+    path: ../api/oapi-codegen/module-overlay.yaml
+  exclude-schemas: [ProblemCode, FieldError, FieldErrorCode]

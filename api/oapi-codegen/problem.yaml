@@ -1,0 +1,10 @@
+package: problem
+output: internal/platform/problem/problem.gen.go
+generate:
+  models: true
+compatibility:
+  always-prefix-enum-values: true
+output-options:
+  skip-prune: true
+  overlay:
+    path: ../api/oapi-codegen/problem-overlay.yaml
