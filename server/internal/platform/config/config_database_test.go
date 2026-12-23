@@ -16,6 +16,107 @@ const password = "Zq9recognizable7Pw"
 
 const databaseURL = "postgres://user:" + password + "@db:5432/name"
 
+const urlRule = "DATABASE_URL is required and must be a PostgreSQL connection string that names a host, user and database"
+
+// setPGVariables gives pgx another source for every part of a connection.
+func setPGVariables(t *testing.T) {
+	for name, value := range map[string]string{
+		"PGHOST": "from-env", "PGUSER": "from-env", "PGDATABASE": "from-env",
+		"PGPASSWORD": "from-env", "PGPORT": "5432",
+	} {
+		t.Setenv(name, value)
+	}
+}
+
+func TestLoadRequiresHostUserAndDatabase(t *testing.T) {
+	tests := []string{
+		"postgres://",
+		"postgresql://",
+		"foo=bar",
+		// No host.
+		"postgres://user@/name",
+		"postgres://user@:5432/name",
+		"postgres://user@db/name?host=",
+		"user=user dbname=name",
+		"host='' user=user dbname=name",
+		"user=user dbname=name host=",
+		"host=db, user=user dbname=name",
+		"user=user dbname=localhost host=''",
+		// No user.
+		"postgres://db/name",
+		"postgres://:password@db/name",
+		"postgres://user@db/name?user=",
+		"host=db dbname=name",
+		"host=db user='' dbname=name",
+		// No database.
+		"postgres://user@db",
+		"postgres://user@db/",
+		"postgres://user@db/name?dbname=",
+		"host=db user=user",
+		"host=db user=user dbname=''",
+		// Refused although pgx accepts them: a list of hosts in a URL.
+		"postgres://user@one,two/name",
+	}
+	for _, env := range []string{"without PG variables", "with PG variables"} {
+		t.Run(env, func(t *testing.T) {
+			if env == "with PG variables" {
+				setPGVariables(t)
+			}
+			for _, value := range tests {
+				_, err := Load(func(name string) (string, bool) {
+					return value, name == "DATABASE_URL"
+				})
+				var invalid *Error
+				if !errors.As(err, &invalid) {
+					t.Errorf("%q: error = %v, want *Error", value, err)
+					continue
+				}
+				if len(invalid.Problems) != 1 || invalid.Problems[0] != urlRule {
+					t.Errorf("%q: problems = %q, want only %q", value, invalid.Problems, urlRule)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadAcceptsDatabaseURL(t *testing.T) {
+	tests := []string{
+		"postgres://user@db/name",
+		"postgresql://user:password@db:5432/name?sslmode=disable",
+		"postgres://user:p%40ss%3Aword@[::1]:5432/name",
+		"postgres://user@127.0.0.1/name",
+		"postgres://user@localhost/name",
+		"postgres://user@/name?host=db",
+		"postgres://user@/name?host=/var/run/postgresql",
+		"postgres:///?host=db&user=user&dbname=name",
+		"host=db user=user dbname=name",
+		"host=db port=5432 user=user password='a b' database=name sslmode=disable",
+		"host = 'db' user = 'user' dbname = 'name'",
+		"host=localhost user=user dbname=name",
+		"host=/var/run/postgresql user=user dbname=name",
+		"host=one,two user=user dbname=name",
+	}
+	for _, env := range []string{"without PG variables", "with PG variables"} {
+		t.Run(env, func(t *testing.T) {
+			if env == "with PG variables" {
+				setPGVariables(t)
+			}
+			for _, value := range tests {
+				cfg, err := Load(func(name string) (string, bool) {
+					return value, name == "DATABASE_URL"
+				})
+				if err != nil {
+					t.Errorf("%q: %v", value, err)
+					continue
+				}
+				if cfg.Database.URL.Reveal() != value {
+					t.Errorf("%q: the string is changed", value)
+				}
+			}
+		})
+	}
+}
+
 func TestLoadDatabaseValues(t *testing.T) {
 	cfg, err := Load(env(map[string]string{
 		"DATABASE_URL":                  databaseURL,
@@ -65,7 +166,7 @@ func TestLoadRejectsDatabaseURL(t *testing.T) {
 			if !errors.As(err, &invalid) {
 				t.Fatalf("Load error = %v, want *Error", err)
 			}
-			want := "DATABASE_URL is required and must be a PostgreSQL connection string"
+			want := urlRule
 			if len(invalid.Problems) != 1 || invalid.Problems[0] != want {
 				t.Errorf("problems = %q, want only %q", invalid.Problems, want)
 			}

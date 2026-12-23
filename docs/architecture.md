@@ -183,6 +183,8 @@ Each instance has three pools. Their sum across instances must stay below the da
 | Management | Accounts, links, dashboard | 10 | 5 s |
 | Events | Storage and retention | 4 | 10 s |
 
+The time limit applies to each step: waiting for a connection, then each statement. If the server does not answer, the client gives up on a statement 250 ms after the limit.
+
 ## Failure behavior
 
 | Failure | Redirect | Metrics | Management |

@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Config holds the validated settings.
@@ -121,12 +119,11 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		cfg.LogLevel = level
 	}
 
-	// The errors of pgx are dropped: they may quote the connection string.
-	url, _ := lookup("DATABASE_URL")
-	if _, err := pgxpool.ParseConfig(url); err != nil || strings.TrimSpace(url) == "" {
-		invalid("DATABASE_URL", "is required and must be a PostgreSQL connection string")
+	connString, _ := lookup("DATABASE_URL")
+	if !namesTarget(connString) {
+		invalid("DATABASE_URL", "is required and must be a PostgreSQL connection string that names a host, user and database")
 	}
-	cfg.Database.URL = NewSecret(url)
+	cfg.Database.URL = NewSecret(connString)
 
 	pool := func(prefix string, dst *Pool) {
 		if v, set := lookup(prefix + "_MAX_CONNS"); set {
