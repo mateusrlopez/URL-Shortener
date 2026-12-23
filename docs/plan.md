@@ -160,7 +160,7 @@ Sequential. Can run in parallel with phases A and B.
   - Goal: login, refresh with rotation, logout, authentication middleware and CSRF protection.
   - Depends on: 30
   - Owns: `server/internal/identity/`
-  - Criteria: AC-AUT-04 to AC-AUT-08, AC-AUT-12, AC-AUT-14
+  - Criteria: AC-AUT-04 to AC-AUT-08, AC-AUT-12, AC-AUT-14, AC-AUT-15
   - Verify: two concurrent refreshes work, late reuse ends the session, and the session works on both instances.
 - [ ] **32 · Password recovery and change**
   - Goal: recovery by email, change with the current password, and revocation of every session.

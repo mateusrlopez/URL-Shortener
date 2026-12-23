@@ -82,6 +82,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-AUT-12**: State-changing requests from another origin are refused with `403`.
 - **AC-AUT-13**: Passwords are stored with Argon2id, and email and refresh tokens only as hashes. None of them appear in logs.
 - **AC-AUT-14**: A session created on one instance works on the others.
+- **AC-AUT-15**: An authenticated user can read their own account: email and whether it is verified. Without a valid session, the response is `401`.
 
 ### Rate limiting (`LIM`)
 
