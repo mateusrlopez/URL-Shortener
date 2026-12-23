@@ -9,9 +9,10 @@ info:
     of this contract. It is internal to the web interface, not a public
     contract.
 
-    Tokens travel only in cookies and never appear in a JSON body. Every error
-    is `application/problem+json` with a stable `code`. Timestamps are UTC, in
-    RFC 3339 format.
+    Session tokens travel only in cookies and never appear in a JSON body. The
+    tokens of email links are sent in request bodies. Every error produced by
+    the API is `application/problem+json` with a stable `code`; a proxy in front
+    of it may answer with another body. Timestamps are UTC, in RFC 3339 format.
 
     A request that changes state and comes from another origin is refused with
     `403` and the code `origin_not_allowed` (AC-AUT-12).
@@ -130,7 +131,8 @@ paths:
       summary: Log in
       description: |
         Starts a session. An account whose email is not verified can log in. An
-        unknown email and a wrong password get the same response.
+        unknown email and a wrong password get the same response. So does a
+        password longer than 128 characters: it is not a validation error.
 
         Success sets two cookies, both `HttpOnly`, `Secure`, `SameSite=Lax` and
         without `Domain`:
@@ -221,9 +223,7 @@ paths:
           description: Logged out.
           headers:
             Set-Cookie:
-              description: Expires `access_token` and `refresh_token`.
-              schema:
-                type: string
+              $ref: '#/components/headers/ClearedSessionCookies'
         '403':
           $ref: '#/components/responses/OriginNotAllowed'
         default:
@@ -266,9 +266,10 @@ paths:
       tags: [identity]
       summary: Reset the password
       description: |
-        Sets a new password with the token of a recovery link and revokes every
-        session. An access token already issued may remain valid for up to 15
-        min. The link opens a page of the interface, which calls this operation.
+        Sets a new password with the token of a recovery link, revokes every
+        session and clears both cookies. An access token already issued may
+        remain valid for up to 15 min. The link opens a page of the interface,
+        which calls this operation.
 
         Criteria: AC-AUT-09, AC-AUT-11, AC-AUT-12, AC-AUT-13, AC-LIM-01,
         AC-LIM-03.
@@ -282,6 +283,9 @@ paths:
       responses:
         '204':
           description: The password was changed.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/ClearedSessionCookies'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '403':
@@ -326,8 +330,10 @@ paths:
       tags: [identity]
       summary: Change the password
       description: |
-        Requires the current password and revokes every session, including this
-        one. An access token already issued may remain valid for up to 15 min.
+        Requires the current password, revokes every session, including this
+        one, and clears both cookies. An access token already issued may remain
+        valid for up to 15 min. A current password longer than 128 characters is
+        answered like a wrong one.
 
         Criteria: AC-AUT-10, AC-AUT-11, AC-AUT-12, AC-AUT-13, AC-LIM-01,
         AC-LIM-03.
@@ -342,6 +348,9 @@ paths:
       responses:
         '204':
           description: The password was changed.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/ClearedSessionCookies'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -642,6 +651,10 @@ components:
         `HttpOnly`, `Secure`, `SameSite=Lax` and without `Domain`.
       schema:
         type: string
+    ClearedSessionCookies:
+      description: Expires `access_token` and `refresh_token`, one header each.
+      schema:
+        type: string
 
   parameters:
     LinkId:
@@ -660,7 +673,7 @@ components:
     Limit:
       name: limit
       in: query
-      description: Page size.
+      description: Page size. Outside 1 to 100, the response is `400 invalid_request`.
       schema:
         type: integer
         minimum: 1
@@ -732,8 +745,10 @@ components:
 
   schemas:
     # The schemas marked x-shared are used by every module. Their Go types are
-    # generated once, in internal/platform/problem. A new one must also be
-    # excluded in the configuration of each module under oapi-codegen/.
+    # generated once, in internal/platform/problem. A new one that a module
+    # would generate must be excluded in the configurations under
+    # oapi-codegen/, or aliased in module-overlay.yaml if a module schema refers
+    # to it. `make generate` fails otherwise.
     Problem:
       x-shared: true
       type: object
@@ -800,10 +815,14 @@ components:
       type: string
       format: password
       minLength: 12
+      maxLength: 128
       description: No composition rules.
     CurrentPassword:
       type: string
       format: password
+      description: |
+        No length limit here: one longer than 128 characters is answered like
+        any wrong password, never with a validation error.
     EmailToken:
       type: string
       description: The token carried by the link sent by email.
@@ -992,10 +1011,14 @@ components:
             $ref: '#/components/schemas/RankingEntry'
     RankingEntry:
       type: object
-      required: [name, visits]
+      required: [visits]
       properties:
         name:
           type: string
+          description: |
+            Absent in the entry of the visits without a value: no referrer, or
+            unknown browser, operating system or device. They count as one
+            entry, which takes one of the 10 places when it ranks.
         visits:
           type: integer
           format: int64
