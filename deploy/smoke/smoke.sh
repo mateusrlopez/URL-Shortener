@@ -151,15 +151,41 @@ check "only mailpit and nginx publish ports" test "$publishing" = "mailpit nginx
 check "every published port is on 127.0.0.1" test "$(grep -o '"HostIp":"[^"]*"' "$tmp/containers" | sort -u)" = '"HostIp":"127.0.0.1"'
 
 echo "== Domains"
-check "app.localhost/ serves the page" test "$(request app.localhost /)" = 200
-check "  with the placeholder" grep -q 'Placeholder page' "$tmp/body"
+check "app.localhost/ serves the application" test "$(request app.localhost / -D "$tmp/headers")" = 200
+check "  with its root element" grep -q '<div id="root">' "$tmp/body"
+cp "$tmp/body" "$tmp/index"
+# cached VALUE: the Cache-Control of the last response saved with -D.
+cached() { grep -i '^Cache-Control:' "$tmp/headers" | tr -d '\r' | cut -d ' ' -f 2-; }
+check "  revalidated on every load" test "$(cached)" = no-cache
+
+echo "== AC-WEB-05: reloading a page of the application"
+for path in /help/reloading '/help/reloading?from=smoke' /no/such/page; do
+    check "$path answers 200" test "$(request app.localhost "$path" -D "$tmp/headers")" = 200
+    check "  with the application" cmp -s "$tmp/body" "$tmp/index"
+    check "  revalidated on every load" test "$(cached)" = no-cache
+done
+
+echo "== Assets of the application"
+assets=$(grep -oE '/assets/[^"]+\.(js|css)' "$tmp/index")
+check "the page loads a script and a stylesheet" test "$(grep -cE '\.(js|css)$' <<<"$assets")" -ge 2
+for path in $assets; do
+    check "$path answers 200" test "$(request app.localhost "$path" -D "$tmp/headers")" = 200
+    check "  cached for long" test "$(cached)" = 'public, max-age=31536000, immutable'
+done
+for path in /assets/index-gone0000.js /assets/gone/index.css /assets/; do
+    check "$path, which does not exist, is 404" test "$(request app.localhost "$path" -D "$tmp/headers")" = 404
+    check "  without the application" test "$(grep -c 'id="root"' "$tmp/body")" = 0
+    check "  and not cached for long" test "$(cached)" = ''
+done
+
+echo "== The API and the other domain"
 check "app.localhost/api reaches Go" test "$(request app.localhost /api/none)" = 404
 check "  answered by Go" grep -q '404 page not found' "$tmp/body"
 check "s.localhost reaches Go" test "$(request s.localhost /healthz)" = 200
 check "  answered by Go" grep -qx ok "$tmp/body"
 for host in other.localhost 127.0.0.1; do
     check "Host $host gets 404" test "$(request "$host" /healthz)" = 404
-    check "  and neither page nor Go" test "$(grep -cE 'Placeholder|^ok$|404 page not found' "$tmp/body")" = 0
+    check "  and neither page nor Go" test "$(grep -cE 'id="root"|^ok$|404 page not found' "$tmp/body")" = 0
 done
 
 echo "== AC-OPS-06 (partial): both instances receive traffic"

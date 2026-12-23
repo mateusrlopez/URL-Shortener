@@ -1,4 +1,4 @@
-# Build context: the repository root. Targets: server and migrate.
+# Build context: the repository root. Targets: server, migrate and web.
 
 FROM golang:1.27.5-alpine3.25 AS build-server
 WORKDIR /src
@@ -28,3 +28,15 @@ COPY --from=build-server /out/server /usr/local/bin/server
 USER 65532:65532
 # Exec form, so that SIGTERM reaches the server itself.
 ENTRYPOINT ["/usr/local/bin/server"]
+
+FROM node:26.15.1-alpine3.24 AS build-web
+WORKDIR /src
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY web/index.html web/vite.config.ts web/tsconfig.json ./
+COPY web/src ./src
+RUN npm run build
+
+# NGINX with the built application. compose.yaml mounts the configuration.
+FROM nginx:1.30.9-alpine3.24 AS web
+COPY --from=build-web /src/dist /usr/share/nginx/html

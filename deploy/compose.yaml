@@ -29,7 +29,12 @@ x-app: &app
 
 services:
   nginx:
-    image: nginx:1.30.9-alpine3.24
+    # NGINX with the web application built into it.
+    image: ${COMPOSE_PROJECT_NAME}-web
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
     labels:
       # Set by `make up`, so that a changed nginx.conf recreates the container.
       nginx.conf.sha256: ${NGINX_CONF_SHA256:-}
@@ -37,7 +42,6 @@ services:
       - "127.0.0.1:${NGINX_PORT:-8080}:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./web:/usr/share/nginx/html:ro
     depends_on:
       app-1:
         condition: service_healthy
