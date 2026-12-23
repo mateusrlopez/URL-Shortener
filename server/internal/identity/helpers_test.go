@@ -3,6 +3,7 @@ package identity
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -31,6 +32,10 @@ const (
 	password = "Zq9 recognizable password 7Pw"
 	// waitLimit only stops a broken test from hanging. No test waits for it.
 	waitLimit = 30 * time.Second
+	// promptly is far more than what a request or a canceled step takes, and
+	// well below deliveryTimeout, which would otherwise end a stuck delivery
+	// and hide that nothing else did.
+	promptly = 10 * time.Second
 )
 
 const (
@@ -227,8 +232,15 @@ func newInstance(t testing.TB, smtp func(*smtpServer)) *instance {
 
 func newInstanceOn(t testing.TB, dsn string, smtp *smtpServer) *instance {
 	t.Helper()
+	return newInstanceWith(t.Context(), t, dsn, smtp)
+}
+
+// newInstanceWith registers the module with ctx, as the server does with the
+// context that a signal cancels.
+func newInstanceWith(ctx context.Context, t testing.TB, dsn string, smtp *smtpServer) *instance {
+	t.Helper()
 	// The management pool, as the server creates it.
-	pool, err := postgres.NewPool(t.Context(), config.NewSecret(dsn),
+	pool, err := postgres.NewPool(ctx, config.NewSecret(dsn),
 		config.Pool{MaxConns: 10, Timeout: 5 * time.Second})
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
@@ -239,13 +251,18 @@ func newInstanceOn(t testing.TB, dsn string, smtp *smtpServer) *instance {
 	logger := observability.NewLogger(in.logs, -4) // debug
 	mux := http.NewServeMux()
 	httpserver.RegisterHealth(mux, &httpserver.Readiness{})
-	in.module = Register(t.Context(), mux, pool, logger, appURL,
+	in.module = Register(ctx, mux, pool, logger, appURL,
 		config.Mail{SMTPAddr: smtp.listener.Addr().String(), From: "no-reply@app.localhost"})
 	in.module.now = in.clock.Now
 	// Tests share the machine: no request gives up for lack of time.
 	in.module.hasher.wait = waitLimit
-	// Runs before the pool closes.
-	t.Cleanup(func() { in.module.Close(t.Context()) })
+	// Runs before the pool closes. The context is done, so that a test with a
+	// stuck server does not wait for what is still queued.
+	t.Cleanup(func() {
+		done, cancel := context.WithCancel(ctx)
+		cancel()
+		in.module.Close(done)
+	})
 
 	in.server = httptest.NewServer(httpserver.Instrument(mux, logger, observability.NewMetrics()))
 	t.Cleanup(in.server.Close)

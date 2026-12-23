@@ -18,6 +18,10 @@ import (
 // an email and a password escaped.
 const maxBodyBytes = 16 << 10
 
+// statusClientClosedRequest records a request whose client left before the
+// answer. NGINX uses the same number; no standard one exists.
+const statusClientClosedRequest = 499
+
 // The limits of api/openapi.yaml, in characters.
 const (
 	maxEmailLength    = 254
@@ -103,14 +107,17 @@ func checkNewPassword(value *string, fields *[]problem.FieldError) string {
 // fail answers a request that could not be served and logs why, without any
 // value of the request.
 func (m *Module) fail(w http.ResponseWriter, r *http.Request, operation, step string, err error) {
+	// The client left, which is no fault of the server. No one reads the
+	// answer: the status is for the request log and the metrics.
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		w.WriteHeader(statusClientClosedRequest)
+		return
+	}
 	status := http.StatusInternalServerError
 	if errors.Is(err, errBusy) {
 		status = http.StatusServiceUnavailable
 	}
-	// The client gave up, which is no fault of the server.
-	if !errors.Is(r.Context().Err(), context.Canceled) {
-		m.logger.ErrorContext(r.Context(), operation+" failed", "step", step, "reason", reason(err))
-	}
+	m.logger.ErrorContext(r.Context(), operation+" failed", "step", step, "reason", reason(err))
 	writeProblem(w, status, problem.ProblemCodeInternalError, nil)
 }
 

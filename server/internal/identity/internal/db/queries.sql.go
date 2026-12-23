@@ -28,36 +28,44 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (GetUserByEm
 	return i, err
 }
 
-const replaceEmailToken = `-- name: ReplaceEmailToken :exec
+const replaceEmailToken = `-- name: ReplaceEmailToken :execrows
 INSERT INTO email_tokens (hash, user_id, purpose, expires_at)
-VALUES ($1, $2, $3, $4)
+SELECT $1, users.id, $2::text, $3
+FROM users
+WHERE users.id = $4
+    AND ($2::text <> 'verification' OR users.verified_at IS NULL)
 ON CONFLICT (user_id, purpose) WHERE used_at IS NULL
 DO UPDATE SET hash = excluded.hash, expires_at = excluded.expires_at
 `
 
 type ReplaceEmailTokenParams struct {
 	Hash      []byte
-	UserID    pgtype.UUID
 	Purpose   string
 	ExpiresAt time.Time
+	UserID    pgtype.UUID
 }
 
 // Creates the token of a new link and cancels the earlier ones of the account
-// with the same purpose, in one atomic statement. Used tokens stay.
-func (q *Queries) ReplaceEmailToken(ctx context.Context, arg ReplaceEmailTokenParams) error {
-	_, err := q.db.Exec(ctx, replaceEmailToken,
+// with the same purpose, in one atomic statement. Used tokens stay. A
+// verification token is not created for an account that is already verified:
+// no row is written. Other purposes have no such condition.
+func (q *Queries) ReplaceEmailToken(ctx context.Context, arg ReplaceEmailTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, replaceEmailToken,
 		arg.Hash,
-		arg.UserID,
 		arg.Purpose,
 		arg.ExpiresAt,
+		arg.UserID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertUser = `-- name: UpsertUser :one
 INSERT INTO users (email, password_hash)
 VALUES ($1, $2)
-ON CONFLICT (email) DO UPDATE SET email = users.email
+ON CONFLICT (email) DO UPDATE SET verified_at = users.verified_at
 RETURNING id, verified_at
 `
 
@@ -73,7 +81,9 @@ type UpsertUserRow struct {
 
 // Creates the account, or returns the one that has the email, in one atomic
 // statement. The update changes nothing, the password included: it makes both
-// cases write a row and commit, so that they take the same time.
+// cases write a row and commit, so that they take the same time. It sets a
+// column outside every unique index: setting one inside would take the
+// strongest row lock, which also waits for inserts that refer to the account.
 func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (UpsertUserRow, error) {
 	row := q.db.QueryRow(ctx, upsertUser, arg.Email, arg.PasswordHash)
 	var i UpsertUserRow

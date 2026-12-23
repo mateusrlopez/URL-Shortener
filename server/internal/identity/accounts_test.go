@@ -2,6 +2,7 @@ package identity
 
 import (
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -359,22 +360,26 @@ func TestVerificationDuringAResend(t *testing.T) {
 		}
 
 		var status int
+		var created error
 		inParallel(2, func(i int) {
 			if i == 0 {
 				status = in.verify(t, token).status
 				return
 			}
 			// What the worker does for a resend, without the queue in between.
-			if _, err := in.module.newToken(t.Context(), id, purposeVerification, verificationTTL); err != nil {
-				t.Errorf("newToken: %v", err)
-			}
+			_, created = in.module.newToken(t.Context(), id, purposeVerification, verificationTTL)
 		})
 		outcomes[status]++
-		if status != http.StatusNoContent && status != http.StatusUnprocessableEntity {
-			t.Fatalf("verify = %d, want 204 or 422", status)
-		}
-		if n := in.count(t, "SELECT count(*) FROM email_tokens WHERE user_id = $1 AND used_at IS NULL", id); n != 1 {
-			t.Fatalf("unused tokens = %d, want 1", n)
+		unused := in.count(t, "SELECT count(*) FROM email_tokens WHERE user_id = $1 AND used_at IS NULL", id)
+		switch {
+		// The new link came first and canceled the old one.
+		case status == http.StatusUnprocessableEntity && created == nil && unused == 1:
+		// The verification came first. The new token is not created, unless it
+		// started before the account was verified.
+		case status == http.StatusNoContent && created == nil && unused == 1:
+		case status == http.StatusNoContent && errors.Is(created, errAlreadyVerified) && unused == 0:
+		default:
+			t.Fatalf("verify = %d, newToken = %v, unused tokens = %d", status, created, unused)
 		}
 	}
 	t.Logf("outcomes by status: %v", outcomes)
@@ -419,6 +424,33 @@ func TestNewLinkCancelsOnlyItsOwnKind(t *testing.T) {
 	wantProblem(t, in.verify(t, recoveryToken), http.StatusUnprocessableEntity, problem.ProblemCodeInvalidToken)
 	wantStatus(t, in.verify(t, token), http.StatusNoContent)
 	wantStatus(t, in.verify(t, othersToken), http.StatusNoContent)
+}
+
+// AC-AUT-02: a link that waited while its account was verified is not sent.
+// Tokens of other purposes are created for verified accounts as for any other.
+func TestNoVerificationForAVerifiedAccount(t *testing.T) {
+	in := newInstance(t, nil)
+	const email = "person@example.com"
+	in.signUp(t, email, password)
+	wantStatus(t, in.verify(t, in.smtp.nextToken(t, email)), http.StatusNoContent)
+	var id pgtype.UUID
+	if err := in.pool.QueryRow(t.Context(), "SELECT id FROM users").Scan(&id); err != nil {
+		t.Fatalf("read the account: %v", err)
+	}
+
+	// Queued before the verification, delivered after it.
+	in.module.enqueue(t.Context(), message{kind: verificationMessage, userID: id, to: email})
+	in.noMoreEmail(t)
+
+	if n := in.count(t, "SELECT count(*) FROM email_tokens"); n != 1 {
+		t.Errorf("tokens = %d, want only the used one", n)
+	}
+	if _, err := in.module.newToken(t.Context(), id, "password_recovery", time.Hour); err != nil {
+		t.Errorf("recovery token of a verified account: %v", err)
+	}
+	if n := in.count(t, "SELECT count(*) FROM email_tokens WHERE purpose = 'password_recovery'"); n != 1 {
+		t.Errorf("recovery tokens = %d, want 1", n)
+	}
 }
 
 // AC-AUT-13: no table holds a password or a token, only hashes.

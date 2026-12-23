@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +64,83 @@ func TestIdentityRoutesAnswerOnTheApplicationHostOnly(t *testing.T) {
 				t.Errorf("GET %s%s = %d, want %d", host, path, rec.Code, want)
 			}
 		}
+	}
+}
+
+// slowSMTPServer accepts every message, after a delay before its greeting. It
+// returns its address and a channel with one value for each message it took.
+func slowSMTPServer(t *testing.T, delay time.Duration) (string, <-chan struct{}) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	messages := make(chan struct{}, 100)
+	serve := func(conn net.Conn) {
+		defer func() { _ = conn.Close() }()
+		in := textproto.NewReader(bufio.NewReader(conn))
+		time.Sleep(delay)
+		_, _ = io.WriteString(conn, "220 test ready\r\n")
+		for {
+			line, err := in.ReadLine()
+			if err != nil {
+				return
+			}
+			reply := "250 ok"
+			switch line {
+			case "DATA":
+				_, _ = io.WriteString(conn, "354 go on\r\n")
+				if _, err := in.ReadDotBytes(); err != nil {
+					return
+				}
+				// Counted before the reply that the client waits for.
+				messages <- struct{}{}
+			case "QUIT":
+				reply = "221 bye"
+			}
+			_, _ = io.WriteString(conn, reply+"\r\n")
+		}
+	}
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go serve(conn)
+		}
+	}()
+	return listener.Addr().String(), messages
+}
+
+// AC-OPS-07: the shutdown sends the email that is still pending.
+func TestShutdownSendsPendingEmail(t *testing.T) {
+	// The delay keeps messages queued when the shutdown starts.
+	addr, messages := slowSMTPServer(t, 200*time.Millisecond)
+	db := testkit.Postgres(t)
+	a := build(t, config.Config{
+		HTTPAddr:        "127.0.0.1:0",
+		MetricsAddr:     "127.0.0.1:0",
+		ShutdownTimeout: waitLimit,
+		Database:        testDatabase(db.DSN),
+		Mail:            config.Mail{SMTPAddr: addr, From: "no-reply@app.localhost"},
+	})
+
+	const n = 8
+	for i := range n {
+		rec := serveHost(a, http.MethodPost, "app.localhost", "/api/v1/auth/signup",
+			`{"email":"person`+strconv.Itoa(i)+`@example.com","password":"a long fictitious password"}`)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("sign-up = %d %s, want 202", rec.Code, rec.Body)
+		}
+	}
+	if err := a.shutdown(t.Context()); err != nil {
+		t.Errorf("shutdown = %v, want nil", err)
+	}
+
+	if got := len(messages); got != n {
+		t.Errorf("messages sent when the shutdown returned = %d, want %d", got, n)
 	}
 }
 

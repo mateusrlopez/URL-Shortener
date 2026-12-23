@@ -80,6 +80,10 @@ func (m *Module) deliver(ctx context.Context, msg message) {
 		"Nothing was changed. If it was not you, ignore this message.\n"
 	if msg.kind == verificationMessage {
 		token, err := m.newToken(ctx, msg.userID, purposeVerification, verificationTTL)
+		if errors.Is(err, errAlreadyVerified) {
+			m.logger.Debug("email not needed", "reason", "the account was verified while it waited")
+			return
+		}
 		if err != nil {
 			m.logger.Error("email not sent", "step", "store the token", "reason", reason(err))
 			return
@@ -97,20 +101,30 @@ func (m *Module) deliver(ctx context.Context, msg message) {
 	m.logger.Debug("email sent")
 }
 
+// errAlreadyVerified is a verification token that was not created, because the
+// account needs none.
+var errAlreadyVerified = errors.New("the account is already verified")
+
 // newToken creates a token and stores its hash. The earlier tokens of the
-// account with the same purpose stop working.
+// account with the same purpose stop working. A verification token of a
+// verified account is errAlreadyVerified.
 func (m *Module) newToken(ctx context.Context, userID pgtype.UUID, purpose tokenPurpose, ttl time.Duration) (string, error) {
 	random := make([]byte, tokenBytes)
 	// Never fails: it ends the program instead.
 	_, _ = rand.Read(random)
 	token := base64.RawURLEncoding.EncodeToString(random)
 	hash := sha256.Sum256([]byte(token))
-	err := m.queries.ReplaceEmailToken(ctx, db.ReplaceEmailTokenParams{
+	written, err := m.queries.ReplaceEmailToken(ctx, db.ReplaceEmailTokenParams{
 		Hash:      hash[:],
 		UserID:    userID,
 		Purpose:   string(purpose),
 		ExpiresAt: m.clock().Add(ttl),
 	})
+	// Only the condition on a verification token leaves no row: accounts are
+	// never deleted.
+	if err == nil && written == 0 {
+		err = errAlreadyVerified
+	}
 	return token, err
 }
 

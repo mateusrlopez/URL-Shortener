@@ -5,10 +5,13 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/mail"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/testkit"
 )
 
 // The link and the address are what a mail program reads.
@@ -78,8 +81,13 @@ func TestSendingFailures(t *testing.T) {
 			}
 
 			wantStatus(t, in.signUp(t, email, password), http.StatusAccepted)
-			// Sends what is queued, however long it takes to fail.
+			// Sends what is queued. Each step has its own limit, so even a
+			// stuck server fails long before the whole delivery would.
+			start := time.Now()
 			in.module.Close(t.Context())
+			if elapsed := time.Since(start); elapsed > promptly {
+				t.Errorf("sending took %s, want it ended by the limit of the step", elapsed)
+			}
 
 			if n := in.count(t, "SELECT count(*) FROM users"); n != 1 {
 				t.Errorf("accounts = %d, want 1", n)
@@ -104,6 +112,75 @@ func TestNetworkFailureReasons(t *testing.T) {
 		if got := reason(err); got != want {
 			t.Errorf("reason(%v) = %q, want %q", err, got, want)
 		}
+	}
+}
+
+// AC-AUT-03: no response waits for the SMTP server, whatever the state of the
+// account, so that sending takes no part in the response time.
+func TestResponsesDoNotWaitForEmail(t *testing.T) {
+	in := newInstance(t, func(s *smtpServer) { s.stuck = true })
+	// Longer than the test: a request that sends waits for the whole delivery.
+	in.module.mailer.stepTimeout = time.Hour
+	const unverified, verified = "unverified@example.com", "verified@example.com"
+	promptStatus := func(name string, call func() response) {
+		t.Helper()
+		start := time.Now()
+		wantStatus(t, call(), http.StatusAccepted)
+		if elapsed := time.Since(start); elapsed > promptly {
+			t.Errorf("%s took %s: it waits for the email", name, elapsed)
+		}
+	}
+
+	promptStatus("sign-up, new", func() response { return in.signUp(t, unverified, password) })
+	promptStatus("sign-up, new", func() response { return in.signUp(t, verified, password) })
+	if _, err := in.pool.Exec(t.Context(), "UPDATE users SET verified_at = now() WHERE email = $1", verified); err != nil {
+		t.Fatalf("verify the account: %v", err)
+	}
+	promptStatus("sign-up, unverified", func() response { return in.signUp(t, unverified, password) })
+	promptStatus("sign-up, verified", func() response { return in.signUp(t, verified, password) })
+	for _, email := range []string{unverified, verified, "unknown@example.com"} {
+		promptStatus("resend to "+email, func() response { return in.resend(t, email) })
+	}
+}
+
+// AC-OPS-07: the signal that starts a shutdown cancels the context that the
+// module was registered with. Email still waits for Close, which sends it.
+func TestEmailSurvivesTheShutdownSignal(t *testing.T) {
+	db := testkit.Postgres(t)
+	ctx, signal := context.WithCancel(t.Context())
+	in := newInstanceWith(ctx, t, db.DSN, newSMTPServer(t, nil))
+	signal()
+
+	wantStatus(t, in.signUp(t, "person@example.com", password), http.StatusAccepted)
+	in.module.Close(t.Context())
+
+	if got := len(in.smtp.messages); got != 1 {
+		t.Errorf("messages sent = %d, want 1: %s", got, in.logs)
+	}
+}
+
+// A request whose client left is recorded as 499, and not as a server error.
+func TestClientThatLeaves(t *testing.T) {
+	in := newInstance(t, nil)
+	for range maxHashing {
+		in.module.hasher.slots <- struct{}{}
+	}
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+	for name, call := range map[string]func(http.ResponseWriter, *http.Request){
+		"sign-up": in.module.SignUp,
+		"resend":  in.module.ResendVerification,
+		"verify":  in.module.VerifyEmail,
+	} {
+		body := `{"email":"person@example.com","password":"` + password + `","token":"x"}`
+		rec := httptest.NewRecorder()
+		call(rec, httptest.NewRequestWithContext(gone, http.MethodPost, "/", strings.NewReader(body)))
+		if rec.Code != 499 {
+			t.Errorf("%s of a client that left = %d %s, want 499", name, rec.Code, rec.Body)
+		}
+	}
+	if logs := in.logs.String(); strings.Contains(logs, `"level":"ERROR"`) {
+		t.Errorf("logged as an error: %s", logs)
 	}
 }
 
