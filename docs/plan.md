@@ -55,9 +55,9 @@ Almost entirely sequential. No parallel work before slice 04 is approved.
   - Criteria: AC-OPS-07, AC-OPS-08 (partial)
   - Verify: invalid configuration prevents startup, and an in-flight request finishes during shutdown.
 - [ ] **02 · Local environment**
-  - Goal: Compose with NGINX, two Go instances, PostgreSQL, both Redis instances, Mailpit and the migration step.
+  - Goal: Compose with NGINX, two Go instances, PostgreSQL, both Redis instances, Mailpit and the migration step. Includes an initial migration with no effect, which proves that the step runs, and a minimal static page on `app.localhost`, replaced in slice 05.
   - Depends on: 01
-  - Owns: `deploy/`, `server/migrations/`
+  - Owns: `deploy/`, `server/migrations/`, `Makefile` (`up` and `down`)
   - Criteria: AC-OPS-09 (partial), AC-OPS-10, AC-OPS-08 (`/metrics` not exposed)
   - Verify: `make up` from a clean clone, both domains respond, and both instances receive traffic.
 - [ ] **03 · CI**

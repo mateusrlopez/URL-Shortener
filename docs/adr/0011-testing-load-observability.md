@@ -22,6 +22,7 @@ Agents write both the code and the tests. An agent that misunderstands a require
 
 **Observability**
 - Structured logs with slog, and `/metrics` on each instance. The load script reads and sums both.
+- `/metrics` is reachable only inside the Compose network, with no port published on the host. The load script reads each instance from a container on that network.
 - `/metrics` is served with `prometheus/client_golang`, and Go code is linted with `golangci-lint`, pinned in the `Makefile`.
 
 ## Alternatives
