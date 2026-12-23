@@ -13,7 +13,7 @@ The system has password accounts, several instances, and an SPA on the same doma
 - 10 s reuse tolerance for concurrent tabs. After that, the session ends.
 - Both in `HttpOnly` cookies, with `SameSite=Lax` and origin checks against CSRF.
 - Changing or recovering the password revokes every session.
-- Argon2id for passwords, with a 12-character minimum.
+- Argon2id for passwords, with a 12-character minimum. It comes from `golang.org/x/crypto/argon2`.
 
 ## Alternatives
 

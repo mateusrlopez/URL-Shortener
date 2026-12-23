@@ -1,0 +1,78 @@
+// Package identity holds accounts, passwords, sessions and the email sent about
+// them. It owns the tables users, sessions, refresh_tokens and email_tokens.
+package identity
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mateusrlopez/URL-Shortener/server/internal/identity/internal/db"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
+)
+
+// basePath is the prefix of the API, the server URL of api/openapi.yaml.
+const basePath = "/api/v1"
+
+// Module is the identity module of one instance.
+type Module struct {
+	queries *db.Queries
+	logger  *slog.Logger
+	// appURL is the public address of the web application, without a trailing
+	// slash.
+	appURL string
+	// now is the clock of the tokens. Tests replace it before any request.
+	now    func() time.Time
+	hasher *hasher
+	mailer *mailer
+	outbox *outbox
+}
+
+var _ ServerInterface = (*Module)(nil)
+
+// Register adds the identity routes of the API to mux, on the host name of
+// appURL only, and starts the workers that send email. Close stops them.
+//
+// pool is the management pool. appURL and mail are already validated by the
+// configuration.
+func Register(ctx context.Context, mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger,
+	appURL string, mail config.Mail,
+) *Module {
+	m := &Module{
+		queries: db.New(pool),
+		logger:  logger,
+		appURL:  appURL,
+		now:     time.Now,
+		hasher:  newHasher(),
+		mailer:  newMailer(mail),
+	}
+	m.outbox = newOutbox(ctx, m.deliver)
+
+	// A pattern with a host matches that host only, so the other domain does
+	// not get the API. The error is impossible: the configuration parsed it.
+	var host string
+	if u, err := url.Parse(appURL); err == nil {
+		host = u.Hostname()
+	}
+	HandlerWithOptions(m, StdHTTPServerOptions{
+		BaseURL:    host + basePath,
+		BaseRouter: mux,
+		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			writeInvalidRequest(w)
+		},
+	})
+	return m
+}
+
+// Close sends the pending email until ctx is done, then drops what is left. No
+// goroutine of the module is running when it returns. Email of requests that
+// are still running afterwards is dropped.
+func (m *Module) Close(ctx context.Context) {
+	if dropped := m.outbox.close(ctx); dropped > 0 {
+		m.logger.Warn("pending email dropped on shutdown", "count", dropped)
+	}
+}

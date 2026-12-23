@@ -1,0 +1,163 @@
+package identity
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/mail"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The link and the address are what a mail program reads.
+func TestVerificationMessage(t *testing.T) {
+	in := newInstance(t, nil)
+	in.signUp(t, "person+tag@example.com", password)
+	got := in.smtp.next(t)
+
+	msg, err := mail.ReadMessage(strings.NewReader(got.data))
+	if err != nil {
+		t.Fatalf("parse the message: %v", err)
+	}
+	for header, want := range map[string]string{
+		"From":         "<no-reply@app.localhost>",
+		"To":           "<person+tag@example.com>",
+		"Subject":      "Verify your email",
+		"Content-Type": "text/plain; charset=utf-8",
+	} {
+		if got := msg.Header.Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+	if _, err := msg.Header.Date(); err != nil {
+		t.Errorf("Date: %v", err)
+	}
+	// 32 random bytes in base64.
+	if token := tokenOf(t, got); len(token) != 43 {
+		t.Errorf("token of %d characters", len(token))
+	}
+}
+
+// User input cannot add a header, even if a bad address got this far.
+func TestMessageRefusesLineBreaks(t *testing.T) {
+	s := &mailer{from: "no-reply@app.localhost"}
+	for _, value := range []string{"a@example.com\r\nBcc: b@example.com", "a@example.com\nX: y", "a@example.com\r"} {
+		if _, err := s.compose(value, "subject", "body"); err == nil {
+			t.Errorf("compose to %q succeeded", value)
+		}
+		if _, err := s.compose("a@example.com", value, "body"); err == nil {
+			t.Errorf("compose with the subject %q succeeded", value)
+		}
+	}
+}
+
+// AC-AUT-02: a failure to send never fails the request, and the account is
+// there for a resend.
+func TestSendingFailures(t *testing.T) {
+	const email = "recognizable-recipient@example.com"
+	tests := map[string]struct {
+		smtp func(*smtpServer)
+		// refused closes the server before the request.
+		refused bool
+		reason  string
+	}{
+		"refused":     {refused: true, reason: "connection refused"},
+		"error reply": {smtp: func(s *smtpServer) { s.rejectRecipient = true }, reason: "SMTP reply 550"},
+		"stuck":       {smtp: func(s *smtpServer) { s.stuck = true }, reason: "timeout"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			in := newInstance(t, test.smtp)
+			if test.smtp != nil && test.reason == "timeout" {
+				in.module.mailer.stepTimeout = 100 * time.Millisecond
+			}
+			if test.refused {
+				_ = in.smtp.listener.Close()
+			}
+
+			wantStatus(t, in.signUp(t, email, password), http.StatusAccepted)
+			// Sends what is queued, however long it takes to fail.
+			in.module.Close(t.Context())
+
+			if n := in.count(t, "SELECT count(*) FROM users"); n != 1 {
+				t.Errorf("accounts = %d, want 1", n)
+			}
+			logs := in.logs.String()
+			for _, want := range []string{`"msg":"email not sent"`, `"reason":"` + test.reason + `"`} {
+				if !strings.Contains(logs, want) {
+					t.Errorf("log lacks %s: %s", want, logs)
+				}
+			}
+			noSecrets(t, logs, email)
+		})
+	}
+}
+
+// A slow server, within the limit of each step, still gets the message.
+func TestSlowServer(t *testing.T) {
+	in := newInstance(t, func(s *smtpServer) { s.delay = 20 * time.Millisecond })
+	wantStatus(t, in.signUp(t, "person@example.com", password), http.StatusAccepted)
+	in.smtp.nextToken(t, "person@example.com")
+}
+
+// The queue and the workers are bounded: what does not fit is dropped, and the
+// request succeeds. Closing drops what a stuck server holds up.
+func TestQueueFullAndShutdown(t *testing.T) {
+	const email = "recognizable-recipient@example.com"
+	in := newInstance(t, func(s *smtpServer) { s.stuck = true })
+	// Longer than the test, so that only Close ends a delivery.
+	in.module.mailer.stepTimeout = time.Hour
+	wantStatus(t, in.signUp(t, email, password), http.StatusAccepted)
+	for range queueSize + senders {
+		in.module.enqueue(t.Context(), message{kind: accountExistsMessage, to: email})
+	}
+
+	wantStatus(t, in.signUp(t, email, password), http.StatusAccepted)
+	if !strings.Contains(in.logs.String(), `"msg":"email dropped"`) {
+		t.Errorf("no drop in the log: %s", in.logs)
+	}
+
+	expired, cancel := context.WithCancel(t.Context())
+	cancel()
+	closed := make(chan struct{})
+	go func() {
+		in.module.Close(expired)
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(waitLimit):
+		t.Fatal("Close hangs on a stuck server")
+	}
+	if !strings.Contains(in.logs.String(), `"msg":"pending email dropped on shutdown"`) {
+		t.Errorf("no report of the dropped email: %s", in.logs)
+	}
+	// A request that outlives the module does not panic.
+	wantStatus(t, in.signUp(t, email, password), http.StatusAccepted)
+	in.module.Close(t.Context())
+	noSecrets(t, in.logs.String(), email)
+}
+
+// Close sends what is queued when there is time.
+func TestCloseSendsPendingEmail(t *testing.T) {
+	in := newInstance(t, func(s *smtpServer) { s.delay = 5 * time.Millisecond })
+	for range 10 {
+		in.module.enqueue(t.Context(), message{kind: accountExistsMessage, to: "person@example.com"})
+	}
+	in.module.Close(t.Context())
+	if got := len(in.smtp.messages); got != 10 {
+		t.Errorf("messages sent = %d, want 10", got)
+	}
+}
+
+// noSecrets checks that the log has no password, address, link or client IP.
+func noSecrets(t *testing.T, logs string, values ...string) {
+	t.Helper()
+	ip := net.IPv4(127, 0, 0, 1).String()
+	for _, value := range append(values, password, "recognizable", "@example.com", "#token=", ip) {
+		if strings.Contains(logs, value) {
+			t.Errorf("the log has %q: %s", value, logs)
+		}
+	}
+}
