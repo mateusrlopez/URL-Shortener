@@ -81,7 +81,7 @@ Almost entirely sequential. No parallel work before slice 04 is approved.
   - Depends on: 02
   - Owns: `server/internal/platform/testkit/`, `server/go.mod` and `server/go.sum` for what the testkit needs, the `go test` line of the `test` target of the `Makefile`, one sentence in [ADR 0004](adr/0004-event-pipeline.md) and one in [ADR 0009](adr/0009-data-access.md)
   - Verify: two test packages run in parallel without interfering, locally and in CI.
-- [ ] **07 · Data access base**
+- [x] **07 · Data access base**
   - Goal: what every module needs to use PostgreSQL: sqlc in `make generate`, with one configuration file per module, the redirect and management connection pools with their size and time limits, and the database settings.
   - Depends on: 04, 06
   - Owns: `server/internal/platform/postgres/`, `server/internal/platform/config/`, `server/cmd/server/`, the `generate` target of the `Makefile`, the server variables in `deploy/compose.yaml`, and `server/go.mod` and `server/go.sum` for what the pools need
