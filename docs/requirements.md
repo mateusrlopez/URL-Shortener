@@ -54,7 +54,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-LNK-08**: Expiration is optional, set only at creation, and must be in the future.
 - **AC-LNK-09**: The owner can deactivate a link. This is permanent, and repeating it is not an error.
 - **AC-LNK-10**: The destination cannot change after creation.
-- **AC-LNK-11**: The owner can list their links with pagination and see each status: active, expired or deactivated.
+- **AC-LNK-11**: The owner can list their links with pagination and see each one's creation date and status: active, expired or deactivated.
 - **AC-LNK-12**: To any other account, someone else's link returns `404` from the API, as if it did not exist.
 
 ### Aliases (`ALI`)
@@ -86,7 +86,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 
 ### Rate limiting (`LIM`)
 
-- **AC-LIM-01**: Each authentication route accepts 5 requests per IP every 15 min. Refresh and logout are exempt.
+- **AC-LIM-01**: Each authentication route, including the password change, accepts 5 requests per IP every 15 min. Refresh and logout are exempt.
 - **AC-LIM-02**: Each account can make 20 link creation requests per hour.
 - **AC-LIM-03**: Excess requests get `429` with `Retry-After`.
 - **AC-LIM-04**: Limits are shared across instances.
@@ -109,8 +109,8 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 
 - **AC-DSH-01**: The owner sees total visits and the last visit since creation.
 - **AC-DSH-02**: The owner sees visits over the last 30 days by hour or by day (UTC), with empty periods shown as zero.
-- **AC-DSH-03**: The owner sees the top referrer domains, browsers, operating systems and devices for the last 30 days.
-- **AC-DSH-04**: The owner sees individual events, newest first, with cursor pagination. New visits cause no repeated or skipped rows.
+- **AC-DSH-03**: The owner sees the top 10 referrer domains, browsers, operating systems and devices for the last 30 days.
+- **AC-DSH-04**: The owner sees individual events, newest first, with cursor pagination. Each shows its time, masked IP, referrer domain, browser, operating system and device. New visits cause no repeated or skipped rows.
 - **AC-DSH-05**: The API only returns masked IPs: last octet hidden for IPv4, only the first 48 bits for IPv6.
 - **AC-DSH-06**: Dashboard queries have a time limit. When they exceed it they fail with `503`, without affecting redirects.
 
