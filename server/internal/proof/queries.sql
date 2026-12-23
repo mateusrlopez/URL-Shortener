@@ -1,2 +1,2 @@
 -- name: GetThing :one
-SELECT * FROM proof_things WHERE id = $1;
+SELECT id, name FROM proof_things WHERE id = $1;
