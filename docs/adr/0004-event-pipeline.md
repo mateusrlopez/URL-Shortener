@@ -10,6 +10,7 @@ At 5,000 visits per second, storing each event during the redirect would hurt la
 
 A bounded in-memory buffer, batched publishing to Redis Streams, and batch consumers writing to PostgreSQL.
 
+- The Go client for both Redis instances is **go-redis**.
 - The redirect never waits for the event.
 - The stream is capped at 100,000 events, about 20 s at the target rate. At the cap, new events are rejected and counted.
 - Delivery is at least once. The event ID, and totals that only add inserted rows, prevent double counting.

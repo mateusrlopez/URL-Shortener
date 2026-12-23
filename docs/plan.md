@@ -76,10 +76,10 @@ Almost entirely sequential. No parallel work before slice 04 is approved.
   - Owns: `web/`, what serving it needs in `deploy/` and `.dockerignore`, the web checks in the `Makefile` and in `.github/`, and the tools it adds to ADRs 0010 and 0011
   - Criteria: AC-WEB-05
   - Verify: reloading an internal route through NGINX works.
-- [ ] **06 · Integration test base**
+- [x] **06 · Integration test base**
   - Goal: helpers for PostgreSQL and Redis with testcontainers, migrations applied, and isolation between tests.
   - Depends on: 02
-  - Owns: `server/internal/platform/testkit/`
+  - Owns: `server/internal/platform/testkit/`, `server/go.mod` and `server/go.sum` for what the testkit needs, the `go test` line of the `test` target of the `Makefile`, one sentence in [ADR 0004](adr/0004-event-pipeline.md) and one in [ADR 0009](adr/0009-data-access.md)
   - Verify: two test packages run in parallel without interfering, locally and in CI.
 
 ## Phase A: Redirect
