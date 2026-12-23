@@ -312,14 +312,15 @@ func TestListenReleasesPublicPortWhenMetricsPortFails(t *testing.T) {
 		t.Fatalf("probe: %v", err)
 	}
 	publicAddr := probe.Addr().String()
-	if err := probe.Close(); err != nil {
-		t.Fatalf("close probe: %v", err)
-	}
+	// Opened while probe still holds its port, so the two cannot be the same.
 	busy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("occupy a port: %v", err)
 	}
 	defer func() { _ = busy.Close() }()
+	if err := probe.Close(); err != nil {
+		t.Fatalf("close probe: %v", err)
+	}
 
 	a := newApp(config.Config{
 		HTTPAddr:    publicAddr,
