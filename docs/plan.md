@@ -232,7 +232,7 @@ Can start from the contract, using simulated responses. Merging requires the rea
 - [ ] **60 · Accounts**
   - Goal: every account screen and automatic session refresh.
   - Depends on: 05, 32
-  - Owns: `web/src/features/account/`
+  - Owns: `web/src/features/account/`, and `web/src/app/` for what the header shows by session
   - Criteria: AC-WEB-01, AC-WEB-06 (partial)
   - Verify: every flow against the real API, including two open tabs.
 - [ ] **61 · Links**
@@ -244,7 +244,7 @@ Can start from the contract, using simulated responses. Merging requires the rea
 - [ ] **62 · Metrics**
   - Goal: summary, chart, rankings and event list.
   - Depends on: 50, 51, 52, 61
-  - Owns: `web/src/features/metrics/`
+  - Owns: `web/src/features/metrics/`, and `web/package.json` and `web/package-lock.json` for Recharts only
   - Criteria: AC-WEB-04, AC-WEB-06
   - Verify: link with no visits, link with many visits, and a clear distinction between the total and the last 30 days.
 
