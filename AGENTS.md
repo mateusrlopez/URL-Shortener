@@ -50,6 +50,11 @@ URL shortener rebuilt as a local scale lab: Go modular monolith, React SPA, Post
 
 1. The slice's criteria are met and tested
 2. `make check` passes locally and CI passes on the PR
-3. The PR lists criteria, how they were verified, and anything left undone
+3. The PR lists criteria, how they were verified, and anything left undone. If it changes what the web app renders, it also includes screenshots of each affected screen and state:
+   - Taken from the running environment, in desktop and mobile widths, with the previous version when the screen already existed
+   - Attached to the PR, never committed, and updated when a correction changes the screen
+   - With fictitious data only and no visible tokens, because the repository is public
+   - Checked by the reviewer against the running app. They do not replace tests
+   - If nothing visible changed, the PR says so
 4. The reviewer has reported
 5. Mateus has approved. Agents never merge
