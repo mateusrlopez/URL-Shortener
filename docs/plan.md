@@ -81,6 +81,11 @@ Almost entirely sequential. No parallel work before slice 04 is approved.
   - Depends on: 02
   - Owns: `server/internal/platform/testkit/`, `server/go.mod` and `server/go.sum` for what the testkit needs, the `go test` line of the `test` target of the `Makefile`, one sentence in [ADR 0004](adr/0004-event-pipeline.md) and one in [ADR 0009](adr/0009-data-access.md)
   - Verify: two test packages run in parallel without interfering, locally and in CI.
+- [ ] **07 · Data access base**
+  - Goal: what every module needs to use PostgreSQL: sqlc in `make generate`, with one configuration file per module, the redirect and management connection pools with their size and time limits, and the database settings.
+  - Depends on: 04, 06
+  - Owns: `server/internal/platform/postgres/`, `server/internal/platform/config/`, `server/cmd/server/`, the `generate` target of the `Makefile`, the server variables in `deploy/compose.yaml`, and `server/go.mod` and `server/go.sum` for what the pools need
+  - Verify: a missing or invalid database setting prevents startup without showing its value, a query over the time limit of its pool is canceled, and outdated sqlc code fails CI.
 
 ## Phase A: Redirect
 
@@ -88,8 +93,8 @@ Sequential. Can run in parallel with phase C.
 
 - [ ] **10 · Redirect from the database**
   - Goal: `links` and `alias_claims` tables, link resolution, `302`, `404` and `410` responses, and a seed command for 100,000 links.
-  - Depends on: 06
-  - Owns: `server/internal/links/` (reads and schema), `server/internal/redirect/`
+  - Depends on: 06, 07
+  - Owns: `server/internal/links/` (reads and schema), `server/internal/redirect/`, its migration in `server/migrations/`, and `server/cmd/seed/`
   - Criteria: AC-RED-01 to AC-RED-06, AC-RED-08, AC-RED-10
   - Verify: integration tests for each state, and an indexed query plan with 100,000 links.
 - [ ] **11 · Load and baseline**
@@ -152,8 +157,8 @@ Sequential. Can run in parallel with phases A and B.
 
 - [ ] **30 · Sign-up and verification**
   - Goal: accounts, Argon2id with limited concurrency, verification email and resend.
-  - Depends on: 04, 06
-  - Owns: `server/internal/identity/`
+  - Depends on: 04, 06, 07
+  - Owns: `server/internal/identity/`, its migration in `server/migrations/`, the email and public address settings in `server/internal/platform/config/` and `deploy/compose.yaml`, `server/go.mod` and `server/go.sum` for Argon2id, and one sentence in [ADR 0006](adr/0006-authentication.md) naming the library
   - Criteria: AC-AUT-01, AC-AUT-02, AC-AUT-03 (partial), AC-AUT-13 (partial)
   - Verify: the link arrives in Mailpit, works once and expires.
 - [ ] **31 · Login and sessions**
