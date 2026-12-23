@@ -1,0 +1,33 @@
+# ADR 0007: Distributed rate limit with a local fallback
+
+**Status:** accepted on 2026-12-23 · **Decided by:** Mateus
+
+## Context
+
+Login, sign-up and recovery are targets for brute force and mass email. A valid account could also create links without limit.
+
+## Decision
+
+- 5 requests every 15 min per IP, on each authentication route.
+- 20 link creation requests per hour per account.
+- Counters in `redis-state`, with configurable values.
+- With `redis-state` down, each instance enforces the same values in memory.
+- Refresh and logout are exempt, so people sharing an IP are not disconnected.
+- The redirect has no limit.
+
+## Alternatives
+
+- **Allowing everything during an outage:** taking Redis down would become a way around the limit.
+- **Blocking everything during an outage:** a Redis failure would prevent new logins.
+- **Limiting the redirect too:** cost on the hottest path, and the load generator, with a single IP, would be blocked.
+
+## Consequences
+
+- Two implementations of the same mechanism, covered by the same tests.
+- During an outage, the effective limit can reach the configured value times the number of instances, and counts restart from zero.
+- People on the same network share the IP limit and can block each other.
+- Automated tests set their own limits through configuration. No route or header bypasses them.
+
+## When to revisit
+
+If the IP limit gets in the way of legitimate use, or if redirect abuse appears.

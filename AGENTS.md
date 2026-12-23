@@ -1,0 +1,55 @@
+# AGENTS.md
+
+URL shortener rebuilt as a local scale lab: Go modular monolith, React SPA, PostgreSQL, two Redis instances and NGINX.
+
+## Read first
+
+- [Requirements](docs/requirements.md): acceptance criteria and out of scope
+- [Architecture](docs/architecture.md): modules, flows and failure behavior
+- [ADRs](docs/adr/): reasons behind the decisions
+- [Plan](docs/plan.md): slices, dependencies and path ownership
+
+## Decisions belong to Mateus
+
+- Agents implement. **Only Mateus decides requirements and architecture.**
+- If a document has a gap, a conflict or seems wrong, stop and ask. Do not fill it in.
+- Never implement anything listed as out of scope, not even partially.
+- A change in requirements or architecture starts in the document, with Mateus's approval, before the code.
+- New dependencies not listed in an ADR need approval.
+
+## Commands
+
+**Planned, not available yet.** Each exists only after the slice shown.
+
+| Command | Purpose | Slice |
+|---|---|---|
+| `make check` | Lint, types, tests and generated code. Required before a PR | 01 |
+| `make test` | Tests. Needs Docker from slice 06 on | 01 |
+| `make up` / `make down` | Start or stop the full environment | 02 |
+| `make generate` | Regenerate code from OpenAPI and SQL | 04 |
+| `make load` | Load test. Run alone, never in CI | 11 |
+
+## Conventions
+
+- Everything in the repository is in English.
+- A module never accesses another module's tables or creates foreign keys to them.
+- Never edit generated code or merged migrations.
+- `api/openapi.yaml` only changes in its own slice.
+- Integration tests use real PostgreSQL and Redis. Mocks do not replace them.
+- Tests of a criterion cite its ID, such as `AC-RED-01`.
+- Never log passwords, tokens, cookies or IPs.
+- Conventional Commits, on a `slice/NN-short-name` branch.
+- Do not use the code under the `v1-legacy` tag as a reference: it has known bugs.
+
+## Roles
+
+- **Implementer:** works on one slice, in its own worktree, changing only the paths it owns.
+- **Reviewer:** a different agent. Checks each criterion against the code, not just whether tests pass, and reports without fixing.
+
+## Definition of done
+
+1. The slice's criteria are met and tested
+2. `make check` passes locally and CI passes on the PR
+3. The PR lists criteria, how they were verified, and anything left undone
+4. The reviewer has reported
+5. Mateus has approved. Agents never merge
