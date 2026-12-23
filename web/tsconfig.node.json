@@ -1,0 +1,9 @@
+{
+  // The files that run in Node. The application, in tsconfig.json, has no Node
+  // globals.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["vite.config.ts"]
+}

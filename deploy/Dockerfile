@@ -1,4 +1,4 @@
-# Build context: the repository root. Targets: server and migrate.
+# Build context: the repository root. Targets: server, migrate and web.
 
 FROM golang:1.27.5-alpine3.25 AS build-server
 WORKDIR /src
@@ -8,8 +8,8 @@ COPY server/cmd ./cmd
 COPY server/internal ./internal
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
 
-# goose is pinned here and is not a dependency of the server module. The tags
-# leave out the drivers of other databases.
+# The goose binary is pinned here, and the test helpers of the server use the
+# same version. The tags leave out the drivers of other databases.
 FROM golang:1.27.5-alpine3.25 AS build-goose
 RUN CGO_ENABLED=0 GOBIN=/out go install -trimpath -ldflags="-s -w" \
     -tags="no_clickhouse no_libsql no_mssql no_mysql no_sqlite3 no_vertica no_ydb" \
@@ -28,3 +28,17 @@ COPY --from=build-server /out/server /usr/local/bin/server
 USER 65532:65532
 # Exec form, so that SIGTERM reaches the server itself.
 ENTRYPOINT ["/usr/local/bin/server"]
+
+FROM node:26.15.1-alpine3.24 AS build-web
+WORKDIR /src
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY web/index.html web/vite.config.ts web/tsconfig.json ./
+COPY web/src ./src
+RUN npm run build
+
+# NGINX with the built application. compose.yaml mounts the configuration.
+FROM nginx:1.30.9-alpine3.24 AS web
+# The default pages of the base image.
+RUN rm /usr/share/nginx/html/*
+COPY --from=build-web /src/dist /usr/share/nginx/html

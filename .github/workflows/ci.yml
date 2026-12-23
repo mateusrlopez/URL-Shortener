@@ -29,7 +29,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - run: make check
+      # Go and web checks at the same time, each output kept in one piece.
+      - run: make -j --output-sync=target check
 
       - name: Generated code is current
         run: |

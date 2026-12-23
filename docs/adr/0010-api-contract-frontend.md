@@ -9,7 +9,7 @@ Agents will work on the server and the interface in parallel. In the previous ve
 ## Decision
 
 - `api/openapi.yaml` is written and approved before the implementation.
-- Server types and interfaces come from **oapi-codegen**, on top of `net/http`. Client types come from **openapi-typescript**.
+- Server types and interfaces come from **oapi-codegen**, on top of `net/http`. Client types come from **openapi-typescript**. The interface calls the API through **openapi-fetch**, typed by them.
 - Interface rewritten in **React** with Vite and TypeScript, using React Router, TanStack Query, Tailwind and Recharts.
 - Application on `app.localhost` and links on `s.localhost`.
 
