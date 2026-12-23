@@ -60,7 +60,7 @@ Almost entirely sequential. No parallel work before slice 04 is approved.
   - Owns: `deploy/`, `server/migrations/`, `Makefile` (`up` and `down`)
   - Criteria: AC-OPS-09 (partial), AC-OPS-10, AC-OPS-08 (`/metrics` not exposed)
   - Verify: `make up` from a clean clone, both domains respond, and both instances receive traffic.
-- [ ] **03 · CI**
+- [x] **03 · CI**
   - Goal: GitHub Actions with lint, tests, build and a check that generated code is current.
   - Depends on: 01
   - Owns: `.github/`
@@ -68,8 +68,8 @@ Almost entirely sequential. No parallel work before slice 04 is approved.
 - [ ] **04 · API contract** (approved by Mateus before any code uses it)
   - Goal: `openapi.yaml` covering accounts, links and dashboard, with errors and pagination, plus Go and TypeScript generation.
   - Depends on: 01
-  - Owns: `api/`, generation configuration
-  - Verify: `make generate` leaves no diff, and every API criterion has a matching operation.
+  - Owns: `api/`, generation configuration, the generated code step of the workflow in `.github/`
+  - Verify: `make generate` leaves no diff, and every API criterion has a matching operation. The CI step becomes unconditional, so a missing `generate` target fails CI.
 - [ ] **05 · Minimal web app**
   - Goal: React with routes, layout, generated API client, error handling and test setup.
   - Depends on: 02, 04

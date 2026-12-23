@@ -187,22 +187,30 @@ func waitRefused(t *testing.T, addr string) {
 	t.Fatal("new connections are still accepted")
 }
 
-// AC-OPS-07 (first half): after SIGTERM, the program finishes the in-flight
-// request and exits with 0.
-func TestProcessShutsDownGracefullyOnSIGTERM(t *testing.T) {
-	p, addr := startProcess(t, "1m")
-	conn := holdRequest(p, addr)
-
-	p.signal(syscall.SIGTERM)
-	p.waitLog("shutting down")
-	waitRefused(t, addr)
-
-	if code := finish(t, conn); code != http.StatusNotFound {
-		t.Errorf("in-flight request = %d, want 404", code)
+// AC-OPS-07 (first half): after SIGTERM or SIGINT, the program finishes the
+// in-flight request and exits with 0.
+func TestProcessShutsDownGracefullyOnSignal(t *testing.T) {
+	signals := map[string]os.Signal{
+		"SIGTERM": syscall.SIGTERM,
+		"SIGINT":  os.Interrupt,
 	}
-	p.waitLog("shutdown complete")
-	if status := p.wait(); !status.Exited() || status.ExitStatus() != 0 {
-		t.Errorf("process ended with %v, want exit code 0", p.cmd.ProcessState)
+	for name, sig := range signals {
+		t.Run(name, func(t *testing.T) {
+			p, addr := startProcess(t, "1m")
+			conn := holdRequest(p, addr)
+
+			p.signal(sig)
+			p.waitLog("shutting down")
+			waitRefused(t, addr)
+
+			if code := finish(t, conn); code != http.StatusNotFound {
+				t.Errorf("in-flight request = %d, want 404", code)
+			}
+			p.waitLog("shutdown complete")
+			if status := p.wait(); !status.Exited() || status.ExitStatus() != 0 {
+				t.Errorf("process ended with %v, want exit code 0", p.cmd.ProcessState)
+			}
+		})
 	}
 }
 
