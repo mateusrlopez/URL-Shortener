@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - run: make check
+
+      # Slice 04 adds `make generate` and makes this run unconditional.
+      - name: Generated code is current
+        run: |
+          # Only this exact message means that there is no target. Any other
+          # failure of the dry run fails the job.
+          missing="make: *** No rule to make target 'generate'.  Stop."
+          if ! output=$(LC_ALL=C make --dry-run generate 2>&1); then
+            if [ "$output" = "$missing" ]; then
+              echo "::notice::Generated code check skipped: the Makefile has no generate target."
+              exit 0
+            fi
+            echo "$output"
+            exit 1
+          fi
+
+          make generate
+          # Staging everything makes new and deleted files part of the diff.
+          git add --all
+          if ! git diff --cached --exit-code; then
+            echo "::error::Generated code is out of date. Run make generate and commit the result."
+            exit 1
+          fi
