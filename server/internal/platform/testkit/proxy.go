@@ -1,6 +1,7 @@
 package testkit
 
 import (
+	"context"
 	"errors"
 	"math/rand/v2"
 	"net"
@@ -47,7 +48,7 @@ func newProxy(target string) (*proxy, error) {
 	for range 100 {
 		address := net.JoinHostPort("127.0.0.1", strconv.Itoa(20000+rand.IntN(10000)))
 		var listener net.Listener
-		if listener, err = net.Listen("tcp", address); err != nil {
+		if listener, err = listen(address); err != nil {
 			continue
 		}
 		p.address, p.listener = address, listener
@@ -55,6 +56,12 @@ func newProxy(target string) (*proxy, error) {
 		return p, nil
 	}
 	return nil, err
+}
+
+// listen needs no cancellation: binding a local port does not block.
+func listen(address string) (net.Listener, error) {
+	var config net.ListenConfig
+	return config.Listen(context.Background(), "tcp", address)
 }
 
 // up listens again, after down, and forwards to the new target.
@@ -65,7 +72,7 @@ func (p *proxy) up(target string) error {
 	if p.listener != nil {
 		return nil
 	}
-	listener, err := net.Listen("tcp", p.address)
+	listener, err := listen(p.address)
 	if err != nil {
 		return err
 	}
@@ -137,7 +144,8 @@ func (p *proxy) serve(listener net.Listener, client net.Conn) {
 	target := p.target
 	p.mu.Unlock()
 
-	server, err := net.DialTimeout("tcp", target, stepTimeout)
+	dialer := net.Dialer{Timeout: stepTimeout}
+	server, err := dialer.DialContext(context.Background(), "tcp", target)
 	if err != nil {
 		_ = client.Close()
 		return

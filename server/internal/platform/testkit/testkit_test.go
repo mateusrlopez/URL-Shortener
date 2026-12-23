@@ -118,7 +118,7 @@ func TestRedisIsEmptiedBeforeReuse(t *testing.T) {
 	var address, script string
 	var leftOpen *redis.Conn
 	t.Run("leaves data, a script and an open connection", func(t *testing.T) {
-		first := role.lend(t)
+		first := role.lend(t) //nolint:contextcheck // a server outlives the test that starts it
 		address = first.Addr
 		if err := first.Client.Set(ctx, "key", "value", 0).Err(); err != nil {
 			t.Fatal(err)
@@ -135,7 +135,7 @@ func TestRedisIsEmptiedBeforeReuse(t *testing.T) {
 	})
 
 	t.Run("finds nothing", func(t *testing.T) {
-		second := role.lend(t)
+		second := role.lend(t) //nolint:contextcheck // a server outlives the test that starts it
 		if second.Addr != address {
 			t.Fatalf("got the server %s, want %s again", second.Addr, address)
 		}
