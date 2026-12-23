@@ -16,7 +16,7 @@ func env(vars map[string]string) func(string) (string, bool) {
 }
 
 func TestLoadDefaults(t *testing.T) {
-	cfg, err := Load(env(nil))
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": databaseURL}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -25,6 +25,11 @@ func TestLoadDefaults(t *testing.T) {
 		MetricsAddr:     "127.0.0.1:9090",
 		ShutdownTimeout: 15 * time.Second,
 		LogLevel:        slog.LevelInfo,
+		Database: Database{
+			URL:        NewSecret(databaseURL),
+			Redirect:   Pool{MaxConns: 10, Timeout: 500 * time.Millisecond},
+			Management: Pool{MaxConns: 10, Timeout: 5 * time.Second},
+		},
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
@@ -37,11 +42,17 @@ func TestLoadValues(t *testing.T) {
 		"METRICS_ADDR":     "[::1]:0",
 		"SHUTDOWN_TIMEOUT": "2s",
 		"LOG_LEVEL":        "debug",
+		"DATABASE_URL":     databaseURL,
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	want := Config{
+		Database: Database{
+			URL:        NewSecret(databaseURL),
+			Redirect:   Pool{MaxConns: 10, Timeout: 500 * time.Millisecond},
+			Management: Pool{MaxConns: 10, Timeout: 5 * time.Second},
+		},
 		HTTPAddr:        "127.0.0.1:0",
 		MetricsAddr:     "[::1]:0",
 		ShutdownTimeout: 2 * time.Second,
@@ -59,6 +70,7 @@ func TestLoadReportsEveryProblemWithoutValues(t *testing.T) {
 		"METRICS_ADDR":     "localhost:" + secret,
 		"SHUTDOWN_TIMEOUT": secret,
 		"LOG_LEVEL":        secret,
+		"DATABASE_URL":     databaseURL,
 	}))
 
 	var invalid *Error
@@ -92,6 +104,7 @@ func TestLoadRejects(t *testing.T) {
 	}
 	for name, vars := range tests {
 		t.Run(name, func(t *testing.T) {
+			vars["DATABASE_URL"] = databaseURL
 			if _, err := Load(env(vars)); err == nil {
 				t.Errorf("Load(%v) succeeded, want an error", vars)
 			}

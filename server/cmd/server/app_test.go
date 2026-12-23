@@ -34,11 +34,30 @@ type running struct {
 // start runs an instance on free ports. register adds routes before it serves.
 func start(t *testing.T, shutdownTimeout time.Duration, register func(*app)) *running {
 	t.Helper()
-	a := newApp(config.Config{
+	return startWith(t, testDatabase(downDatabase), shutdownTimeout, register)
+}
+
+func build(t *testing.T, cfg config.Config) *app {
+	t.Helper()
+	if cfg.Database == (config.Database{}) {
+		cfg.Database = testDatabase(downDatabase)
+	}
+	a, err := newApp(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("newApp: %v", err)
+	}
+	return a
+}
+
+// startWith is start with a database of the test.
+func startWith(t *testing.T, database config.Database, shutdownTimeout time.Duration, register func(*app)) *running {
+	t.Helper()
+	a := build(t, config.Config{
 		HTTPAddr:        "127.0.0.1:0",
 		MetricsAddr:     "127.0.0.1:0",
 		ShutdownTimeout: shutdownTimeout,
-	}, slog.New(slog.DiscardHandler))
+		Database:        database,
+	})
 	if register != nil {
 		register(a)
 	}
@@ -117,7 +136,7 @@ func TestHealthAndReadiness(t *testing.T) {
 }
 
 func TestNotReadyBeforeServing(t *testing.T) {
-	a := newApp(config.Config{}, slog.New(slog.DiscardHandler))
+	a := build(t, config.Config{})
 
 	if code := serveLocally(a, "/readyz"); code != http.StatusServiceUnavailable {
 		t.Errorf("/readyz before serving = %d, want 503", code)
@@ -247,8 +266,12 @@ func TestShutdownGivesUpAfterTimeout(t *testing.T) {
 	receive(t, entered)
 	s.stop()
 
-	if err := receive(t, s.done); err == nil {
+	err := receive(t, s.done)
+	if err == nil {
 		t.Error("serve = nil, want an error for the abandoned request")
+	} else if strings.Contains(err.Error(), "database") {
+		// The request used up the timeout, and it holds no connection.
+		t.Errorf("serve = %v, blames the idle pools", err)
 	}
 	if err := receive(t, failed); err == nil {
 		t.Error("the abandoned request got a response, want a closed connection")
@@ -256,6 +279,7 @@ func TestShutdownGivesUpAfterTimeout(t *testing.T) {
 }
 
 func TestRunRefusesInvalidConfiguration(t *testing.T) {
+	// DATABASE_URL is missing, and is one of the three problems.
 	vars := map[string]string{"HTTP_ADDR": "secret-one", "SHUTDOWN_TIMEOUT": "secret-two"}
 	var out bytes.Buffer
 
@@ -274,8 +298,8 @@ func TestRunRefusesInvalidConfiguration(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &record); err != nil {
 		t.Fatalf("log is not one JSON record: %v: %s", err, &out)
 	}
-	if record.Level != "ERROR" || len(record.Problems) != 2 {
-		t.Errorf("record = %+v, want an ERROR with 2 problems", record)
+	if record.Level != "ERROR" || len(record.Problems) != 3 {
+		t.Errorf("record = %+v, want an ERROR with 3 problems", record)
 	}
 	if strings.Contains(out.String(), "secret") {
 		t.Errorf("log prints a value: %s", &out)
@@ -322,10 +346,10 @@ func TestListenReleasesPublicPortWhenMetricsPortFails(t *testing.T) {
 		t.Fatalf("close probe: %v", err)
 	}
 
-	a := newApp(config.Config{
+	a := build(t, config.Config{
 		HTTPAddr:    publicAddr,
 		MetricsAddr: busy.Addr().String(),
-	}, slog.New(slog.DiscardHandler))
+	})
 	if err := a.listen(t.Context()); err == nil {
 		t.Fatal("listen with the metrics port in use succeeded")
 	}
@@ -341,10 +365,10 @@ func TestListenReleasesPublicPortWhenMetricsPortFails(t *testing.T) {
 
 func TestListenFailsOnPortInUse(t *testing.T) {
 	s := start(t, waitLimit, nil)
-	a := newApp(config.Config{
+	a := build(t, config.Config{
 		HTTPAddr:    "127.0.0.1:0",
 		MetricsAddr: s.app.internalListener.Addr().String(),
-	}, slog.New(slog.DiscardHandler))
+	})
 
 	if err := a.listen(t.Context()); err == nil {
 		t.Error("listen on a port in use succeeded")

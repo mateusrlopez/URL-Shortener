@@ -39,7 +39,11 @@ func run(ctx context.Context, lookup func(string) (string, bool), out io.Writer)
 	}
 
 	logger := observability.NewLogger(out, cfg.LogLevel)
-	a := newApp(cfg, logger)
+	a, err := newApp(ctx, cfg, logger)
+	if err != nil {
+		logger.Error("startup failed", "error", err)
+		return 1
+	}
 	if err := a.listen(ctx); err != nil {
 		logger.Error("startup failed", "error", err)
 		return 1
