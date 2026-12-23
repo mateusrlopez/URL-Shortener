@@ -159,7 +159,8 @@ cached() { grep -i '^Cache-Control:' "$tmp/headers" | tr -d '\r' | cut -d ' ' -f
 check "  revalidated on every load" test "$(cached)" = no-cache
 
 echo "== AC-WEB-05: reloading a page of the application"
-for path in /help/reloading '/help/reloading?from=smoke' /no/such/page; do
+# /50x.html is a default page of the NGINX image, which the build removes.
+for path in /help/reloading '/help/reloading?from=smoke' /no/such/page /50x.html; do
     check "$path answers 200" test "$(request app.localhost "$path" -D "$tmp/headers")" = 200
     check "  with the application" cmp -s "$tmp/body" "$tmp/index"
     check "  revalidated on every load" test "$(cached)" = no-cache

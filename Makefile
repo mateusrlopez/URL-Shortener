@@ -11,7 +11,8 @@ WEB_DEPS := web/node_modules/.package-lock.json
 
 .PHONY: check fmt-check lint build test up down generate web-lint web-typecheck web-build web-test
 
-# Every target is safe to run at the same time as the others, with make -j.
+# The targets of check are safe to run at the same time, with make -j. generate
+# must not run with them: it removes the generated code before writing it again.
 check: fmt-check lint build test web-typecheck
 
 lint: web-lint
