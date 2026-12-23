@@ -91,7 +91,7 @@ Almost entirely sequential. No parallel work before slice 04 is approved.
 
 Sequential. Can run in parallel with phase C.
 
-- [ ] **10 · Redirect from the database**
+- [x] **10 · Redirect from the database**
   - Goal: `links` and `alias_claims` tables, link resolution, `302`, `404` and `410` responses, and a seed command for 100,000 links.
   - Depends on: 06, 07
   - Owns: `server/internal/links/` (reads and schema), `server/internal/redirect/`, its migration in `server/migrations/`, `server/cmd/seed/`, the seed binary in `deploy/Dockerfile`, and the `seed` target of the `Makefile`
