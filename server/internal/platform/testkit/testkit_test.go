@@ -206,7 +206,7 @@ func TestServerDoesNotDependOnTheTestkit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list: %v", err)
 	}
-	for _, forbidden := range []string{"/platform/testkit", "github.com/pressly/goose", "github.com/testcontainers/"} {
+	for _, forbidden := range []string{"/platform/testkit", "github.com/pressly/goose", "github.com/testcontainers/", "github.com/moby/"} {
 		if strings.Contains(string(output), forbidden) {
 			t.Errorf("cmd/server depends on %s", forbidden)
 		}

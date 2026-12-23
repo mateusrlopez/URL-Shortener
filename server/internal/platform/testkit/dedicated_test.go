@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/testcontainers/testcontainers-go"
 )
 
 // within runs a call that is expected to answer quickly or not at all.
@@ -21,16 +23,16 @@ func within(d time.Duration, call func(context.Context) error) error {
 // breakAndRestore checks what Stop, Start, Pause and Resume promise.
 func breakAndRestore(t *testing.T, outage *Outage, ping func(context.Context) error) {
 	t.Helper()
-	address := outage.proxy.address
+	address := outage.address
 
-	outage.Pause()
+	outage.Pause(t)
 	if err := within(300*time.Millisecond, ping); !errors.Is(err, context.DeadlineExceeded) {
 		var timeout net.Error
 		if !errors.As(err, &timeout) || !timeout.Timeout() {
 			t.Errorf("paused: ping = %v, want a timeout", err)
 		}
 	}
-	outage.Resume()
+	outage.Resume(t)
 	if err := within(stepTimeout, ping); err != nil {
 		t.Errorf("resumed: ping = %v", err)
 	}
@@ -48,6 +50,52 @@ func breakAndRestore(t *testing.T, outage *Outage, ping func(context.Context) er
 	// The first attempt may use a connection that the stop ended.
 	if err := within(stepTimeout, func(ctx context.Context) error { return waitReady(ctx, ping) }); err != nil {
 		t.Errorf("restarted: ping = %v", err)
+	}
+}
+
+func TestFixedPortTakenByAnotherProcessIsReplaced(t *testing.T) {
+	t.Parallel()
+	requireDocker(t)
+	ctx := context.Background()
+
+	var config net.ListenConfig
+	holder, err := config.Listen(ctx, "tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Close() }()
+	_, held, err := net.SplitHostPort(holder.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	taken, err := strconv.Atoi(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	attempts := 0
+	pick := func() int {
+		attempts++
+		if attempts == 1 {
+			return taken
+		}
+		return lowPort()
+	}
+	var server *redisServer
+	err = withFixedPort("6379/tcp", pick, func(fixed testcontainers.ContainerCustomizer) (err error) {
+		server, err = cacheRole.run(ctx, fixed) //nolint:contextcheck // the same context
+		return err
+	})
+	if err != nil {
+		t.Fatalf("after %d attempts: %v", attempts, err)
+	}
+	t.Cleanup(func() {
+		if err := testcontainers.TerminateContainer(server.container, testcontainers.StopTimeout(0)); err != nil {
+			t.Error(err)
+		}
+	})
+	if attempts < 2 {
+		t.Errorf("attempts = %d, want the taken port to be refused", attempts)
 	}
 }
 
@@ -69,6 +117,8 @@ func TestDedicatedPostgres(t *testing.T) {
 	if migrations == 0 {
 		t.Error("no migrations in the dedicated database")
 	}
+	// The cleanup has to cope with a test that ends during a pause.
+	db.Pause(t)
 }
 
 func TestDedicatedRedis(t *testing.T) {
@@ -100,6 +150,7 @@ func TestDedicatedRedis(t *testing.T) {
 			if count, err := r.Client.Exists(ctx, "key").Result(); err != nil || count != test.kept {
 				t.Errorf("keys after the restart = %d, %v; want %d", count, err, test.kept)
 			}
+			r.Pause(t)
 		})
 	}
 }

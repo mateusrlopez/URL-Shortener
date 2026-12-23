@@ -3,10 +3,16 @@ package testkit
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 	"github.com/testcontainers/testcontainers-go"
 )
 
@@ -14,21 +20,21 @@ import (
 // so pools and clients recover as they would in the environment.
 type Outage struct {
 	container testcontainers.Container
-	port      string // the port inside the container
-	proxy     *proxy
+	docker    *testcontainers.DockerClient
+	address   string
 	ping      func(address string) func(context.Context) error
+	paused    bool
 }
 
 // Stop shuts the server down: connections end, and new ones are refused.
 func (o *Outage) Stop(t testing.TB) {
 	t.Helper()
+	o.Resume(t)
 	ctx, cancel := context.WithTimeout(context.Background(), stepTimeout)
 	defer cancel()
 
 	grace := 10 * time.Second
-	err := o.container.Stop(ctx, &grace)
-	o.proxy.down()
-	if err != nil {
+	if err := o.container.Stop(ctx, &grace); err != nil {
 		t.Fatalf("testkit: stop the server: %v", err)
 	}
 }
@@ -37,36 +43,47 @@ func (o *Outage) Stop(t testing.TB) {
 // Only what the server persists is still there.
 func (o *Outage) Start(t testing.TB) {
 	t.Helper()
-	if err := o.start(); err != nil {
-		t.Fatalf("testkit: start the server again: %v", err)
-	}
-}
-
-func (o *Outage) start() error {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
 
 	if err := o.container.Start(ctx); err != nil {
-		return err
+		t.Fatalf("testkit: start the server again: %v", err)
 	}
-	address, err := o.container.PortEndpoint(ctx, o.port, "")
-	if err != nil {
-		return err
+	if err := waitReady(ctx, o.ping(o.address)); err != nil {
+		t.Fatalf("testkit: start the server again: %v", err)
 	}
-	if err := waitReady(ctx, o.ping(address)); err != nil {
-		return err
-	}
-	return o.proxy.up(address)
 }
 
-// Pause makes the server stop answering: connections stay open and new ones are
-// accepted, but nothing gets through until Resume. It happens in the network
-// between the test and the server, which itself keeps running: a request that
-// had already arrived still completes.
-func (o *Outage) Pause() { o.proxy.pause() }
+// Pause freezes the server: connections stay open, and nothing answers until
+// Resume.
+func (o *Outage) Pause(t testing.TB) {
+	t.Helper()
+	if o.paused {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), stepTimeout)
+	defer cancel()
 
-// Resume lets through what a pause held back.
-func (o *Outage) Resume() { o.proxy.resume() }
+	if _, err := o.docker.ContainerPause(ctx, o.container.GetContainerID(), client.ContainerPauseOptions{}); err != nil {
+		t.Fatalf("testkit: pause the server: %v", err)
+	}
+	o.paused = true
+}
+
+// Resume lets a paused server go on. It does nothing to one that is not paused.
+func (o *Outage) Resume(t testing.TB) {
+	t.Helper()
+	if !o.paused {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), stepTimeout)
+	defer cancel()
+
+	if _, err := o.docker.ContainerUnpause(ctx, o.container.GetContainerID(), client.ContainerUnpauseOptions{}); err != nil {
+		t.Fatalf("testkit: resume the server: %v", err)
+	}
+	o.paused = false
+}
 
 // DedicatedDB is a PostgreSQL server of one test, which may break it.
 type DedicatedDB struct {
@@ -88,19 +105,23 @@ func DedicatedPostgres(t testing.TB) DedicatedDB {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
 
-	container, address, err := startPostgres(ctx)
-	removeAfter(t, container)
+	var server testcontainers.Container
+	var address string
+	err := withFixedPort("5432/tcp", lowPort, func(fixed testcontainers.ContainerCustomizer) (err error) {
+		server, address, err = startPostgres(ctx, fixed)
+		return err
+	})
 	if err != nil {
 		t.Fatalf("testkit: start PostgreSQL: %v", err)
 	}
+	outage := newOutage(t, server, address, pingPostgres)
 	if err := migrateTemplate(ctx, address); err != nil {
 		t.Fatalf("testkit: %v", err)
 	}
 
-	outage := newOutage(t, container, "5432/tcp", address, pingPostgres)
-	db := openDB(t, postgresDSN(outage.proxy.address, templateDatabase))
+	db := openDB(t, postgresDSN(address, templateDatabase))
 	// Last registered, first run: closing the pool must not wait on a pause.
-	t.Cleanup(outage.proxy.down)
+	t.Cleanup(func() { outage.Resume(t) })
 	return DedicatedDB{DB: db, Outage: outage}
 }
 
@@ -124,38 +145,71 @@ func (r *redisRole) dedicated(t testing.TB) DedicatedRedis {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
 
-	// No tmpfs: the data has to survive a restart.
-	server, err := r.run(ctx)
+	var server *redisServer
+	err := withFixedPort("6379/tcp", lowPort, func(fixed testcontainers.ContainerCustomizer) (err error) {
+		// No tmpfs: the data has to survive a restart.
+		server, err = r.run(ctx, fixed)
+		return err
+	})
 	if err != nil {
 		t.Fatalf("testkit: start Redis: %v", err)
 	}
-	removeAfter(t, server.container)
 
-	outage := newOutage(t, server.container, "6379/tcp", server.address, pingRedis)
-	client := openRedis(t, outage.proxy.address)
-	t.Cleanup(outage.proxy.down)
-	return DedicatedRedis{Redis: client, Outage: outage}
+	outage := newOutage(t, server.container, server.address, pingRedis)
+	redisClient := openRedis(t, server.address)
+	t.Cleanup(func() { outage.Resume(t) })
+	return DedicatedRedis{Redis: redisClient, Outage: outage}
 }
 
-func newOutage(t testing.TB, container testcontainers.Container, port, address string,
+// withFixedPort publishes the port of the container on a host port that a
+// restart does not change. Docker would otherwise pick another one each time.
+// pick chooses the host port to try.
+func withFixedPort(port string, pick func() int, run func(testcontainers.ContainerCustomizer) error) error {
+	var err error
+	for range 20 {
+		hostPort := strconv.Itoa(pick())
+		err = run(testcontainers.WithHostConfigModifier(func(config *container.HostConfig) {
+			config.PortBindings = network.PortMap{
+				network.MustParsePort(port): {{HostPort: hostPort}},
+			}
+		}))
+		// Only a port that another process holds is worth another attempt.
+		if err == nil || !isPortTaken(err) {
+			return err
+		}
+	}
+	return err
+}
+
+// lowPort is below the range that the system gives away by itself, so that
+// nothing takes the port while the server is stopped.
+func lowPort() int { return 20000 + rand.IntN(10000) }
+
+func isPortTaken(err error) bool {
+	message := err.Error()
+	return strings.Contains(message, "port is already allocated") ||
+		strings.Contains(message, "address already in use")
+}
+
+// newOutage also removes the container, and its data, when the test ends.
+func newOutage(t testing.TB, server testcontainers.Container, address string,
 	ping func(string) func(context.Context) error,
 ) *Outage {
 	t.Helper()
-	proxy, err := newProxy(address)
-	if err != nil {
-		t.Fatalf("testkit: listen for the server: %v", err)
-	}
-	t.Cleanup(proxy.down)
-	return &Outage{container: container, port: port, proxy: proxy, ping: ping}
-}
-
-// removeAfter removes the container, and its data, when the test ends.
-func removeAfter(t testing.TB, container testcontainers.Container) {
 	t.Cleanup(func() {
-		if err := testcontainers.TerminateContainer(container, testcontainers.StopTimeout(0)); err != nil {
+		if err := testcontainers.TerminateContainer(server, testcontainers.StopTimeout(0)); err != nil {
 			t.Errorf("testkit: remove the container: %v", err)
 		}
 	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), stepTimeout)
+	defer cancel()
+	docker, err := testcontainers.NewDockerClientWithOpts(ctx)
+	if err != nil {
+		t.Fatalf("testkit: connect to Docker: %v", err)
+	}
+	t.Cleanup(func() { _ = docker.Close() })
+	return &Outage{container: server, docker: docker, address: address, ping: ping}
 }
 
 // migrateTemplate applies the migrations of the server module.
