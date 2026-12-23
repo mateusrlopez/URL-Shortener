@@ -1,12 +1,18 @@
 package testkit
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"maps"
+	"net"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 	"github.com/testcontainers/testcontainers-go"
@@ -32,6 +38,8 @@ type redisRole struct {
 
 	mu   sync.Mutex
 	idle []*redisServer
+	// failure is why the first server that did not start did not.
+	failure error
 }
 
 type redisServer struct {
@@ -39,9 +47,18 @@ type redisServer struct {
 	address   string
 	// admin empties a shared server between tests.
 	admin *redis.Client
-	// config is the configuration at startup, to notice a test that changed it.
+	// config and acl are those at startup, to notice a test that changed them.
 	config map[string]string
+	acl    []string
 }
+
+const (
+	// adminName names the connections of the testkit.
+	adminName = "testkit-admin"
+	// leftoverGrace is how long the server has to notice that the connections
+	// of a test were closed.
+	leftoverGrace = 500 * time.Millisecond
+)
 
 var (
 	cacheRole = &redisRole{command: []string{
@@ -81,12 +98,9 @@ func (r *redisRole) lend(t testing.TB) Redis {
 	t.Helper()
 	requireDocker(t)
 
-	server := r.take()
-	if server == nil {
-		var err error
-		if server, err = r.start(); err != nil {
-			t.Fatalf("testkit: start Redis: %v", err)
-		}
+	server, err := r.acquire()
+	if err != nil {
+		t.Fatalf("testkit: start Redis: %v", err)
 	}
 	// Registered first, so that it runs after the client of the test closes.
 	t.Cleanup(func() { r.giveBack(t, server) })
@@ -115,8 +129,41 @@ func (r *redisRole) take() *redisServer {
 	return server
 }
 
+// acquire takes an idle server, or starts one. After a start has failed it
+// does not try again: every later test fails at once, with the same reason.
+func (r *redisRole) acquire() (*redisServer, error) {
+	if server := r.take(); server != nil {
+		return server, nil
+	}
+	if err := r.failed(); err != nil {
+		return nil, err
+	}
+	server, err := r.start()
+	if err != nil {
+		return nil, r.fail(err)
+	}
+	return server, nil
+}
+
+func (r *redisRole) failed() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.failure
+}
+
+// fail records err and returns the first failure of the role.
+func (r *redisRole) fail(err error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failure == nil {
+		r.failure = err
+	}
+	return r.failure
+}
+
 // giveBack empties the server for the next test. One that cannot be emptied,
-// or whose configuration changed, is removed instead of reused.
+// that a test left connected to, or whose configuration or ACLs changed, is
+// removed instead of reused.
 func (r *redisRole) giveBack(t testing.TB, server *redisServer) {
 	ctx, cancel := context.WithTimeout(context.Background(), stepTimeout)
 	defer cancel()
@@ -135,17 +182,18 @@ func (r *redisRole) giveBack(t testing.TB, server *redisServer) {
 }
 
 func (s *redisServer) reset(ctx context.Context) error {
+	if err := s.awaitAlone(ctx); err != nil {
+		return err
+	}
 	var config *redis.MapStringStringCmd
+	var acl *redis.StringSliceCmd
 	_, err := s.admin.Pipelined(ctx, func(pipe redis.Pipeliner) error {
-		// Clients the test built from Addr and left open must not write into
-		// the next test. The admin connection itself is skipped.
-		pipe.ClientKillByFilter(ctx, "TYPE", "normal")
-		pipe.ClientKillByFilter(ctx, "TYPE", "pubsub")
 		pipe.FlushAll(ctx)
 		pipe.ScriptFlush(ctx)
 		pipe.FunctionFlush(ctx)
 		pipe.ConfigResetStat(ctx)
 		config = pipe.ConfigGet(ctx, "*")
+		acl = pipe.ACLList(ctx)
 		return nil
 	})
 	if err != nil {
@@ -154,7 +202,41 @@ func (s *redisServer) reset(ctx context.Context) error {
 	if !maps.Equal(config.Val(), s.config) {
 		return errors.New("its configuration changed")
 	}
+	if !slices.Equal(acl.Val(), s.acl) {
+		return errors.New("its ACLs changed")
+	}
 	return nil
+}
+
+// awaitAlone returns when the only connection is that of the testkit. A client
+// that a test left open would connect again after being killed, and reach the
+// next test, so such a server cannot be reused.
+func (s *redisServer) awaitAlone(ctx context.Context) error {
+	deadline := time.Now().Add(leftoverGrace)
+	for {
+		clients, err := s.admin.ClientList(ctx).Result()
+		if err != nil {
+			return err
+		}
+		if onlyAdmin(clients) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New("the test left connections open")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// onlyAdmin reports whether every line of CLIENT LIST, one for each connection,
+// is of the testkit. There may be several: go-redis keeps more than one.
+func onlyAdmin(clients string) bool {
+	for line := range strings.Lines(clients) {
+		if !strings.Contains(line, " name="+adminName+" ") {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *redisRole) start() (*redisServer, error) {
@@ -167,11 +249,16 @@ func (r *redisRole) start() (*redisServer, error) {
 		return nil, err
 	}
 
-	// One connection, open for as long as the process, so that the reset does
-	// not dial every time.
-	server.admin = redis.NewClient(&redis.Options{Addr: server.address, PoolSize: 1})
-	if server.config, err = server.admin.ConfigGet(ctx, "*").Result(); err != nil {
-		return nil, err
+	// Open for as long as the process, so that the reset does not dial every
+	// time. The name tells its connections from those of the tests.
+	server.admin = redis.NewClient(&redis.Options{Addr: server.address, PoolSize: 1, ClientName: adminName})
+	server.config, err = server.admin.ConfigGet(ctx, "*").Result()
+	if err == nil {
+		server.acl, err = server.admin.ACLList(ctx).Result()
+	}
+	if err != nil {
+		_ = server.admin.Close()
+		return nil, abandon(ctx, server.container, err)
 	}
 	return server, nil
 }
@@ -186,6 +273,7 @@ func (r *redisRole) run(ctx context.Context, opts ...testcontainers.ContainerCus
 			request.WaitingFor = nil
 			return nil
 		}),
+		publish("6379/tcp", "0"),
 	}, opts...)
 
 	var container *tcredis.RedisContainer
@@ -193,23 +281,48 @@ func (r *redisRole) run(ctx context.Context, opts ...testcontainers.ContainerCus
 		container, err = tcredis.Run(ctx, redisImage, opts...)
 		return err
 	})
+	var reached string
+	if err == nil {
+		reached, err = address(ctx, container, "6379/tcp")
+	}
+	if err == nil {
+		err = awaitServer(ctx, container, pingRedis(reached))
+	}
 	if err != nil {
+		// The module returns the container it could not start.
+		if container != nil {
+			err = abandon(ctx, container, err)
+		}
 		return nil, err
 	}
-	address, err := container.PortEndpoint(ctx, "6379/tcp", "")
-	if err != nil {
-		return nil, err
-	}
-	if err := waitReady(ctx, pingRedis(address)); err != nil {
-		return nil, err
-	}
-	return &redisServer{container: container, address: address}, nil
+	return &redisServer{container: container, address: reached}, nil
 }
 
 func pingRedis(address string) func(context.Context) error {
 	return func(ctx context.Context) error {
-		client := redis.NewClient(&redis.Options{Addr: address})
-		defer func() { _ = client.Close() }()
-		return client.Ping(ctx).Err()
+		// Not through go-redis, which logs a line for every failed dial and
+		// would bury the error of a server that does not start.
+		var dialer net.Dialer
+		conn, err := dialer.DialContext(ctx, "tcp", address)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = conn.Close() }()
+		if deadline, ok := ctx.Deadline(); ok {
+			if err := conn.SetDeadline(deadline); err != nil {
+				return err
+			}
+		}
+		if _, err := io.WriteString(conn, "PING\r\n"); err != nil {
+			return err
+		}
+		reply, err := bufio.NewReader(conn).ReadString('\n')
+		if err != nil {
+			return err
+		}
+		if reply != "+PONG\r\n" {
+			return fmt.Errorf("PING answered %q", reply)
+		}
+		return nil
 	}
 }

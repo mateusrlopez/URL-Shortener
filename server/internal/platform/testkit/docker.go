@@ -2,6 +2,7 @@ package testkit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -52,15 +53,16 @@ func recovered(f func() error) (err error) {
 	return f()
 }
 
-// waitReady repeats ping until it succeeds. It is what tells that a server
-// accepts connections from the test, also after a restart.
+// waitReady repeats ping until it succeeds or reports that the container
+// stopped. It is what tells that a server accepts connections from the test,
+// also after a restart.
 func waitReady(ctx context.Context, ping func(context.Context) error) error {
 	for {
 		attempt, cancel := context.WithTimeout(ctx, time.Second)
 		err := ping(attempt)
 		cancel()
-		if err == nil {
-			return nil
+		if err == nil || errors.Is(err, errStopped) {
+			return err
 		}
 		select {
 		case <-ctx.Done():

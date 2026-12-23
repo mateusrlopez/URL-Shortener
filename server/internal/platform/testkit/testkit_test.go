@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -116,8 +117,7 @@ func TestRedisIsEmptiedBeforeReuse(t *testing.T) {
 	role := privateRole()
 
 	var address, script string
-	var leftOpen *redis.Conn
-	t.Run("leaves data, a script and an open connection", func(t *testing.T) {
+	t.Run("leaves data and a script", func(t *testing.T) {
 		first := role.lend(t) //nolint:contextcheck // a server outlives the test that starts it
 		address = first.Addr
 		if err := first.Client.Set(ctx, "key", "value", 0).Err(); err != nil {
@@ -125,11 +125,6 @@ func TestRedisIsEmptiedBeforeReuse(t *testing.T) {
 		}
 		var err error
 		if script, err = first.Client.ScriptLoad(ctx, "return 1").Result(); err != nil {
-			t.Fatal(err)
-		}
-		own := redis.NewClient(&redis.Options{Addr: first.Addr, MaxRetries: -1})
-		leftOpen = own.Conn()
-		if err := leftOpen.Ping(ctx).Err(); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -145,8 +140,111 @@ func TestRedisIsEmptiedBeforeReuse(t *testing.T) {
 		if exists, err := second.Client.ScriptExists(ctx, script).Result(); err != nil || exists[0] {
 			t.Errorf("SCRIPT EXISTS = %v, %v; want false", exists, err)
 		}
-		if err := leftOpen.Set(ctx, "key", "late", 0).Err(); err == nil {
-			t.Error("a connection of the previous test can still write")
+	})
+}
+
+// A server is lent again and again, whether or not the test connected to it.
+func TestRedisWithoutLeftoversIsReused(t *testing.T) {
+	t.Parallel()
+	role := privateRole()
+
+	var address string
+	for round := range 4 {
+		t.Run(strconv.Itoa(round), func(t *testing.T) {
+			server := role.lend(t)
+			if round == 0 {
+				address = server.Addr
+			} else if server.Addr != address {
+				t.Errorf("got the server %s, want %s again", server.Addr, address)
+			}
+			if round < 2 {
+				if err := server.Client.Ping(context.Background()).Err(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// openClient is a client that outlives the subtest that uses it, as one left
+// behind by mistake would. The parent test closes it.
+func openClient(parent *testing.T, address string) *redis.Client {
+	client := redis.NewClient(&redis.Options{Addr: address})
+	parent.Cleanup(func() { _ = client.Close() })
+	return client
+}
+
+func TestRedisWithLeftoverClientIsNotReused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	role := privateRole()
+
+	var address string
+	var leftover *redis.Client
+	t.Run("leaves a client open", func(sub *testing.T) {
+		first := role.lend(sub) //nolint:contextcheck // a server outlives the test that starts it
+		address = first.Addr
+		leftover = openClient(t, first.Addr)
+		if err := leftover.Set(ctx, "key", "value", 0).Err(); err != nil {
+			sub.Fatal(err)
+		}
+	})
+
+	t.Run("is out of its reach", func(t *testing.T) {
+		second := role.lend(t) //nolint:contextcheck // a server outlives the test that starts it
+		if second.Addr == address {
+			t.Error("the server with a client left open was reused")
+		}
+		_ = leftover.Set(ctx, "key", "late", 0).Err()
+		if count, err := second.Client.Exists(ctx, "key").Result(); err != nil || count != 0 {
+			t.Errorf("EXISTS = %d, %v; want a key that the previous test cannot write", count, err)
+		}
+	})
+}
+
+func TestRedisWithLeftoverSubscriberIsNotReused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	role := privateRole()
+
+	var address string
+	t.Run("leaves a subscriber open", func(sub *testing.T) {
+		first := role.lend(sub) //nolint:contextcheck // a server outlives the test that starts it
+		address = first.Addr
+		subscription := openClient(t, first.Addr).Subscribe(ctx, "news")
+		t.Cleanup(func() { _ = subscription.Close() })
+		if _, err := subscription.Receive(ctx); err != nil {
+			sub.Fatal(err)
+		}
+	})
+
+	t.Run("is out of its reach", func(t *testing.T) {
+		second := role.lend(t) //nolint:contextcheck // a server outlives the test that starts it
+		if second.Addr == address {
+			t.Error("the server with a subscriber left open was reused")
+		}
+		if receivers, err := second.Client.Publish(ctx, "news", "late").Result(); err != nil || receivers != 0 {
+			t.Errorf("PUBLISH = %d, %v; want no receiver", receivers, err)
+		}
+	})
+}
+
+func TestRedisWithChangedACLIsNotReused(t *testing.T) {
+	t.Parallel()
+	role := privateRole()
+
+	var address string
+	t.Run("adds a user", func(t *testing.T) {
+		first := role.lend(t)
+		address = first.Addr
+		if err := first.Client.Do(context.Background(), "ACL", "SETUSER", "probe").Err(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("gets another server", func(t *testing.T) {
+		if second := role.lend(t); second.Addr == address {
+			t.Error("the server with a new user was reused")
 		}
 	})
 }

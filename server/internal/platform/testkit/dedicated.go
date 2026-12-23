@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 	"github.com/testcontainers/testcontainers-go"
 )
@@ -49,7 +47,7 @@ func (o *Outage) Start(t testing.TB) {
 	if err := o.container.Start(ctx); err != nil {
 		t.Fatalf("testkit: start the server again: %v", err)
 	}
-	if err := waitReady(ctx, o.ping(o.address)); err != nil {
+	if err := awaitServer(ctx, o.container, o.ping(o.address)); err != nil {
 		t.Fatalf("testkit: start the server again: %v", err)
 	}
 }
@@ -146,11 +144,17 @@ func (r *redisRole) dedicated(t testing.TB) DedicatedRedis {
 	defer cancel()
 
 	var server *redisServer
-	err := withFixedPort("6379/tcp", lowPort, func(fixed testcontainers.ContainerCustomizer) (err error) {
-		// No tmpfs: the data has to survive a restart.
-		server, err = r.run(ctx, fixed)
-		return err
-	})
+	err := r.failed()
+	if err == nil {
+		err = withFixedPort("6379/tcp", lowPort, func(fixed testcontainers.ContainerCustomizer) (err error) {
+			// No tmpfs: the data has to survive a restart.
+			server, err = r.run(ctx, fixed)
+			return err
+		})
+		if err != nil {
+			err = r.fail(err)
+		}
+	}
 	if err != nil {
 		t.Fatalf("testkit: start Redis: %v", err)
 	}
@@ -168,11 +172,7 @@ func withFixedPort(port string, pick func() int, run func(testcontainers.Contain
 	var err error
 	for range 20 {
 		hostPort := strconv.Itoa(pick())
-		err = run(testcontainers.WithHostConfigModifier(func(config *container.HostConfig) {
-			config.PortBindings = network.PortMap{
-				network.MustParsePort(port): {{HostPort: hostPort}},
-			}
-		}))
+		err = run(publish(port, hostPort))
 		// Only a port that another process holds is worth another attempt.
 		if err == nil || !isPortTaken(err) {
 			return err

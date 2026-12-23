@@ -34,8 +34,9 @@ type DB struct {
 }
 
 type postgresServer struct {
-	address string
-	admin   *pgxpool.Pool
+	container testcontainers.Container
+	address   string
+	admin     *pgxpool.Pool
 }
 
 var (
@@ -101,7 +102,7 @@ func startSharedPostgres() (*postgresServer, error) {
 	defer cancel()
 
 	// The data lives in memory: it is thrown away with the container.
-	_, address, err := startPostgres(ctx, testcontainers.WithTmpfs(map[string]string{"/var/lib/postgresql": "rw"}))
+	container, address, err := startPostgres(ctx, testcontainers.WithTmpfs(map[string]string{"/var/lib/postgresql": "rw"}))
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +115,7 @@ func startSharedPostgres() (*postgresServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &postgresServer{address: address, admin: admin}, nil
+	return &postgresServer{container: container, address: address, admin: admin}, nil
 }
 
 // startPostgres returns a server that accepts connections, and its host:port.
@@ -132,6 +133,7 @@ func startPostgres(ctx context.Context, opts ...testcontainers.ContainerCustomiz
 			// Room for every parallel test to open pools of its own.
 			"-c", "max_connections=500",
 		),
+		publish("5432/tcp", "0"),
 	}, opts...)
 
 	var container *postgres.PostgresContainer
@@ -139,17 +141,21 @@ func startPostgres(ctx context.Context, opts ...testcontainers.ContainerCustomiz
 		container, err = postgres.Run(ctx, postgresImage, opts...)
 		return err
 	})
+	var reached string
+	if err == nil {
+		reached, err = address(ctx, container, "5432/tcp")
+	}
+	if err == nil {
+		err = awaitServer(ctx, container, pingPostgres(reached))
+	}
 	if err != nil {
+		// The module returns the container it could not start.
+		if container != nil {
+			err = abandon(ctx, container, err)
+		}
 		return nil, "", err
 	}
-	address, err := container.PortEndpoint(ctx, "5432/tcp", "")
-	if err != nil {
-		return nil, "", err
-	}
-	if err := waitReady(ctx, pingPostgres(address)); err != nil {
-		return nil, "", err
-	}
-	return container, address, nil
+	return container, reached, nil
 }
 
 // pingPostgres connects over TCP, which the temporary server of the image's
