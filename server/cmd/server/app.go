@@ -8,9 +8,12 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/httpserver"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/observability"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/postgres"
 )
 
 // app is the wiring and lifecycle of one instance.
@@ -22,6 +25,10 @@ type app struct {
 	mux       *http.ServeMux
 	readiness *httpserver.Readiness
 
+	// The connection pools, closed on shutdown.
+	redirectDB   *pgxpool.Pool
+	managementDB *pgxpool.Pool
+
 	public   *http.Server
 	internal *http.Server
 
@@ -29,24 +36,41 @@ type app struct {
 	internalListener net.Listener
 }
 
-func newApp(cfg config.Config, logger *slog.Logger) *app {
+func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, error) {
+	// Creating a pool does not connect, so a database that is down does not
+	// stop the instance.
+	redirectDB, err := postgres.NewPool(ctx, cfg.Database.URL, cfg.Database.Redirect)
+	if err != nil {
+		return nil, fmt.Errorf("redirect pool: %w", err)
+	}
+	managementDB, err := postgres.NewPool(ctx, cfg.Database.URL, cfg.Database.Management)
+	if err != nil {
+		redirectDB.Close()
+		return nil, fmt.Errorf("management pool: %w", err)
+	}
+
 	metrics := observability.NewMetrics()
 	readiness := &httpserver.Readiness{}
 
 	mux := http.NewServeMux()
 	httpserver.RegisterHealth(mux, readiness)
 
+	// Each module registers its routes here, in one line, with the pool it
+	// uses: redirectDB or managementDB.
+
 	internalMux := http.NewServeMux()
 	internalMux.Handle("GET /metrics", metrics.Handler())
 
 	return &app{
-		cfg:       cfg,
-		logger:    logger,
-		mux:       mux,
-		readiness: readiness,
-		public:    httpserver.New(httpserver.Instrument(mux, logger, metrics), logger),
-		internal:  httpserver.New(internalMux, logger),
-	}
+		cfg:          cfg,
+		logger:       logger,
+		mux:          mux,
+		readiness:    readiness,
+		redirectDB:   redirectDB,
+		managementDB: managementDB,
+		public:       httpserver.New(httpserver.Instrument(mux, logger, metrics), logger),
+		internal:     httpserver.New(internalMux, logger),
+	}, nil
 }
 
 // listen binds both ports, so that a port in use fails the startup.
@@ -111,13 +135,17 @@ func (a *app) shutdown(ctx context.Context) error {
 	}
 
 	// Work that depends on requests being over, such as publishing buffered
-	// events, goes here.
+	// events, goes here, before the database is closed.
 
-	// 3. Close the internal server last, so that metrics stay readable while
+	// 3. Close the database pools, which no request uses anymore. A connection
+	// that is not released is waited for only until the limit of step 2.
+	databaseErr := postgres.Close(ctx, a.redirectDB, a.managementDB)
+
+	// 4. Close the internal server last, so that metrics stay readable while
 	// requests drain. Nothing on it is worth waiting for.
 	internalErr := a.internal.Close()
 
-	if err := errors.Join(publicErr, internalErr); err != nil {
+	if err := errors.Join(publicErr, databaseErr, internalErr); err != nil {
 		return err
 	}
 	a.logger.Info("shutdown complete")

@@ -48,6 +48,7 @@ func startProcess(t *testing.T, shutdownTimeout string) (*process, string) {
 		"HTTP_ADDR=127.0.0.1:0",
 		"METRICS_ADDR=127.0.0.1:0",
 		"SHUTDOWN_TIMEOUT=" + shutdownTimeout,
+		"DATABASE_URL=" + downDatabase,
 		// The race detector otherwise waits 1 s before every exit.
 		"GORACE=atexit_sleep_ms=0",
 	}
