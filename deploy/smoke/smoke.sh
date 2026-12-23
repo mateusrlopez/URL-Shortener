@@ -222,7 +222,7 @@ lose() {
     awk '{print $1, $2}' "$tmp/load" | sort | uniq -c | sed 's/^/        method and status:/'
     "${compose[@]}" logs --no-log-prefix --since "$since" nginx >"$tmp/window"
     echo "        requests retried on the other instance: $(grep -cE '"upstream_status":"[0-9]+(, | : )' "$tmp/window")"
-    check "no GET failed" test "$get_failed" = 0
+    check "no GET failed" test "$get_failed" = 0 -a "$(grep -c '^GET ' "$tmp/load")" -gt 0
 
     restore "$instance"
     check "$instance gets traffic again after coming back" receives "$instance"
@@ -273,13 +273,16 @@ echo "== AC-OPS-06 (partial): an instance leaves DNS with requests stuck on it"
 since=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
 "${compose[@]}" pause app-1 >/dev/null 2>&1
 stuck=()
-for n in 1 2 3 4; do
-    for method in GET POST; do
+# One method at a time, so that round robin spreads each over both instances.
+# Interleaved, every GET can land on one and every POST on the other.
+for method in GET POST; do
+    for n in 1 2 3 4; do
         # On app.localhost the read timeout is long enough for DNS to change.
         curl -s -o /dev/null -w "$method %{http_code}\n" --max-time 45 -X "$method" \
             -H 'Host: app.localhost' "$base/api/none" >"$tmp/stuck-$method$n" &
         stuck+=($!)
     done
+    sleep 0.2
 done
 sleep 1
 cut_off=$(container app-1)
