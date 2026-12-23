@@ -23,23 +23,16 @@ jobs:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
       - run: make check
 
-      # Slice 04 adds `make generate` and makes this run unconditional.
       - name: Generated code is current
         run: |
-          # Only this exact message means that there is no target. Any other
-          # failure of the dry run fails the job.
-          missing="make: *** No rule to make target 'generate'.  Stop."
-          if ! output=$(LC_ALL=C make --dry-run generate 2>&1); then
-            if [ "$output" = "$missing" ]; then
-              echo "::notice::Generated code check skipped: the Makefile has no generate target."
-              exit 0
-            fi
-            echo "$output"
-            exit 1
-          fi
-
           make generate
           # Staging everything makes new and deleted files part of the diff.
           git add --all
