@@ -1,0 +1,100 @@
+package config
+
+import (
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+)
+
+func env(vars map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		v, ok := vars[name]
+		return v, ok
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := Config{
+		HTTPAddr:        ":8080",
+		MetricsAddr:     "127.0.0.1:9090",
+		ShutdownTimeout: 15 * time.Second,
+		LogLevel:        slog.LevelInfo,
+	}
+	if cfg != want {
+		t.Errorf("Load = %+v, want %+v", cfg, want)
+	}
+}
+
+func TestLoadValues(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"HTTP_ADDR":        "127.0.0.1:0",
+		"METRICS_ADDR":     "[::1]:0",
+		"SHUTDOWN_TIMEOUT": "2s",
+		"LOG_LEVEL":        "debug",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := Config{
+		HTTPAddr:        "127.0.0.1:0",
+		MetricsAddr:     "[::1]:0",
+		ShutdownTimeout: 2 * time.Second,
+		LogLevel:        slog.LevelDebug,
+	}
+	if cfg != want {
+		t.Errorf("Load = %+v, want %+v", cfg, want)
+	}
+}
+
+func TestLoadReportsEveryProblemWithoutValues(t *testing.T) {
+	const secret = "s3cr3t-value"
+	_, err := Load(env(map[string]string{
+		"HTTP_ADDR":        secret,
+		"METRICS_ADDR":     "localhost:" + secret,
+		"SHUTDOWN_TIMEOUT": secret,
+		"LOG_LEVEL":        secret,
+	}))
+
+	var invalid *Error
+	if !errors.As(err, &invalid) {
+		t.Fatalf("Load error = %v, want *Error", err)
+	}
+	if len(invalid.Problems) != 4 {
+		t.Errorf("got %d problems, want 4: %q", len(invalid.Problems), invalid.Problems)
+	}
+	for _, name := range []string{"HTTP_ADDR", "METRICS_ADDR", "SHUTDOWN_TIMEOUT", "LOG_LEVEL"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error does not mention %s: %v", name, err)
+		}
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("error prints a value: %v", err)
+	}
+}
+
+func TestLoadRejects(t *testing.T) {
+	tests := map[string]map[string]string{
+		"empty address":        {"HTTP_ADDR": ""},
+		"address without port": {"HTTP_ADDR": "localhost"},
+		"port out of range":    {"HTTP_ADDR": ":65536"},
+		"named port":           {"METRICS_ADDR": ":http"},
+		"same port":            {"HTTP_ADDR": ":9000", "METRICS_ADDR": "127.0.0.1:9000"},
+		"zero timeout":         {"SHUTDOWN_TIMEOUT": "0s"},
+		"negative timeout":     {"SHUTDOWN_TIMEOUT": "-1s"},
+		"timeout without unit": {"SHUTDOWN_TIMEOUT": "15"},
+		"empty log level":      {"LOG_LEVEL": ""},
+	}
+	for name, vars := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Load(env(vars)); err == nil {
+				t.Errorf("Load(%v) succeeded, want an error", vars)
+			}
+		})
+	}
+}
