@@ -79,7 +79,7 @@ Almost entirely sequential. No parallel work before slice 04 is approved.
 - [x] **06 · Integration test base**
   - Goal: helpers for PostgreSQL and Redis with testcontainers, migrations applied, and isolation between tests.
   - Depends on: 02
-  - Owns: `server/internal/platform/testkit/`, `server/go.mod` and `server/go.sum` for what the testkit needs, one sentence in [ADR 0004](adr/0004-event-pipeline.md) and one in [ADR 0009](adr/0009-data-access.md)
+  - Owns: `server/internal/platform/testkit/`, `server/go.mod` and `server/go.sum` for what the testkit needs, the `go test` line of the `test` target of the `Makefile`, one sentence in [ADR 0004](adr/0004-event-pipeline.md) and one in [ADR 0009](adr/0009-data-access.md)
   - Verify: two test packages run in parallel without interfering, locally and in CI.
 
 ## Phase A: Redirect
