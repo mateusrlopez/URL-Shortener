@@ -116,7 +116,7 @@ type ListLinksParams struct {
 	// Cursor The `nextCursor` of the previous page. Absent for the first one.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Page size.
+	// Limit Page size. Outside 1 to 100, the response is `400 invalid_request`.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 

@@ -21,13 +21,16 @@ type Account struct {
 
 // ChangePasswordRequest defines model for ChangePasswordRequest.
 type ChangePasswordRequest struct {
+	// CurrentPassword No length limit here: one longer than 128 characters is answered like
+	// any wrong password, never with a validation error.
 	CurrentPassword CurrentPassword `json:"currentPassword"`
 
 	// NewPassword No composition rules.
 	NewPassword NewPassword `json:"newPassword"`
 }
 
-// CurrentPassword defines model for CurrentPassword.
+// CurrentPassword No length limit here: one longer than 128 characters is answered like
+// any wrong password, never with a validation error.
 type CurrentPassword = string
 
 // Email defines model for Email.
@@ -43,7 +46,10 @@ type EmailToken = string
 
 // LogInRequest defines model for LogInRequest.
 type LogInRequest struct {
-	Email    Email           `json:"email"`
+	Email Email `json:"email"`
+
+	// Password No length limit here: one longer than 128 characters is answered like
+	// any wrong password, never with a validation error.
 	Password CurrentPassword `json:"password"`
 }
 

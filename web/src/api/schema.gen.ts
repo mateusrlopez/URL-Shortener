@@ -87,7 +87,8 @@ export interface paths {
         /**
          * Log in
          * @description Starts a session. An account whose email is not verified can log in. An
-         *     unknown email and a wrong password get the same response.
+         *     unknown email and a wrong password get the same response. So does a
+         *     password longer than 128 characters: it is not a validation error.
          *
          *     Success sets two cookies, both `HttpOnly`, `Secure`, `SameSite=Lax` and
          *     without `Domain`:
@@ -189,9 +190,10 @@ export interface paths {
         put?: never;
         /**
          * Reset the password
-         * @description Sets a new password with the token of a recovery link and revokes every
-         *     session. An access token already issued may remain valid for up to 15
-         *     min. The link opens a page of the interface, which calls this operation.
+         * @description Sets a new password with the token of a recovery link, revokes every
+         *     session and clears both cookies. An access token already issued may
+         *     remain valid for up to 15 min. The link opens a page of the interface,
+         *     which calls this operation.
          *
          *     Criteria: AC-AUT-09, AC-AUT-11, AC-AUT-12, AC-AUT-13, AC-LIM-01,
          *     AC-LIM-03.
@@ -233,8 +235,10 @@ export interface paths {
         get?: never;
         /**
          * Change the password
-         * @description Requires the current password and revokes every session, including this
-         *     one. An access token already issued may remain valid for up to 15 min.
+         * @description Requires the current password, revokes every session, including this
+         *     one, and clears both cookies. An access token already issued may remain
+         *     valid for up to 15 min. A current password longer than 128 characters is
+         *     answered like a wrong one.
          *
          *     Criteria: AC-AUT-10, AC-AUT-11, AC-AUT-12, AC-AUT-13, AC-LIM-01,
          *     AC-LIM-03.
@@ -441,7 +445,11 @@ export interface components {
          * @description No composition rules.
          */
         NewPassword: string;
-        /** Format: password */
+        /**
+         * Format: password
+         * @description No length limit here: one longer than 128 characters is answered like
+         *     any wrong password, never with a validation error.
+         */
         CurrentPassword: string;
         /** @description The token carried by the link sent by email. */
         EmailToken: string;
@@ -546,7 +554,12 @@ export interface components {
             devices: components["schemas"]["RankingEntry"][];
         };
         RankingEntry: {
-            name: string;
+            /**
+             * @description Absent in the entry of the visits without a value: no referrer, or
+             *     unknown browser, operating system or device. They count as one
+             *     entry, which takes one of the 10 places when it ranks.
+             */
+            name?: string;
             /** Format: int64 */
             visits: number;
         };
@@ -659,7 +672,7 @@ export interface components {
         LinkId: string;
         /** @description The `nextCursor` of the previous page. Absent for the first one. */
         Cursor: string;
-        /** @description Page size. */
+        /** @description Page size. Outside 1 to 100, the response is `400 invalid_request`. */
         Limit: number;
     };
     requestBodies: never;
@@ -669,6 +682,8 @@ export interface components {
          *     `HttpOnly`, `Secure`, `SameSite=Lax` and without `Domain`.
          */
         SessionCookies: string;
+        /** @description Expires `access_token` and `refresh_token`, one header each. */
+        ClearedSessionCookies: string;
     };
     pathItems: never;
 }
@@ -834,8 +849,7 @@ export interface operations {
             /** @description Logged out. */
             204: {
                 headers: {
-                    /** @description Expires `access_token` and `refresh_token`. */
-                    "Set-Cookie"?: string;
+                    "Set-Cookie": components["headers"]["ClearedSessionCookies"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -887,6 +901,7 @@ export interface operations {
             /** @description The password was changed. */
             204: {
                 headers: {
+                    "Set-Cookie": components["headers"]["ClearedSessionCookies"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -947,6 +962,7 @@ export interface operations {
             /** @description The password was changed. */
             204: {
                 headers: {
+                    "Set-Cookie": components["headers"]["ClearedSessionCookies"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -975,7 +991,7 @@ export interface operations {
             query?: {
                 /** @description The `nextCursor` of the previous page. Absent for the first one. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Page size. */
+                /** @description Page size. Outside 1 to 100, the response is `400 invalid_request`. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -1188,7 +1204,7 @@ export interface operations {
             query?: {
                 /** @description The `nextCursor` of the previous page. Absent for the first one. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Page size. */
+                /** @description Page size. Outside 1 to 100, the response is `400 invalid_request`. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;

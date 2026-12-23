@@ -66,8 +66,11 @@ type Problem = problem.Problem
 
 // RankingEntry defines model for RankingEntry.
 type RankingEntry struct {
-	Name   string `json:"name"`
-	Visits int64  `json:"visits"`
+	// Name Absent in the entry of the visits without a value: no referrer, or
+	// unknown browser, operating system or device. They count as one
+	// entry, which takes one of the 10 places when it ranks.
+	Name   *string `json:"name,omitempty"`
+	Visits int64   `json:"visits"`
 }
 
 // Rankings defines model for Rankings.
@@ -123,7 +126,7 @@ type ListMetricsEventsParams struct {
 	// Cursor The `nextCursor` of the previous page. Absent for the first one.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Page size.
+	// Limit Page size. Outside 1 to 100, the response is `400 invalid_request`.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
