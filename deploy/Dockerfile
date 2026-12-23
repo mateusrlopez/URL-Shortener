@@ -7,6 +7,7 @@ RUN go mod download
 COPY server/cmd ./cmd
 COPY server/internal ./internal
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/seed ./cmd/seed
 
 # The goose binary is pinned here, and the test helpers of the server use the
 # same version. The tags leave out the drivers of other databases.
@@ -25,6 +26,8 @@ CMD ["up"]
 
 FROM alpine:3.25.1 AS server
 COPY --from=build-server /out/server /usr/local/bin/server
+# Run by `make seed` only: an instance never runs it.
+COPY --from=build-server /out/seed /usr/local/bin/seed
 USER 65532:65532
 # Exec form, so that SIGTERM reaches the server itself.
 ENTRYPOINT ["/usr/local/bin/server"]

@@ -13,7 +13,7 @@ SQLC := go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 # installed packages are out of date.
 WEB_DEPS := web/node_modules/.package-lock.json
 
-.PHONY: check fmt-check lint build test up down generate web-lint web-typecheck web-build web-test
+.PHONY: check fmt-check lint build test up seed down generate web-lint web-typecheck web-build web-test
 
 # The targets of check are safe to run at the same time, with make -j. generate
 # must not run with them: it removes the generated code before writing it again.
@@ -66,6 +66,12 @@ COMPOSE := docker compose -f deploy/compose.yaml
 up: export NGINX_CONF_SHA256 = $(shell sha256sum deploy/nginx/nginx.conf | cut -d ' ' -f 1)
 up:
 	$(COMPOSE) up --build --detach --wait --wait-timeout 300
+
+# Fills the running environment with 100,000 links, see server/cmd/seed. It runs
+# inside an instance's container, which has the database settings, and it is safe
+# to run again.
+seed:
+	$(COMPOSE) exec -T app-1 /usr/local/bin/seed
 
 # Keeps the data volumes.
 down:
