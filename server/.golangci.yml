@@ -1,0 +1,16 @@
+version: "2"
+
+linters:
+  # errcheck, govet (which includes lostcancel), ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - contextcheck # a function that drops the caller's context
+    - noctx # I/O started without a context
+  settings:
+    errcheck:
+      check-type-assertions: true
+  exclusions:
+    rules:
+      # Tests have no caller context to lose.
+      - path: _test\.go
+        linters: [noctx]

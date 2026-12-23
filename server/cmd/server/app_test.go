@@ -1,0 +1,351 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
+)
+
+// waitLimit only stops a broken test from hanging. No test waits for it.
+const waitLimit = 10 * time.Second
+
+type running struct {
+	app       *app
+	publicURL string
+	metricURL string
+	client    *http.Client
+	// stop starts the shutdown, as a signal would.
+	stop context.CancelFunc
+	// done receives the result of serve.
+	done <-chan error
+}
+
+// start runs an instance on free ports. register adds routes before it serves.
+func start(t *testing.T, shutdownTimeout time.Duration, register func(*app)) *running {
+	t.Helper()
+	a := newApp(config.Config{
+		HTTPAddr:        "127.0.0.1:0",
+		MetricsAddr:     "127.0.0.1:0",
+		ShutdownTimeout: shutdownTimeout,
+	}, slog.New(slog.DiscardHandler))
+	if register != nil {
+		register(a)
+	}
+	if err := a.listen(t.Context()); err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	finished := make(chan struct{})
+	go func() {
+		done <- a.serve(ctx)
+		close(finished)
+	}()
+
+	transport := &http.Transport{}
+	t.Cleanup(func() {
+		stop()
+		receive(t, finished)
+		transport.CloseIdleConnections()
+	})
+	return &running{
+		app:       a,
+		publicURL: "http://" + a.publicListener.Addr().String(),
+		metricURL: "http://" + a.internalListener.Addr().String(),
+		client:    &http.Client{Transport: transport, Timeout: waitLimit},
+		stop:      stop,
+		done:      done,
+	}
+}
+
+func receive[T any](t *testing.T, ch <-chan T) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(waitLimit):
+		t.Error("timed out waiting on a channel")
+		var zero T
+		return zero
+	}
+}
+
+func get(t *testing.T, client *http.Client, url string) (int, string) {
+	t.Helper()
+	resp, err := client.Get(url)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			t.Errorf("close body: %v", err)
+		}
+	}()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read %s: %v", url, err)
+	}
+	return resp.StatusCode, string(body)
+}
+
+func serveLocally(a *app, path string) int {
+	rec := httptest.NewRecorder()
+	a.public.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec.Code
+}
+
+func TestHealthAndReadiness(t *testing.T) {
+	s := start(t, waitLimit, nil)
+
+	for _, path := range []string{"/healthz", "/readyz"} {
+		if code, _ := get(t, s.client, s.publicURL+path); code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", path, code)
+		}
+	}
+}
+
+func TestNotReadyBeforeServing(t *testing.T) {
+	a := newApp(config.Config{}, slog.New(slog.DiscardHandler))
+
+	if code := serveLocally(a, "/readyz"); code != http.StatusServiceUnavailable {
+		t.Errorf("/readyz before serving = %d, want 503", code)
+	}
+	if code := serveLocally(a, "/healthz"); code != http.StatusOK {
+		t.Errorf("/healthz before serving = %d, want 200", code)
+	}
+}
+
+// AC-OPS-08: /metrics is on the internal port and absent from the public one.
+func TestMetricsOnlyOnInternalPort(t *testing.T) {
+	s := start(t, waitLimit, nil)
+	get(t, s.client, s.publicURL+"/healthz")
+
+	if code, _ := get(t, s.client, s.publicURL+"/metrics"); code != http.StatusNotFound {
+		t.Errorf("public GET /metrics = %d, want 404", code)
+	}
+	for _, path := range []string{"/healthz", "/readyz"} {
+		if code, _ := get(t, s.client, s.metricURL+path); code != http.StatusNotFound {
+			t.Errorf("internal GET %s = %d, want 404", path, code)
+		}
+	}
+
+	code, body := get(t, s.client, s.metricURL+"/metrics")
+	if code != http.StatusOK {
+		t.Fatalf("internal GET /metrics = %d, want 200", code)
+	}
+	for _, want := range []string{
+		"go_goroutines ",
+		`http_requests_total{code="200",method="GET",route="/healthz"} 1`,
+		`http_requests_total{code="404",method="GET",route="unmatched"} 1`,
+		`http_request_duration_seconds_count{method="GET",route="/healthz"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics is missing %q", want)
+		}
+	}
+}
+
+// AC-OPS-07 (first half): an in-flight request finishes during shutdown.
+func TestShutdownFinishesInFlightRequests(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	shuttingDown := make(chan struct{})
+	s := start(t, waitLimit, func(a *app) {
+		a.mux.HandleFunc("GET /slow", func(w http.ResponseWriter, _ *http.Request) {
+			close(entered)
+			<-release
+			_, _ = io.WriteString(w, "finished")
+		})
+		// Runs once the listeners are closed.
+		a.public.RegisterOnShutdown(func() { close(shuttingDown) })
+	})
+
+	type result struct {
+		code int
+		body string
+		err  error
+	}
+	response := make(chan result, 1)
+	go func() {
+		resp, err := s.client.Get(s.publicURL + "/slow")
+		if err != nil {
+			response <- result{err: err}
+			return
+		}
+		body, err := io.ReadAll(resp.Body)
+		response <- result{resp.StatusCode, string(body), errors.Join(err, resp.Body.Close())}
+	}()
+	receive(t, entered)
+
+	s.stop()
+	receive(t, shuttingDown)
+
+	// The listener is closed, so no connection can ask for /readyz anymore.
+	// The handler shows what the instance reports from here on.
+	if code := serveLocally(s.app, "/readyz"); code != http.StatusServiceUnavailable {
+		t.Errorf("/readyz during shutdown = %d, want 503", code)
+	}
+	if code := serveLocally(s.app, "/healthz"); code != http.StatusOK {
+		t.Errorf("/healthz during shutdown = %d, want 200", code)
+	}
+	conn, err := net.DialTimeout("tcp", s.app.publicListener.Addr().String(), waitLimit)
+	if err == nil {
+		_ = conn.Close()
+		t.Error("a new connection was accepted during shutdown")
+	}
+	if code, _ := get(t, s.client, s.metricURL+"/metrics"); code != http.StatusOK {
+		t.Errorf("/metrics during shutdown = %d, want 200", code)
+	}
+	select {
+	case err := <-s.done:
+		t.Fatalf("serve returned with a request in flight: %v", err)
+	default:
+	}
+
+	close(release)
+	got := receive(t, response)
+	if got.err != nil || got.code != http.StatusOK || got.body != "finished" {
+		t.Errorf("in-flight request = %d %q, %v; want 200 %q", got.code, got.body, got.err, "finished")
+	}
+	if err := receive(t, s.done); err != nil {
+		t.Errorf("serve = %v, want nil", err)
+	}
+}
+
+// AC-OPS-07: the wait for in-flight requests is limited by the configuration.
+func TestShutdownGivesUpAfterTimeout(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	s := start(t, time.Millisecond, func(a *app) {
+		a.mux.HandleFunc("GET /stuck", func(http.ResponseWriter, *http.Request) {
+			close(entered)
+			<-release
+		})
+	})
+	defer close(release)
+
+	failed := make(chan error, 1)
+	go func() {
+		resp, err := s.client.Get(s.publicURL + "/stuck")
+		if err == nil {
+			err = resp.Body.Close()
+		}
+		failed <- err
+	}()
+	receive(t, entered)
+	s.stop()
+
+	if err := receive(t, s.done); err == nil {
+		t.Error("serve = nil, want an error for the abandoned request")
+	}
+	if err := receive(t, failed); err == nil {
+		t.Error("the abandoned request got a response, want a closed connection")
+	}
+}
+
+func TestRunRefusesInvalidConfiguration(t *testing.T) {
+	vars := map[string]string{"HTTP_ADDR": "secret-one", "SHUTDOWN_TIMEOUT": "secret-two"}
+	var out bytes.Buffer
+
+	code := run(t.Context(), func(name string) (string, bool) {
+		v, ok := vars[name]
+		return v, ok
+	}, &out)
+
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	var record struct {
+		Level    string   `json:"level"`
+		Problems []string `json:"problems"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &record); err != nil {
+		t.Fatalf("log is not one JSON record: %v: %s", err, &out)
+	}
+	if record.Level != "ERROR" || len(record.Problems) != 2 {
+		t.Errorf("record = %+v, want an ERROR with 2 problems", record)
+	}
+	if strings.Contains(out.String(), "secret") {
+		t.Errorf("log prints a value: %s", &out)
+	}
+}
+
+func TestServeStopsWhenAListenerDies(t *testing.T) {
+	listeners := map[string]func(*app) net.Listener{
+		"public":   func(a *app) net.Listener { return a.publicListener },
+		"internal": func(a *app) net.Listener { return a.internalListener },
+	}
+	for name, listener := range listeners {
+		t.Run(name, func(t *testing.T) {
+			s := start(t, waitLimit, nil)
+			// Both servers are running.
+			get(t, s.client, s.publicURL+"/healthz")
+			get(t, s.client, s.metricURL+"/metrics")
+
+			if err := listener(s.app).Close(); err != nil {
+				t.Fatalf("close listener: %v", err)
+			}
+
+			if err := receive(t, s.done); !errors.Is(err, net.ErrClosed) {
+				t.Errorf("serve = %v, want the listener's error", err)
+			}
+		})
+	}
+}
+
+func TestListenReleasesPublicPortWhenMetricsPortFails(t *testing.T) {
+	// A port that was just free, so that it can be checked afterwards.
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	publicAddr := probe.Addr().String()
+	if err := probe.Close(); err != nil {
+		t.Fatalf("close probe: %v", err)
+	}
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("occupy a port: %v", err)
+	}
+	defer func() { _ = busy.Close() }()
+
+	a := newApp(config.Config{
+		HTTPAddr:    publicAddr,
+		MetricsAddr: busy.Addr().String(),
+	}, slog.New(slog.DiscardHandler))
+	if err := a.listen(t.Context()); err == nil {
+		t.Fatal("listen with the metrics port in use succeeded")
+	}
+
+	again, err := net.Listen("tcp", publicAddr)
+	if err != nil {
+		t.Fatalf("the public port was not released: %v", err)
+	}
+	if err := again.Close(); err != nil {
+		t.Errorf("close: %v", err)
+	}
+}
+
+func TestListenFailsOnPortInUse(t *testing.T) {
+	s := start(t, waitLimit, nil)
+	a := newApp(config.Config{
+		HTTPAddr:    "127.0.0.1:0",
+		MetricsAddr: s.app.internalListener.Addr().String(),
+	}, slog.New(slog.DiscardHandler))
+
+	if err := a.listen(t.Context()); err == nil {
+		t.Error("listen on a port in use succeeded")
+	}
+}
