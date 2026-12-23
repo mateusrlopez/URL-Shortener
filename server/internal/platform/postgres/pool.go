@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -40,23 +41,41 @@ func NewPool(ctx context.Context, url config.Secret, cfg config.Pool) (*pgxpool.
 	return pool, nil
 }
 
+// goodbye is how long Close still waits, after ctx is done, for idle
+// connections to tell the server that they are leaving. That takes
+// milliseconds, unless the server is silent, and then there is nothing to wait
+// for.
+const goodbye = 100 * time.Millisecond
+
 // Close closes the pools at the same time. Each one waits for its connections
-// to be released, and Close gives up when ctx is done, leaving them to the end
-// of the process.
+// to be released. When ctx is done first, Close reports an error if a caller
+// still holds a connection, and leaves it to the end of the process.
 func Close(ctx context.Context, pools ...*pgxpool.Pool) error {
-	closed := make(chan struct{}, len(pools))
+	var closing sync.WaitGroup
 	for _, pool := range pools {
-		go func() {
-			pool.Close()
-			closed <- struct{}{}
-		}()
+		closing.Go(pool.Close)
 	}
-	for range pools {
-		select {
-		case <-closed:
-		case <-ctx.Done():
+	closed := make(chan struct{})
+	go func() {
+		closing.Wait()
+		close(closed)
+	}()
+
+	select {
+	case <-closed:
+		return nil
+	case <-ctx.Done():
+	}
+	// ctx may have been done before the call, so it says nothing about the
+	// connections: the pools do.
+	for _, pool := range pools {
+		if pool.Stat().AcquiredConns() > 0 {
 			return fmt.Errorf("database connections still in use: %w", ctx.Err())
 		}
+	}
+	select {
+	case <-closed:
+	case <-time.After(goodbye):
 	}
 	return nil
 }

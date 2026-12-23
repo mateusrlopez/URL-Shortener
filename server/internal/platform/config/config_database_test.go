@@ -75,6 +75,12 @@ func TestLoadRejectsDatabaseURL(t *testing.T) {
 
 func ptr(s string) *string { return &s }
 
+func TestZeroSecretIsEmpty(t *testing.T) {
+	if got := (Secret{}).Reveal(); got != "" {
+		t.Errorf("Reveal = %q, want empty", got)
+	}
+}
+
 func TestLoadRejectsPoolSettings(t *testing.T) {
 	const value = "s3cr3t-value"
 	tests := map[string][]string{
@@ -109,9 +115,22 @@ func TestConfigNeverPrintsThePassword(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
+	// fmt does not call Format on unexported fields, as app holds its Config.
+	type holder struct {
+		cfg    Config
+		db     Database
+		secret Secret
+		ptr    *Secret
+	}
+	held := holder{cfg: cfg, db: cfg.Database, secret: cfg.Database.URL, ptr: &cfg.Database.URL}
+	verbs := []string{"%+v", "%#v"}
+	for _, letter := range "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" {
+		verbs = append(verbs, "%"+string(letter))
+	}
+
 	var out bytes.Buffer
-	for _, value := range []any{cfg, &cfg, cfg.Database, cfg.Database.URL} {
-		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+	for _, value := range []any{cfg, &cfg, cfg.Database, cfg.Database.URL, held, &held, []holder{held}} {
+		for _, verb := range verbs {
 			fmt.Fprintf(&out, verb+"\n", value)
 		}
 		slog.New(slog.NewJSONHandler(&out, nil)).Info("config", "value", value)
@@ -121,9 +140,11 @@ func TestConfigNeverPrintsThePassword(t *testing.T) {
 		}
 	}
 
+	// Lowercase, to find the hex of %x and %X.
+	printed := strings.ToLower(out.String())
 	for _, leak := range []string{password, fmt.Sprintf("%x", password)} {
-		if strings.Contains(out.String(), leak) {
-			t.Errorf("the password is printed:\n%s", &out)
+		if strings.Contains(printed, strings.ToLower(leak)) {
+			t.Fatalf("the password is printed as %q", leak)
 		}
 	}
 	if !strings.Contains(out.String(), redacted) {

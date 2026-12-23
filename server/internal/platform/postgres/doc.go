@@ -4,23 +4,30 @@
 // # Time limits
 //
 // A module receives a *pgxpool.Pool and passes it the context of the request.
-// It adds nothing: each pool applies its own limit to each step, so a module
-// cannot forget it.
+// Each pool applies its own limit to each step, so a module cannot forget it.
+// Pool.Ping is the exception, below.
 //
 //   - Waiting for a connection, which includes opening one, takes at most the
 //     limit.
-//   - Each statement (query, exec, batch, copy, prepare, commit) is canceled by
+//   - Each statement (query, exec, batch, copy, prepare) is canceled by
 //     PostgreSQL after the limit (statement_timeout). The error is a
 //     *pgconn.PgError with code 57014, and the connection stays usable.
 //   - If PostgreSQL does not answer at all, the client gives up 250 ms after the
 //     limit, asks the server to cancel and drops the connection. The error
 //     matches context.DeadlineExceeded. For Query, this covers reading the rows.
 //
+// COMMIT, explicit or the implicit one of a statement outside a transaction, is
+// bounded only by the client: PostgreSQL stops the statement timer before it
+// commits. A commit that ends in context.DeadlineExceeded may or may not have
+// taken effect.
+//
+// Pool.Ping is not bounded when the server is silent: pass it a context with a
+// deadline.
+//
 // The limit is per step and not per operation: a transaction, which is several
 // statements, may take longer than one limit, while the client counts a whole
-// batch or copy as one step. A module
-// that needs a bound on the whole operation uses context.WithTimeout, which can
-// only shorten what the pool allows. Pool.Ping is bounded on the server only.
+// batch or copy as one step. A module that needs a bound on the whole operation
+// uses context.WithTimeout, which can only shorten what the pool allows.
 //
 // # Queries
 //
@@ -51,9 +58,18 @@
 //	        # A nullable column is a pointer, such as *string.
 //	        emit_pointers_for_null_types: true
 //	        overrides:
+//	          # A column declared timestamptz.
 //	          - db_type: timestamptz
 //	            go_type: time.Time
 //	          - db_type: timestamptz
+//	            nullable: true
+//	            go_type:
+//	              type: time.Time
+//	              pointer: true
+//	          # The same type, declared timestamp with time zone.
+//	          - db_type: pg_catalog.timestamptz
+//	            go_type: time.Time
+//	          - db_type: pg_catalog.timestamptz
 //	            nullable: true
 //	            go_type:
 //	              type: time.Time

@@ -266,8 +266,12 @@ func TestShutdownGivesUpAfterTimeout(t *testing.T) {
 	receive(t, entered)
 	s.stop()
 
-	if err := receive(t, s.done); err == nil {
+	err := receive(t, s.done)
+	if err == nil {
 		t.Error("serve = nil, want an error for the abandoned request")
+	} else if strings.Contains(err.Error(), "database") {
+		// The request used up the timeout, and it holds no connection.
+		t.Errorf("serve = %v, blames the idle pools", err)
 	}
 	if err := receive(t, failed); err == nil {
 		t.Error("the abandoned request got a response, want a closed connection")

@@ -88,6 +88,21 @@ func running(t *testing.T, observer *pgxpool.Pool, pattern string) int {
 	return n
 }
 
+// within runs call and fails the test if it does not return, so that a missing
+// bound fails at once instead of hanging until the timeout of the whole run.
+func within(t *testing.T, call func() error) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- call() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(bound):
+		t.Fatalf("still blocked after %s: nothing bounds it", bound)
+		return nil
+	}
+}
+
 func wantCanceledByServer(t *testing.T, err error) {
 	t.Helper()
 	var pgErr *pgconn.PgError
@@ -205,7 +220,10 @@ func TestClientGivesUpWhenTheServerDoesNotCancel(t *testing.T) {
 			}
 
 			start := time.Now()
-			_, err = conn.Exec(t.Context(), slow)
+			err = within(t, func() error {
+				_, err := conn.Exec(context.Background(), slow)
+				return err
+			})
 			took := time.Since(start)
 			conn.Release()
 
@@ -231,7 +249,10 @@ func TestSilentServerDoesNotHoldTheCaller(t *testing.T) {
 	// The first call uses the open connection, the second one opens another.
 	for range 2 {
 		start := time.Now()
-		_, err := pool.Exec(t.Context(), "SELECT 1")
+		err := within(t, func() error {
+			_, err := pool.Exec(context.Background(), "SELECT 1")
+			return err
+		})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("error = %v, want context.DeadlineExceeded", err)
 		}
@@ -242,6 +263,111 @@ func TestSilentServerDoesNotHoldTheCaller(t *testing.T) {
 	db.Resume(t)
 
 	backend(t, pool)
+}
+
+// Each step bounds itself on a connection that is already held, with a server
+// that stopped answering.
+func TestSilentServerDoesNotHoldAConnection(t *testing.T) {
+	t.Parallel()
+	db := testkit.DedicatedPostgres(t)
+	if _, err := db.Pool.Exec(t.Context(), "CREATE TABLE copied (n int)"); err != nil {
+		t.Fatalf("create the table: %v", err)
+	}
+	copyRow := func(ctx context.Context, conn *pgxpool.Conn) error {
+		_, err := conn.CopyFrom(ctx, pgx.Identifier{"copied"}, []string{"n"}, pgx.CopyFromRows([][]any{{int32(1)}}))
+		return err
+	}
+	steps := map[string]func(context.Context, *pgxpool.Conn) error{
+		"batch": func(ctx context.Context, conn *pgxpool.Conn) error {
+			batch := &pgx.Batch{}
+			batch.Queue("SELECT 1")
+			return conn.SendBatch(ctx, batch).Close()
+		},
+		"copy": copyRow,
+		"prepare": func(ctx context.Context, conn *pgxpool.Conn) error {
+			_, err := conn.Conn().Prepare(ctx, "one", "SELECT 1")
+			return err
+		},
+		"begin": func(ctx context.Context, conn *pgxpool.Conn) error {
+			_, err := conn.Begin(ctx)
+			return err
+		},
+	}
+	pool := newPool(t, db.DSN, config.Pool{MaxConns: int32(len(steps)), Timeout: limit})
+	conns := map[string]*pgxpool.Conn{}
+	for name := range steps {
+		conn, err := pool.Acquire(t.Context())
+		if err != nil {
+			t.Fatalf("acquire: %v", err)
+		}
+		defer conn.Release()
+		conns[name] = conn
+	}
+	// A first copy caches the description of the table. Otherwise the copy
+	// would stop at asking for it, which has a bound of its own.
+	if err := copyRow(t.Context(), conns["copy"]); err != nil {
+		t.Fatalf("copy: %v", err)
+	}
+
+	db.Pause(t)
+	// Deferred last, to run before the connections are released.
+	defer db.Resume(t)
+	for name, step := range steps {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			// A context with no deadline, as a module that sets none would pass.
+			err := within(t, func() error { return step(context.Background(), conns[name]) })
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("error = %v, want context.DeadlineExceeded", err)
+			}
+			if took := time.Since(start); took < limit {
+				t.Errorf("took %s, want at least the limit of %s", took, limit)
+			}
+		})
+	}
+}
+
+// PostgreSQL stops the statement timer before it commits, so a slow commit is
+// ended by the client.
+func TestSlowCommitIsEndedByTheClient(t *testing.T) {
+	db := testkit.Postgres(t)
+	_, err := db.Pool.Exec(t.Context(), `
+		CREATE TABLE committed (n int);
+		CREATE FUNCTION slow_commit() RETURNS trigger LANGUAGE plpgsql AS
+			$$ BEGIN PERFORM pg_sleep(60); RETURN NULL; END $$;
+		CREATE CONSTRAINT TRIGGER slow_commit AFTER INSERT ON committed
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slow_commit()`)
+	if err != nil {
+		t.Fatalf("create the table: %v", err)
+	}
+	pool := newPool(t, db.DSN, pools["redirect"])
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "INSERT INTO committed VALUES (1)"); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	err = within(t, func() error { return tx.Commit(context.Background()) })
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Commit = %v, want context.DeadlineExceeded", err)
+	}
+	waitNoStatement(t, db.Pool, "commit%")
+}
+
+func TestConnectTimeout(t *testing.T) {
+	for query, want := range map[string]time.Duration{
+		"":                   5 * time.Second,
+		"?connect_timeout=2": 2 * time.Second,
+	} {
+		pool := newPool(t, "postgres://user:password@127.0.0.1:1/name"+query, pools["redirect"])
+		if got := pool.Config().ConnConfig.ConnectTimeout; got != want {
+			t.Errorf("with %q: ConnectTimeout = %s, want %s", query, got, want)
+		}
+	}
 }
 
 // A full pool makes the next caller fail within the limit, and serves again once
@@ -269,7 +395,10 @@ func TestFullPool(t *testing.T) {
 
 			// A context with no deadline, as a module that sets none would pass.
 			start := time.Now()
-			_, err := pool.Exec(context.Background(), "SELECT 1")
+			err := within(t, func() error {
+				_, err := pool.Exec(context.Background(), "SELECT 1")
+				return err
+			})
 			took := time.Since(start)
 
 			if !errors.Is(err, context.DeadlineExceeded) {
@@ -316,6 +445,29 @@ func TestConnectionErrorsDoNotCarryThePassword(t *testing.T) {
 				t.Errorf("the log carries the password: %s", &out)
 			}
 		})
+	}
+}
+
+// A context that is already done, because requests used up the shutdown timeout,
+// does not make idle pools look busy.
+func TestCloseIdlePoolsWithADoneContext(t *testing.T) {
+	db := testkit.Postgres(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 20 {
+		idle := []*pgxpool.Pool{newPool(t, db.DSN, pools["redirect"]), newPool(t, db.DSN, pools["management"])}
+		for _, pool := range idle {
+			backend(t, pool)
+		}
+
+		if err := postgres.Close(ctx, idle...); err != nil {
+			t.Fatalf("Close = %v, want nil", err)
+		}
+		for _, pool := range idle {
+			if total := pool.Stat().TotalConns(); total != 0 {
+				t.Fatalf("%d connections left after Close", total)
+			}
+		}
 	}
 }
 
