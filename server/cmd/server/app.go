@@ -7,14 +7,17 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/identity"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/httpserver"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/observability"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/postgres"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/redirect"
 )
 
 // app is the wiring and lifecycle of one instance.
@@ -62,6 +65,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 	// Each module registers its routes here, in one line, with the pool it
 	// uses: redirectDB or managementDB.
 	accounts := identity.Register(ctx, mux, managementDB, logger, cfg.AppURL, cfg.Mail)
+	redirect.New(links.NewStore(redirectDB), logger, time.Now).Register(mux)
 
 	internalMux := http.NewServeMux()
 	internalMux.Handle("GET /metrics", metrics.Handler())

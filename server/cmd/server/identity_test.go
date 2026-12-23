@@ -30,12 +30,6 @@ func serveHost(a *app, method, host, path, body string) *httptest.ResponseRecord
 func TestIdentityRoutesAnswerOnTheApplicationHostOnly(t *testing.T) {
 	a := build(t, config.Config{})
 	t.Cleanup(func() { a.accounts.Close(t.Context()) })
-	// The patterns of the redirect: registering them must not panic.
-	for _, pattern := range []string{"GET /{key}", "GET /a/{alias}"} {
-		a.mux.HandleFunc(pattern, func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusTeapot)
-		})
-	}
 
 	const signup = "/api/v1/auth/signup"
 	for _, host := range []string{"app.localhost", "app.localhost:8080", "app.localhost:8130"} {
@@ -53,15 +47,20 @@ func TestIdentityRoutesAnswerOnTheApplicationHostOnly(t *testing.T) {
 		}
 	}
 	for _, host := range []string{"s.localhost", "app.localhost"} {
-		for path, want := range map[string]int{
-			"/healthz": http.StatusOK,
+		for path, want := range map[string]struct {
+			status      int
+			contentType string
+		}{
+			"/healthz": {http.StatusOK, "text/plain; charset=utf-8"},
 			// Not ready: it is not serving.
-			"/readyz":    http.StatusServiceUnavailable,
-			"/abc1234":   http.StatusTeapot,
-			"/a/example": http.StatusTeapot,
+			"/readyz": {http.StatusServiceUnavailable, "text/plain; charset=utf-8"},
+			// The page of the redirect, whose database is down in this test.
+			"/abc1234":   {http.StatusServiceUnavailable, "text/html; charset=utf-8"},
+			"/a/example": {http.StatusServiceUnavailable, "text/html; charset=utf-8"},
 		} {
-			if rec := serveHost(a, http.MethodGet, host, path, ""); rec.Code != want {
-				t.Errorf("GET %s%s = %d, want %d", host, path, rec.Code, want)
+			rec := serveHost(a, http.MethodGet, host, path, "")
+			if contentType := rec.Header().Get("Content-Type"); rec.Code != want.status || contentType != want.contentType {
+				t.Errorf("GET %s%s = %d %s, want %d %s", host, path, rec.Code, contentType, want.status, want.contentType)
 			}
 		}
 	}
