@@ -15,6 +15,7 @@ import (
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/identity"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/consume"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/ingest"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/retention"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/store"
@@ -57,6 +58,11 @@ type app struct {
 
 	// accounts is the identity module, which sends email in the background.
 	accounts *identity.Module
+
+	// startConsumer starts the consumer of the events, which stores them until
+	// the returned stop. Tests replace it.
+	startConsumer func(context.Context) (stop func(context.Context))
+	stopConsumer  func(context.Context)
 
 	// redisLimits is the client of redis-state that only the rate limiter uses,
 	// closed on shutdown.
@@ -115,6 +121,11 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 	redisState := redis.NewClient(cfg.RedisState)
 	publisher := ingest.New(ctx, redisState, cfg.RedisState.Timeout, cfg.Ingest, metrics, logger)
 	redirect.New(cache, publisher, logger, time.Now).Register(mux)
+	events := store.New(eventsDB)
+
+	startConsumer := func(ctx context.Context) func(context.Context) {
+		return consume.Start(ctx, cfg.RedisState, cfg.Consumer, events, metrics, logger).Close
+	}
 
 	internalMux := http.NewServeMux()
 	internalMux.Handle("GET /metrics", metrics.Handler())
@@ -133,7 +144,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 		internal: httpserver.New(internalMux, logger),
 
 		eventsDB: eventsDB,
-		events:   store.New(eventsDB),
+		events:   events,
 
 		redisState: redisState,
 		publisher:  publisher,
@@ -142,6 +153,9 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 
 		// Replaced by serve, which starts what it stops.
 		stopPartitions: func() {},
+
+		startConsumer: startConsumer,
+		stopConsumer:  func(context.Context) {},
 	}, nil
 }
 
@@ -177,6 +191,7 @@ func (a *app) serve(ctx context.Context) error {
 
 	// Does not wait for the database, which may be down.
 	a.stopPartitions = retention.Start(ctx, a.events, a.cfg.PartitionInterval, a.logger)
+	a.stopConsumer = a.startConsumer(ctx)
 
 	a.readiness.Set(true)
 	start(a.internal, a.internalListener)
@@ -219,6 +234,9 @@ func (a *app) shutdown(ctx context.Context) error {
 	flushing.Go(func() { a.publisher.Close(ctx) })
 	a.accounts.Close(ctx)
 	flushing.Wait()
+	// After the publisher, so that what it just published can still be stored.
+	// What is left is taken over by another instance.
+	a.stopConsumer(ctx)
 	a.stopPartitions()
 
 	// 3. Close the Redis client and the database pools, which no request uses

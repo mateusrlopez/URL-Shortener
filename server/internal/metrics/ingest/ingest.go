@@ -7,7 +7,6 @@ package ingest
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -32,14 +31,11 @@ type Metrics interface {
 	EventsPublished(n int)
 	EventsDroppedStreamFull(n int)
 	EventsDroppedStreamFailed(n int)
-	// EventsPending takes the length of the stream after a publication.
-	EventsPending(n int)
 }
 
 // publishScript adds to the stream what fits under its cap, all at once, and
 // rejects the rest. Its arguments are the cap, the number of values of each
-// entry and then the entries. It returns how many it added and the length of
-// the stream.
+// entry and then the entries. It returns how many it added.
 //
 // In a Redis out of memory, the first XADD is refused and nothing is added.
 // Past the first write, Redis lets a script finish.
@@ -53,7 +49,7 @@ for first = 3, #ARGV, width do
 	redis.call('XADD', KEYS[1], '*', unpack(ARGV, first, first + width - 1))
 	added = added + 1
 end
-return {added, length + added}
+return added
 `
 
 // errAbandoned is why a call that the shutdown did not wait for failed.
@@ -216,7 +212,7 @@ func (p *Publisher) publish(ctx context.Context, batch []store.Event) {
 	}
 
 	type result struct {
-		reply []int64
+		added int
 		err   error
 	}
 	// Apart, so that a shutdown past its limit does not wait for the call,
@@ -226,11 +222,8 @@ func (p *Publisher) publish(ctx context.Context, batch []store.Event) {
 		defer cancel()
 		// EVAL sends the script itself, so a restarted Redis that lost its
 		// scripts needs no second call.
-		reply, err := p.client.Eval(ctx, publishScript, []string{stream.Key}, args...).Int64Slice()
-		if err == nil && len(reply) != 2 {
-			err = fmt.Errorf("publish answered %d values", len(reply))
-		}
-		results <- result{reply, err}
+		added, err := p.client.Eval(ctx, publishScript, []string{stream.Key}, args...).Int()
+		results <- result{added, err}
 	}()
 
 	var r result
@@ -244,8 +237,6 @@ func (p *Publisher) publish(ctx context.Context, batch []store.Event) {
 		p.failures.log(ctx, p.logger, r.err)
 		return
 	}
-	added := int(r.reply[0])
-	p.metrics.EventsPublished(added)
-	p.metrics.EventsDroppedStreamFull(len(batch) - added)
-	p.metrics.EventsPending(int(r.reply[1]))
+	p.metrics.EventsPublished(r.added)
+	p.metrics.EventsDroppedStreamFull(len(batch) - r.added)
 }

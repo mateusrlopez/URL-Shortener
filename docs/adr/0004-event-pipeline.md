@@ -28,6 +28,7 @@ A bounded in-memory buffer, batched publishing to Redis Streams, and batch consu
 - **The stream provides more than "best effort" requires.** The justification is studying consumer groups, idempotency and message recovery.
 - Published events survive losing an instance. Buffered ones do not, and a crash also loses the count of those drops. The load test compares from the outside and reveals the difference.
 - If a publish times out without a reply, an event may be counted as dropped and still be stored.
+- If the consumer drops a message and the reply of `redis-state` is lost, or the instance dies at that moment, that drop is not counted.
 - There are three possible drop locations, measured separately.
 
 ## When to revisit

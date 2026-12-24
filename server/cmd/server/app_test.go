@@ -67,6 +67,11 @@ func build(t *testing.T, cfg config.Config) *app {
 	if cfg.Ingest == (config.Ingest{}) {
 		cfg.Ingest = config.Ingest{BufferSize: 100, BatchSize: 10, BatchWait: 10 * time.Millisecond, StreamCap: 1000}
 	}
+	if cfg.Consumer == (config.Consumer{}) {
+		cfg.Consumer = config.Consumer{
+			BatchSize: 100, BatchWait: 10 * time.Millisecond, ClaimAfter: 30 * time.Second, MaxDeliveries: 5,
+		}
+	}
 	if cfg.PartitionInterval == 0 {
 		cfg.PartitionInterval = time.Hour
 	}
