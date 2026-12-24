@@ -1,7 +1,8 @@
-// Package ratelimit accepts at most so many requests in any window of time, for
+// Package ratelimit limits the requests accepted in any window of time, for
 // each scope and subject (ADR 0007). It counts in redis-state, which the
-// instances share. While redis-state cannot count, each instance counts in its
-// own memory. It knows nothing of the routes or of who the subjects are.
+// instances share. When a call to redis-state fails, the instance counts that
+// request in its own memory. It knows nothing of the routes or of who the
+// subjects are.
 //
 // # Window
 //
@@ -17,12 +18,20 @@
 //
 // # A call that fails
 //
-// A call to redis-state has a time limit, and the request of one that fails is
-// counted in memory. A call that ran out of time may still be run by Redis
-// afterwards. Its request is then counted in both places, and even one that
-// memory refused is recorded in Redis. So once redis-state is back, a subject
-// may have less left than it used, until the window has passed. It never has
-// more: the script records no request over the limit.
+// A call to redis-state has a time limit, which covers the wait for a
+// connection, and the request of one that fails is counted in memory. So a
+// request can move to memory with a healthy redis-state, when so many come at
+// once that it gets no connection in time.
+//
+// What redis-state and each memory count is kept apart, so the counts add up
+// across a move between them: a subject can get up to the limit times
+// (1 + instances) in one window, the limit from redis-state and the limit from
+// the memory of each instance. Emptying redis-state, or restarting an instance
+// while it counts in memory, loses a count and can add the limit again.
+//
+// A call that ran out of time may still be run by Redis afterwards. Its request
+// is then counted in both places, also one that memory refused, so the subject
+// may have less left in redis-state than it used.
 //
 // # Logs
 //
