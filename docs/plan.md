@@ -97,7 +97,7 @@ Sequential. Can run in parallel with phase C.
   - Owns: `server/internal/links/` (reads and schema), `server/internal/redirect/`, its migration in `server/migrations/`, `server/cmd/seed/`, the seed binary in `deploy/Dockerfile`, and the `seed` target of the `Makefile`
   - Criteria: AC-RED-01 to AC-RED-06, AC-RED-08, AC-RED-10
   - Verify: integration tests for each state, and an indexed query plan with 100,000 links.
-- [ ] **11 · Load and baseline**
+- [x] **11 · Load and baseline**
   - Goal: the three k6 scenarios and the report, run against the version without a cache. Usage of each PostgreSQL pool in `/metrics`, to read the baseline.
   - Depends on: 10
   - Owns: `load/`, and the pool metrics in `server/internal/platform/observability/` and `server/cmd/server/`
