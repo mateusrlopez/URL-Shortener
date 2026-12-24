@@ -2,9 +2,9 @@
 
 How the web app looks and behaves. What each screen must do is in the [requirements](requirements.md), and the tools are in [ADR 0010](adr/0010-api-contract-frontend.md).
 
-**Status:** decided by Mateus on 2026-12-24, except for the provisional values
+**Status:** decided by Mateus on 2026-12-24
 
-**Provisional values:** the exact colors, sizes and corners under [Colors](#colors) and [Type and shape](#type-and-shape) are a starting point. Mateus settles them in slice 59, seeing the running app, and that PR updates this document. The color roles, the font and the quality rules are already final, and any new value must follow the rules.
+**Values:** Mateus settled the colors, sizes and corners under [Colors](#colors) and [Type and shape](#type-and-shape) in slice 59, seeing the running app. Any new value must follow the quality rules.
 
 ## Direction
 
@@ -33,25 +33,25 @@ The reviewer checks each one against the running app, on the narrow screen first
 
 Defined once in the Tailwind theme and used by role. Screens never use a raw color or a color from the default Tailwind palette.
 
-| Role | Provisional value | Use |
+| Role | Value | Use |
 |---|---|---|
 | `background` | `#1b161a` | Page |
 | `surface` | `#252024` | Cards, fields, dialogs |
-| `line` | `#3d343b` | Dividers and card borders, decorative only |
+| `line` | `#4c414a` | Dividers and card borders, decorative only |
 | `field` | `#85767f` | Borders of fields and secondary buttons |
 | `text` | `#f0e9ee` | Main text |
 | `muted` | `#aea0aa` | Labels and secondary text |
 | `accent` | `#d65f90` | Main button, chart and ranking bars |
 | `on-accent` | `#25101a` | Text on `accent` |
 | `accent-strong` | `#ec8fb3` | Highlighted text, active status and focus ring |
-| `danger` | `#ff8a7a` | Errors and the button that confirms a permanent action |
+| `danger` | `#ff7a59` | Errors and the button that confirms a permanent action |
 
 ## Type and shape
 
 - **Figtree**, with its file and its license (OFL) in the repository. The app never calls a font service.
 - Digits in tables, rankings and chart labels have equal width (`tabular-nums`).
 - Content is centered, and cards have a border, not a shadow.
-- Provisional: body text of 16 px, secondary text never below 13 px, content at most 700 px wide, and corners of 12 px.
+- Body text of 16 px, secondary text of 14 px and never below 13 px, content at most 700 px wide, and corners of 12 px.
 
 ## Components
 

@@ -18,14 +18,14 @@
   --color-*: initial;
   --color-background: #1b161a;
   --color-surface: #252024;
-  --color-line: #3d343b;
+  --color-line: #4c414a;
   --color-field: #85767f;
   --color-text: #f0e9ee;
   --color-muted: #aea0aa;
   --color-accent: #d65f90;
   --color-on-accent: #25101a;
   --color-accent-strong: #ec8fb3;
-  --color-danger: #ff8a7a;
+  --color-danger: #ff7a59;
 
   --font-*: initial;
   --font-sans: 'Figtree', ui-sans-serif, system-ui, sans-serif;
