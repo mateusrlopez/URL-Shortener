@@ -10,7 +10,9 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: `http://app.localhost:${process.env.NGINX_PORT || 8080}`,
-    // A trace would keep cookies and passwords in the report that CI uploads.
+    // A trace would keep cookies and every request in the report that CI uploads.
+    // Without it, the report still shows the values that were filled and the
+    // addresses opened: tests use only values made for each run.
     screenshot: 'only-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
