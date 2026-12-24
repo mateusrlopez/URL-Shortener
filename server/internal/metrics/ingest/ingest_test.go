@@ -133,6 +133,14 @@ func length(t *testing.T, client *goredis.Client) int {
 	return int(n)
 }
 
+// bySize publishes batches of 10 only when full, for the tests that count the
+// calls or what one holds: with a short wait, a slow machine splits them.
+func bySize() config.Ingest {
+	cfg := settings()
+	cfg.BatchWait = time.Hour
+	return cfg
+}
+
 // evals is how many scripts the server has run or refused.
 func evals(t *testing.T, client *goredis.Client) string {
 	t.Helper()
@@ -328,7 +336,7 @@ func TestRedisStopped(t *testing.T) {
 // A full buffer drops and counts, and recording never waits for any of it.
 func TestRedisPaused(t *testing.T) {
 	server := testkit.DedicatedRedisState(t)
-	cfg := settings()
+	cfg := bySize()
 	cfg.BufferSize = 50
 	p := start(t, server.Addr, cfg)
 	p.record(10)
@@ -373,7 +381,7 @@ func TestRedisPaused(t *testing.T) {
 // batch, which is counted, once.
 func TestRedisOutOfMemory(t *testing.T) {
 	server := testkit.DedicatedRedisState(t)
-	p := start(t, server.Addr, settings())
+	p := start(t, server.Addr, bySize())
 	p.record(10)
 	p.m.settled(t)
 	if err := server.Client.ConfigSet(t.Context(), "maxmemory", "1").Err(); err != nil {
@@ -396,7 +404,7 @@ func TestRedisOutOfMemory(t *testing.T) {
 // twice.
 func TestScriptNotLoaded(t *testing.T) {
 	server := testkit.RedisState(t)
-	p := start(t, server.Addr, settings())
+	p := start(t, server.Addr, bySize())
 	for range 3 {
 		if err := server.Client.ScriptFlush(t.Context()).Err(); err != nil {
 			t.Fatal(err)
