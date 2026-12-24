@@ -120,7 +120,7 @@ Sequential. Can run in parallel with phase C.
 
 20 and 21 can run in parallel, using the event format defined in the architecture.
 
-- [ ] **20 · Idempotent event storage**
+- [x] **20 · Idempotent event storage**
   - Goal: partitioned table, totals, attribute extraction and batch insertion. Startup creates the partitions it needs.
   - Depends on: 10
   - Owns: `server/internal/metrics/store/`, its migration in `server/migrations/`, the sqlc configuration of the module and the `generate` target of the `Makefile` for it, the events pool in `server/internal/platform/config/` and `deploy/compose.yaml`, the wiring in `server/cmd/server/`, and `server/go.mod` and `server/go.sum` for `medama-io/go-useragent`
