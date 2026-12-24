@@ -24,7 +24,7 @@ flowchart LR
 | **Go** | Modular monolith. All instances are identical and also consume events |
 | **PostgreSQL** | Source of truth |
 | **redis-cache** | Link cache. Can lose everything. Evicts keys when memory runs out |
-| **redis-state** | Event stream and rate limit counters. Never evicts keys (`noeviction`). Persists with an append-only file synced every second |
+| **redis-state** | Event stream and rate limit counters. Never evicts keys (`noeviction`). Persists with an append-only file synced every second. Memory limit of 512 MB †: past it, writes fail as if it were down |
 | **Mailpit** | Receives email in the local environment |
 
 ## Modules
@@ -117,7 +117,7 @@ flowchart LR
 ```
 
 1. The redirect creates the event with a UUID and timestamp and tries to buffer it. If the buffer is full, the event is dropped and counted.
-2. A script in `redis-state` checks the stream size and publishes the batch atomically. Anything over the cap is rejected and counted. Native trimming (`MAXLEN`) is not used, because it would hide drops.
+2. A script in `redis-state` checks the stream size and publishes the batch atomically. Anything over the cap is rejected and counted. Native trimming (`MAXLEN`) is not used, because it would hide drops. A call has 500 ms †, and a batch that fails is dropped and counted, not retried.
 3. The consumer extracts referrer domain, browser, operating system and device. Browser and operating system are stored without their version. What the library reports as a bot has no device, because bot detection is out of scope.
 4. In one transaction, it inserts the events, ignoring duplicates, and adds **only the inserted rows** to the totals. Totals are updated in link ID order to avoid deadlocks between consumers.
 5. After the commit, it acknowledges and deletes the messages. Stream size therefore equals pending events.
