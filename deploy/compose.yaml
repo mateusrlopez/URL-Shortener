@@ -32,6 +32,16 @@ x-app: &app
     # Signs the access tokens, so both instances need the same one. An obvious
     # local development value, not a secret.
     JWT_SECRET: local-development-only-jwt-secret-not-for-real-use
+    # The event stream. The instances do not depend on it to start, and its
+    # time limit is that of one publishing call.
+    REDIS_STATE_ADDR: redis-state:6379
+    REDIS_STATE_TIMEOUT: 500ms
+    # The events that may wait in each instance, the size and the age at which
+    # a batch is published, and the most the stream holds.
+    EVENT_BUFFER_SIZE: "10000"
+    EVENT_BATCH_SIZE: "500"
+    EVENT_BATCH_WAIT: 100ms
+    EVENT_STREAM_CAP: "100000"
   # Longer than SHUTDOWN_TIMEOUT (15s by default).
   stop_grace_period: 20s
   depends_on:
@@ -147,11 +157,13 @@ services:
 
   # Holds the event stream and the rate limit counters: never evicts keys, and
   # persists with an append-only file synced every second, which replaces the
-  # periodic snapshots.
+  # periodic snapshots. Past its memory limit, writes fail.
   redis-state:
     image: redis:8.12.2-alpine3.23
     command:
       - redis-server
+      - --maxmemory
+      - 512mb
       - --maxmemory-policy
       - noeviction
       - --appendonly

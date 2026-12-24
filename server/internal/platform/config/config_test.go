@@ -11,10 +11,13 @@ import (
 // redisAddr is the other variable without a default.
 const redisAddr = "redis-cache:6379"
 
+const redisStateAddr = "redis-state:6379"
+
 // jwtSecret is the other one, of exactly the smallest size.
 const jwtSecret = "0123456789abcdef0123456789abcdef"
 
-// env gives vars, and a REDIS_CACHE_ADDR and a JWT_SECRET when they have none.
+// env gives vars, and a REDIS_CACHE_ADDR, a JWT_SECRET and a REDIS_STATE_ADDR
+// when they have none.
 func env(vars map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
 		v, ok := vars[name]
@@ -23,6 +26,9 @@ func env(vars map[string]string) func(string) (string, bool) {
 		}
 		if !ok && name == "JWT_SECRET" {
 			return jwtSecret, true
+		}
+		if !ok && name == "REDIS_STATE_ADDR" {
+			return redisStateAddr, true
 		}
 		return v, ok
 	}
@@ -50,6 +56,8 @@ func TestLoadDefaults(t *testing.T) {
 		RedisCache: Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
 		Protection: Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100},
 		JWTSecret:  NewSecret(jwtSecret),
+		RedisState: Redis{Addr: redisStateAddr, PoolSize: 10, Timeout: 500 * time.Millisecond},
+		Ingest:     Ingest{BufferSize: 10_000, BatchSize: 500, BatchWait: 100 * time.Millisecond, StreamCap: 100_000},
 
 		PartitionInterval: time.Hour,
 	}
@@ -86,6 +94,8 @@ func TestLoadValues(t *testing.T) {
 		RedisCache:      Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
 		Protection:      Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100},
 		JWTSecret:       NewSecret(jwtSecret),
+		RedisState:      Redis{Addr: redisStateAddr, PoolSize: 10, Timeout: 500 * time.Millisecond},
+		Ingest:          Ingest{BufferSize: 10_000, BatchSize: 500, BatchWait: 100 * time.Millisecond, StreamCap: 100_000},
 
 		PartitionInterval: time.Hour,
 	}

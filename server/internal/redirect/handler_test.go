@@ -69,13 +69,19 @@ type site struct {
 // endpoints, the redirect and the middleware.
 func serve(t *testing.T, resolver redirect.Links, now func() time.Time) *site {
 	t.Helper()
+	return serveRecording(t, resolver, &visits{}, now)
+}
+
+// serveRecording is serve with the record of the visits of the test.
+func serveRecording(t *testing.T, resolver redirect.Links, recorder redirect.Visits, now func() time.Time) *site {
+	t.Helper()
 	logs := &logBuffer{}
 	logger := observability.NewLogger(logs, slog.LevelDebug)
 	mux := http.NewServeMux()
 	readiness := &httpserver.Readiness{}
 	readiness.Set(true)
 	httpserver.RegisterHealth(mux, readiness)
-	redirect.New(resolver, logger, now).Register(mux)
+	redirect.New(resolver, recorder, logger, now).Register(mux)
 
 	server := httptest.NewServer(httpserver.Instrument(mux, logger, observability.NewMetrics()))
 	t.Cleanup(server.Close)
@@ -430,7 +436,7 @@ func TestRoutesCoexistWithTheAPI(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
 	httpserver.RegisterHealth(mux, &httpserver.Readiness{})
-	redirect.New(nil, slog.New(slog.DiscardHandler), time.Now).Register(mux)
+	redirect.New(nil, nil, slog.New(slog.DiscardHandler), time.Now).Register(mux)
 	// Panics on a conflict.
 	for _, pattern := range []string{
 		"POST /api/v1/auth/signup", "GET /api/v1/links", "GET /api/v1/links/{id}",
