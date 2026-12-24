@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -194,9 +195,14 @@ func (a *app) shutdown(ctx context.Context) error {
 
 	// Work that depends on requests being over, such as publishing buffered
 	// events, goes here, before the database is closed.
-	// First, so that other work does not take from its time.
-	a.publisher.Close(ctx)
+	// The publisher and the accounts close at the same time, under the same
+	// limit, so that a redis-state that does not answer does not hold back the
+	// close of the accounts. (Their senders go on by themselves meanwhile.)
+	// Both end before the Redis clients and the pools close.
+	var flushing sync.WaitGroup
+	flushing.Go(func() { a.publisher.Close(ctx) })
 	a.accounts.Close(ctx)
+	flushing.Wait()
 	a.stopPartitions()
 
 	// 3. Close the Redis client and the database pools, which no request uses

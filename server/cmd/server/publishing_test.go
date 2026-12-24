@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links/linkstest"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/stream"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
@@ -192,5 +194,101 @@ func TestShutdownPublishesTheBuffer(t *testing.T) {
 	}
 	if n := state.Client.XLen(t.Context(), stream.Key).Val(); n != 80 {
 		t.Errorf("length = %d, want 80", n)
+	}
+}
+
+// AC-OPS-07: the visit of a request that is in flight when the shutdown starts
+// is published: the publisher closes after the requests end.
+func TestShutdownPublishesTheVisitInFlight(t *testing.T) {
+	db, cache, state := testkit.Postgres(t), testkit.RedisCache(t), testkit.RedisState(t)
+	linkstest.Insert(t, db.Pool, linkstest.Link{Key: "flight1"})
+	arrived, release := make(chan struct{}), make(chan struct{})
+	s := startConfig(t, config.Config{
+		Database: testDatabase(db.DSN), RedisCache: testRedis(cache.Addr), RedisState: testRedis(state.Addr),
+		Ingest: fastIngest, ShutdownTimeout: waitLimit,
+	}, func(a *app) {
+		next := a.public.Handler
+		a.public.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(arrived)
+			<-release
+			next.ServeHTTP(w, r)
+		})
+	})
+	s.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	status := make(chan int, 1)
+	go func() {
+		res, err := s.client.Get(s.publicURL + "/flight1")
+		if err != nil {
+			status <- 0
+			return
+		}
+		_ = res.Body.Close()
+		status <- res.StatusCode
+	}()
+	receive(t, arrived)
+
+	s.stop()
+	waitRefused(t, strings.TrimPrefix(s.publicURL, "http://"))
+	close(release)
+
+	if code := receive(t, status); code != http.StatusFound {
+		t.Errorf("status = %d, want 302", code)
+	}
+	if err := receive(t, s.done); err != nil {
+		t.Errorf("serve = %v", err)
+	}
+	if n := state.Client.XLen(t.Context(), stream.Key).Val(); n != 1 {
+		t.Errorf("length = %d, want 1", n)
+	}
+}
+
+// AC-OPS-07: with redis-state paused and more buffered than there is time to
+// publish, the pending email is sent, and the accounts close while the
+// publisher is still publishing, not after it: a message asked for by then is no
+// longer taken.
+func TestShutdownClosesAccountsWhilePublishing(t *testing.T) {
+	addr, messages := slowSMTPServer(t, 500*time.Millisecond)
+	db, state := testkit.Postgres(t), testkit.DedicatedRedisState(t)
+	a := build(t, config.Config{
+		HTTPAddr:    "127.0.0.1:0",
+		MetricsAddr: "127.0.0.1:0",
+		// Less than the 20 calls of 500 ms that the events below would take.
+		ShutdownTimeout: 5 * time.Second,
+		Database:        testDatabase(db.DSN),
+		RedisState:      testRedis(state.Addr),
+		Ingest:          fastIngest,
+		Mail:            config.Mail{SMTPAddr: addr, From: "no-reply@app.localhost"},
+	})
+	state.Pause(t)
+	signUp := func(i int) {
+		t.Helper()
+		rec := serveHost(a, http.MethodPost, "app.localhost", "/api/v1/auth/signup",
+			`{"email":"person`+strconv.Itoa(i)+`@example.com","password":"a long fictitious password"}`)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("sign-up = %d %s, want 202", rec.Code, rec.Body)
+		}
+	}
+	const n = 8
+	for i := range n {
+		signUp(i)
+	}
+	for range 200 {
+		a.publisher.Record(links.ID{}, "", "", "")
+	}
+	if len(messages) == n {
+		t.Fatal("no email is pending at the start of the shutdown")
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- a.shutdown(context.Background()) }()
+	// Well into the 5 s that the publisher takes.
+	time.Sleep(time.Second)
+	signUp(n)
+
+	if err := receive(t, done); err != nil {
+		t.Errorf("shutdown = %v, want nil", err)
+	}
+	if got := len(messages); got != n {
+		t.Errorf("messages sent when the shutdown returned = %d, want the %d pending ones", got, n)
 	}
 }
