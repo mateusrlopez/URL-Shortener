@@ -1,11 +1,9 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
-	"log/slog"
 	"math/rand/v2"
 	"net/netip"
 	"slices"
@@ -41,10 +39,28 @@ func newStore(t *testing.T, zone string) (*Store, *pgxpool.Pool) {
 	t.Cleanup(pool.Close)
 	s := New(pool)
 	s.now = func() time.Time { return noon }
-	if _, err := s.CreatePartitions(t.Context()); err != nil {
+	if _, err := createPartitions(t.Context(), s); err != nil {
 		t.Fatalf("CreatePartitions: %v", err)
 	}
 	return s, pool
+}
+
+// createPartitions takes the lock, creates what is missing at the clock of s,
+// and releases it. It waits for whoever holds the lock.
+func createPartitions(ctx context.Context, s *Store) (int, error) {
+	for {
+		lock, err := s.LockPartitions(ctx)
+		if errors.Is(err, ErrPartitionsBusy) {
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		defer lock.Release(ctx)
+		created, err := lock.CreatePartitions(ctx, s.now())
+		return len(created), err
+	}
 }
 
 func id(n int) (id [16]byte) {
@@ -393,7 +409,7 @@ func TestInsertWaitsForAPartitionOnItsWay(t *testing.T) {
 	if n := query[int](t, pool, "SELECT count(*) FROM access_events"); n != 0 {
 		t.Errorf("%d events stored, want none", n)
 	}
-	if _, err := s.CreatePartitions(t.Context()); err != nil {
+	if _, err := createPartitions(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
 	insert(t, s, Result{Inserted: 2}, event(1, 1), late)
@@ -421,9 +437,9 @@ func TestInsertWithoutTodaysPartition(t *testing.T) {
 	}
 }
 
-// A creation that fails halfway keeps neither the advisory lock nor its
-// connection, so that the next one, of any instance, goes through.
-func TestFailedCreationReleasesTheLock(t *testing.T) {
+// A partition that cannot be created does not stop the others, and the failure
+// leaves neither the lock nor its connection behind.
+func TestFailedCreationDoesNotStopTheOthers(t *testing.T) {
 	t.Parallel()
 	db := testkit.Postgres(t)
 	// A table that is not a partition, under the name of one.
@@ -432,8 +448,9 @@ func TestFailedCreationReleasesTheLock(t *testing.T) {
 	failing := New(db.Pool)
 	failing.now = func() time.Time { return noon }
 
-	if _, err := failing.CreatePartitions(t.Context()); err == nil {
-		t.Fatal("CreatePartitions over a taken name succeeded")
+	created, err := createPartitions(t.Context(), failing)
+	if err == nil || !strings.Contains(err.Error(), taken) || created != 7 {
+		t.Fatalf("CreatePartitions = %d, %v; want 7 and a failure about %s", created, err, taken)
 	}
 
 	if n := db.Pool.Stat().AcquiredConns(); n != 0 {
@@ -453,8 +470,8 @@ func TestFailedCreationReleasesTheLock(t *testing.T) {
 	next.now = failing.now
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	if created, err := next.CreatePartitions(ctx); err != nil || created != 8 {
-		t.Errorf("CreatePartitions = %d, %v; want 8", created, err)
+	if created, err := createPartitions(ctx, next); err != nil || created != 1 {
+		t.Errorf("CreatePartitions = %d, %v; want 1", created, err)
 	}
 }
 
@@ -498,7 +515,7 @@ func TestCreatePartitions(t *testing.T) {
 		group.Go(func() {
 			s := New(db.Pool)
 			s.now = clock
-			n, err := s.CreatePartitions(t.Context())
+			n, err := createPartitions(t.Context(), s)
 			if err != nil {
 				t.Errorf("CreatePartitions: %v", err)
 			}
@@ -527,42 +544,182 @@ func TestCreatePartitions(t *testing.T) {
 	}
 }
 
-// Whoever creates partitions waits for the holder of the advisory lock.
-func TestCreatePartitionsTakesTheLock(t *testing.T) {
+// AC-OPS-09: while one holds the lock, another is turned away at once and keeps
+// no connection. The lock comes back when it is released, also with a context
+// that is done.
+func TestLockPartitionsIsExclusive(t *testing.T) {
 	t.Parallel()
 	db := testkit.Postgres(t)
-	holder, err := db.Pool.Begin(t.Context())
+	other, err := pgxpool.New(t.Context(), db.DSN)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = holder.Rollback(context.Background()) }()
-	if _, err := holder.Exec(t.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", partitionLock); err != nil {
+	defer other.Close()
+	first, second := New(db.Pool), New(other)
+
+	for _, done := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		held, err := first.LockPartitions(ctx)
+		if err != nil {
+			t.Fatalf("LockPartitions: %v", err)
+		}
+		if _, err := second.LockPartitions(t.Context()); !errors.Is(err, ErrPartitionsBusy) {
+			t.Fatalf("a second LockPartitions = %v, want ErrPartitionsBusy", err)
+		}
+		if n := other.Stat().AcquiredConns(); n != 0 {
+			t.Errorf("%d connections held by the one turned away", n)
+		}
+		if done {
+			cancel()
+		}
+		held.Release(ctx)
+		cancel()
+		// The pool destroys a closed connection in the background.
+		waitFor(t, "the connection", func() bool { return db.Pool.Stat().AcquiredConns() == 0 })
+		// The server ends the session of a closed connection a moment later.
+		waitFor(t, "the lock", func() bool {
+			next, err := second.LockPartitions(t.Context())
+			if errors.Is(err, ErrPartitionsBusy) {
+				return false
+			}
+			if err != nil {
+				t.Fatalf("LockPartitions: %v", err)
+			}
+			next.Release(t.Context())
+			return true
+		})
+	}
+}
+
+// lockOf takes the lock of the partitions and releases it when the test ends.
+func lockOf(t *testing.T, s *Store) *PartitionLock {
+	t.Helper()
+	lock, err := s.LockPartitions(t.Context())
+	if err != nil {
+		t.Fatalf("LockPartitions: %v", err)
+	}
+	t.Cleanup(func() { lock.Release(context.Background()) })
+	return lock
+}
+
+// days maps the name of each partition to the day that Partitions gives it,
+// empty for one that is not a partition of a day.
+func days(t *testing.T, lock *PartitionLock) map[string]string {
+	t.Helper()
+	partitions, err := lock.Partitions(t.Context())
+	if err != nil {
+		t.Fatalf("Partitions: %v", err)
+	}
+	days := map[string]string{}
+	for _, partition := range partitions {
+		of := ""
+		if !partition.Day.IsZero() {
+			of = partition.Day.Format(time.DateOnly)
+		}
+		days[partition.Name] = of
+	}
+	return days
+}
+
+// AC-EVT-09: only a partition with the name and the range of a day is one that
+// can be removed, whatever the time zone and date style of the session.
+func TestPartitionsTellsTheDaysByNameAndRange(t *testing.T) {
+	t.Parallel()
+	for _, zone := range []string{"UTC", "Pacific/Kiritimati", "America/Sao_Paulo"} {
+		t.Run(zone, func(t *testing.T) {
+			t.Parallel()
+			s, pool := newStore(t, zone)
+			exec(t, pool, "ALTER DATABASE "+query[string](t, pool, "SELECT current_database()")+" SET datestyle = 'SQL, DMY'")
+			pool.Reset()
+			partition := func(name, from, to string) {
+				exec(t, pool, "CREATE TABLE "+name+" PARTITION OF access_events FOR VALUES FROM ('"+from+"') TO ('"+to+"')")
+			}
+			// Another range than its name says, two days, an unexpected name,
+			// and a day that no calendar has.
+			partition("access_events_20200101", "2020-02-01 00:00Z", "2020-02-02 00:00Z")
+			partition("access_events_20200103", "2020-01-03 00:00Z", "2020-01-05 00:00Z")
+			partition("access_events_old", "2020-01-05 00:00Z", "2020-01-06 00:00Z")
+			partition("access_events_20200230", "2020-01-06 00:00Z", "2020-01-07 00:00Z")
+			// The day of its name, in another zone than UTC.
+			partition("access_events_20200108", "2020-01-08 00:00+03", "2020-01-09 00:00+03")
+			partition("access_events_20200110", "2020-01-10 00:00Z", "2020-01-11 00:00Z")
+			// Not a plain table.
+			exec(t, pool, `CREATE TABLE access_events_20200112 PARTITION OF access_events
+				FOR VALUES FROM ('2020-01-12 00:00Z') TO ('2020-01-13 00:00Z') PARTITION BY RANGE (occurred_at)`)
+
+			lock := lockOf(t, s)
+			got := days(t, lock)
+
+			for name, want := range map[string]string{
+				"access_events_20200101": "",
+				"access_events_20200103": "",
+				"access_events_old":      "",
+				"access_events_20200230": "",
+				"access_events_20200108": "",
+				"access_events_20200110": "2020-01-10",
+				"access_events_20200112": "",
+				"access_events_20270310": "2027-03-10",
+				"access_events_20270317": "2027-03-17",
+			} {
+				if of, listed := got[name]; !listed || of != want {
+					t.Errorf("%s: day %q, listed %v; want %q", name, of, listed, want)
+				}
+			}
+			if err := lock.DropPartition(t.Context(), Partition{Name: "access_events_old"}); err == nil {
+				t.Error("DropPartition took a partition that is not of a day")
+			}
+		})
+	}
+}
+
+// An insert that was under way when its partition was removed fails and stores
+// nothing. Delivered again, it counts as having no partition, and an event that
+// was already counted is not counted again.
+func TestInsertRacingTheRemovalOfItsPartition(t *testing.T) {
+	t.Parallel()
+	s, pool := newStore(t, "UTC")
+	// Old for the clock of the insert, so no partition of it is on the way.
+	insert(t, s, Result{Inserted: 1}, event(1, 1))
+	s.now = func() time.Time { return noon.AddDate(0, 0, 40) }
+	name := partitionName(day(noon))
+
+	removal, err := pool.Begin(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	done := make(chan error, 1)
+	defer func() { _ = removal.Rollback(context.Background()) }()
+	if _, err := removal.Exec(t.Context(), "DROP TABLE "+name); err != nil {
+		t.Fatal(err)
+	}
+	type outcome struct {
+		result Result
+		err    error
+	}
+	done := make(chan outcome, 1)
+	batch := []Event{event(1, 1), event(2, 1)}
 	go func() {
-		_, err := New(db.Pool).CreatePartitions(t.Context())
-		done <- err
+		result, err := s.Insert(t.Context(), batch)
+		done <- outcome{result, err}
 	}()
-
-	for deadline := time.Now().Add(10 * time.Second); query[int](t, db.Pool,
-		`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
-		AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`) == 0; time.Sleep(10 * time.Millisecond) {
-		select {
-		case err := <-done:
-			t.Fatalf("CreatePartitions did not wait for the lock: %v", err)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("nobody waits for the lock")
-		}
-	}
-	if err := holder.Commit(t.Context()); err != nil {
+	// The insert has seen the partition, and now waits for the table.
+	waitFor(t, "the insert", func() bool {
+		return query[int](t, pool, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+			AND wait_event_type = 'Lock' AND query LIKE '%InsertEvents%'`) > 0
+	})
+	if err := removal.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil {
-		t.Errorf("CreatePartitions: %v", err)
+
+	got := <-done
+	if got.err == nil || got.result != (Result{}) {
+		t.Fatalf("Insert = %+v, %v; want a failure", got.result, got.err)
+	}
+	insert(t, s, Result{NoPartition: 2}, batch...)
+	if n, last := total(t, pool, 1); n != 1 || !last.Equal(event(1, 1).At) {
+		t.Errorf("total %d at %s, want the first event counted once", n, last)
+	}
+	if n := query[int](t, pool, "SELECT count(*) FROM access_events"); n != 0 {
+		t.Errorf("%d events stored, want none", n)
 	}
 }
 
@@ -584,27 +741,9 @@ func TestCreatePartitionsLetsInsertsThrough(t *testing.T) {
 	s.now = func() time.Time { return noon.AddDate(0, 0, 1) }
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	if created, err := s.CreatePartitions(ctx); err != nil || created != 1 {
+	if created, err := createPartitions(ctx, s); err != nil || created != 1 {
 		t.Fatalf("CreatePartitions = %d, %v; want 1 while an insert is open", created, err)
 	}
-}
-
-// syncBuffer is a log that is read while it is written.
-type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
 }
 
 func waitFor(t *testing.T, what string, ok func() bool) {
@@ -614,105 +753,4 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 	}
-}
-
-// The retries go on while the database is down, write one line, and succeed
-// once it is back.
-func TestCreatePartitionsRetriesUntilTheDatabaseReturns(t *testing.T) {
-	t.Parallel()
-	db := testkit.DedicatedPostgres(t)
-	db.Stop(t)
-	var log syncBuffer
-	done := make(chan struct{})
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	go func() {
-		defer close(done)
-		New(db.Pool).createUntilDone(ctx, slog.New(slog.NewTextHandler(&log, nil)), time.Millisecond, 10*time.Millisecond)
-	}()
-	waitFor(t, "a failure", func() bool { return strings.Contains(log.String(), "retrying") })
-	time.Sleep(200 * time.Millisecond)
-
-	db.Start(t)
-
-	select {
-	case <-done:
-	case <-time.After(time.Minute):
-		t.Fatal("no success after the database returned")
-	}
-	if n := strings.Count(log.String(), "retrying"); n != 1 {
-		t.Errorf("%d lines about failures, want 1:\n%s", n, log.String())
-	}
-	if !strings.Contains(log.String(), "event partitions ready") {
-		t.Errorf("no line about the success:\n%s", log.String())
-	}
-	if n := query[int](t, db.Pool, "SELECT count(*) FROM pg_inherits WHERE inhparent = 'access_events'::regclass"); n != 8 {
-		t.Errorf("%d partitions, want 8", n)
-	}
-}
-
-// stop ends the retries and returns when they are over.
-func TestStopWhileRetrying(t *testing.T) {
-	t.Parallel()
-	pool, err := pgxpool.New(t.Context(), "postgres://user@127.0.0.1:1/name?sslmode=disable")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	var log syncBuffer
-	stop := New(pool).CreatePartitionsInBackground(t.Context(), slog.New(slog.NewTextHandler(&log, nil)))
-	waitFor(t, "a failure", func() bool { return strings.Contains(log.String(), "retrying") })
-
-	stopped := make(chan struct{})
-	go func() {
-		stop()
-		close(stopped)
-	}()
-
-	select {
-	case <-stopped:
-	case <-time.After(10 * time.Second):
-		t.Fatal("stop did not return")
-	}
-}
-
-// blockingWriter holds back whoever writes to it until release is closed.
-type blockingWriter struct {
-	writing chan struct{}
-	release chan struct{}
-}
-
-func (w blockingWriter) Write(p []byte) (int, error) {
-	w.writing <- struct{}{}
-	<-w.release
-	return len(p), nil
-}
-
-// stop returns only when the work in the background is over, so that the caller
-// may close the pool.
-func TestStopWaitsForTheWorkToEnd(t *testing.T) {
-	t.Parallel()
-	pool, err := pgxpool.New(t.Context(), "postgres://user@127.0.0.1:1/name?sslmode=disable")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	w := blockingWriter{writing: make(chan struct{}, 1), release: make(chan struct{})}
-	stop := New(pool).CreatePartitionsInBackground(t.Context(), slog.New(slog.NewTextHandler(w, nil)))
-	// The work is now in the middle of writing about its first failure.
-	<-w.writing
-
-	stopped := make(chan struct{})
-	go func() {
-		stop()
-		close(stopped)
-	}()
-
-	select {
-	case <-stopped:
-		t.Error("stop returned while the work was still running")
-	case <-time.After(200 * time.Millisecond):
-	}
-	close(w.release)
-	<-stopped
 }

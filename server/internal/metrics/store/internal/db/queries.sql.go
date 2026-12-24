@@ -13,6 +13,54 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const describePartitions = `-- name: DescribePartitions :many
+SELECT
+    n.nspname::text AS schema,
+    c.relname::text AS name,
+    (c.relkind = 'r' AND NOT i.inhdetachpending)::boolean AS attached,
+    coalesce(pg_catalog.pg_get_expr(c.relpartbound, c.oid), '')::text AS bounds
+FROM pg_catalog.pg_inherits AS i
+JOIN pg_catalog.pg_class AS c ON c.oid = i.inhrelid
+JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+WHERE i.inhparent = 'access_events'::regclass
+ORDER BY c.relname
+`
+
+type DescribePartitionsRow struct {
+	Schema   string
+	Name     string
+	Attached bool
+	Bounds   string
+}
+
+// The partitions with what tells whether the removal may take them. The range
+// is written in the time zone and date style of the session. A partition is not
+// attached while it is being detached, or if it is not a plain table.
+func (q *Queries) DescribePartitions(ctx context.Context) ([]DescribePartitionsRow, error) {
+	rows, err := q.db.Query(ctx, describePartitions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DescribePartitionsRow
+	for rows.Next() {
+		var i DescribePartitionsRow
+		if err := rows.Scan(
+			&i.Schema,
+			&i.Name,
+			&i.Attached,
+			&i.Bounds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertEvents = `-- name: InsertEvents :one
 WITH inserted AS (
     INSERT INTO access_events (
