@@ -26,27 +26,83 @@ func (q *Queries) AddRefreshToken(ctx context.Context, arg AddRefreshTokenParams
 	return err
 }
 
+const cancelRecoveryTokens = `-- name: CancelRecoveryTokens :exec
+UPDATE email_tokens SET used_at = $1::timestamptz
+WHERE user_id = $2 AND purpose = 'password_recovery' AND used_at IS NULL
+`
+
+type CancelRecoveryTokensParams struct {
+	Now    time.Time
+	UserID pgtype.UUID
+}
+
+// A canceled token is marked as used, and stays.
+func (q *Queries) CancelRecoveryTokens(ctx context.Context, arg CancelRecoveryTokensParams) error {
+	_, err := q.db.Exec(ctx, cancelRecoveryTokens, arg.Now, arg.UserID)
+	return err
+}
+
+const consumeRecoveryToken = `-- name: ConsumeRecoveryToken :execrows
+UPDATE email_tokens
+SET used_at = $1::timestamptz
+WHERE hash = $2
+    AND user_id = $3
+    AND purpose = 'password_recovery'
+    AND used_at IS NULL
+    AND expires_at > $1::timestamptz
+`
+
+type ConsumeRecoveryTokenParams struct {
+	Now    time.Time
+	Hash   []byte
+	UserID pgtype.UUID
+}
+
+// Of concurrent requests, only one finds the token unused.
+func (q *Queries) ConsumeRecoveryToken(ctx context.Context, arg ConsumeRecoveryTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, consumeRecoveryToken, arg.Now, arg.Hash, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createSession = `-- name: CreateSession :one
-WITH session AS (
+WITH account AS (
+    SELECT users.id AS account_id FROM users
+    WHERE users.id = $1 AND users.password_hash = $2
+    FOR SHARE
+), session AS (
     INSERT INTO sessions (user_id, created_at, last_used_at)
-    VALUES ($1, $2::timestamptz, $2::timestamptz)
+    SELECT account_id, $3::timestamptz, $3::timestamptz FROM account
     RETURNING id
 ), token AS (
     INSERT INTO refresh_tokens (hash, session_id)
-    SELECT $3, id FROM session
+    SELECT $4, id FROM session
 )
 SELECT id FROM session
 `
 
 type CreateSessionParams struct {
-	UserID pgtype.UUID
-	Now    time.Time
-	Hash   []byte
+	UserID       pgtype.UUID
+	PasswordHash string
+	Now          time.Time
+	Hash         []byte
 }
 
-// Creates the session and its first refresh token in one atomic statement.
+// Creates the session and its first refresh token in one atomic statement,
+// only if the account still has the password hash that was checked. FOR SHARE
+// makes it wait for a change of password in progress and look again at what
+// that committed, and makes a change wait for this session to be committed, so
+// that it revokes it. The foreign key alone does neither. No row means that
+// the password changed.
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, createSession, arg.UserID, arg.Now, arg.Hash)
+	row := q.db.QueryRow(ctx, createSession,
+		arg.UserID,
+		arg.PasswordHash,
+		arg.Now,
+		arg.Hash,
+	)
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -66,6 +122,39 @@ func (q *Queries) GetAccount(ctx context.Context, id pgtype.UUID) (GetAccountRow
 	var i GetAccountRow
 	err := row.Scan(&i.Email, &i.VerifiedAt)
 	return i, err
+}
+
+const getPasswordHash = `-- name: GetPasswordHash :one
+SELECT password_hash FROM users WHERE id = $1
+`
+
+func (q *Queries) GetPasswordHash(ctx context.Context, id pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getPasswordHash, id)
+	var password_hash string
+	err := row.Scan(&password_hash)
+	return password_hash, err
+}
+
+const getRecoveryTokenAccount = `-- name: GetRecoveryTokenAccount :one
+SELECT user_id FROM email_tokens
+WHERE hash = $1
+    AND purpose = 'password_recovery'
+    AND used_at IS NULL
+    AND expires_at > $2::timestamptz
+`
+
+type GetRecoveryTokenAccountParams struct {
+	Hash []byte
+	Now  time.Time
+}
+
+// The account of a recovery token that works now. It decides nothing: the
+// token is consumed later, by ConsumeRecoveryToken.
+func (q *Queries) GetRecoveryTokenAccount(ctx context.Context, arg GetRecoveryTokenAccountParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getRecoveryTokenAccount, arg.Hash, arg.Now)
+	var user_id pgtype.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
 }
 
 const getRefreshTokenUse = `-- name: GetRefreshTokenUse :one
@@ -185,6 +274,74 @@ func (q *Queries) ReplaceEmailToken(ctx context.Context, arg ReplaceEmailTokenPa
 	return result.RowsAffected(), nil
 }
 
+const replacePassword = `-- name: ReplacePassword :execrows
+UPDATE users SET password_hash = $1
+WHERE id = $2 AND password_hash = $3
+`
+
+type ReplacePasswordParams struct {
+	PasswordHash string
+	ID           pgtype.UUID
+	CheckedHash  string
+}
+
+// Changes the password only if it is still the one that was checked. Of
+// concurrent changes, one finds it so.
+func (q *Queries) ReplacePassword(ctx context.Context, arg ReplacePasswordParams) (int64, error) {
+	result, err := q.db.Exec(ctx, replacePassword, arg.PasswordHash, arg.ID, arg.CheckedHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const replaceRecoveryToken = `-- name: ReplaceRecoveryToken :execrows
+WITH account AS (
+    SELECT users.id AS account_id FROM users WHERE users.id = $3 FOR SHARE
+)
+INSERT INTO email_tokens (hash, user_id, purpose, expires_at)
+SELECT $1, account_id, 'password_recovery', $2 FROM account
+ON CONFLICT (user_id, purpose) WHERE used_at IS NULL
+DO UPDATE SET hash = excluded.hash, expires_at = excluded.expires_at
+`
+
+type ReplaceRecoveryTokenParams struct {
+	Hash      []byte
+	ExpiresAt time.Time
+	UserID    pgtype.UUID
+}
+
+// ReplaceEmailToken for a recovery link. It also holds the account FOR SHARE,
+// so that it takes turns with a change of password: a link created before the
+// change commits is seen and canceled by it.
+func (q *Queries) ReplaceRecoveryToken(ctx context.Context, arg ReplaceRecoveryTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, replaceRecoveryToken, arg.Hash, arg.ExpiresAt, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const resetPassword = `-- name: ResetPassword :exec
+UPDATE users
+SET password_hash = $1, verified_at = coalesce(verified_at, $2::timestamptz)
+WHERE id = $3
+`
+
+type ResetPasswordParams struct {
+	PasswordHash string
+	Now          time.Time
+	ID           pgtype.UUID
+}
+
+// The password of a reset by recovery link. The link proves that its holder
+// reads the email of the account, so it is verified too. An account already
+// verified keeps the time of its first verification.
+func (q *Queries) ResetPassword(ctx context.Context, arg ResetPasswordParams) error {
+	_, err := q.db.Exec(ctx, resetPassword, arg.PasswordHash, arg.Now, arg.ID)
+	return err
+}
+
 const revokeSession = `-- name: RevokeSession :exec
 UPDATE sessions SET revoked_at = $1::timestamptz WHERE id = $2 AND revoked_at IS NULL
 `
@@ -212,6 +369,21 @@ type RevokeSessionOfTokenParams struct {
 
 func (q *Queries) RevokeSessionOfToken(ctx context.Context, arg RevokeSessionOfTokenParams) error {
 	_, err := q.db.Exec(ctx, revokeSessionOfToken, arg.Now, arg.Hash)
+	return err
+}
+
+const revokeSessionsOfAccount = `-- name: RevokeSessionsOfAccount :exec
+UPDATE sessions SET revoked_at = $1::timestamptz
+WHERE user_id = $2 AND revoked_at IS NULL
+`
+
+type RevokeSessionsOfAccountParams struct {
+	Now    time.Time
+	UserID pgtype.UUID
+}
+
+func (q *Queries) RevokeSessionsOfAccount(ctx context.Context, arg RevokeSessionsOfAccountParams) error {
+	_, err := q.db.Exec(ctx, revokeSessionsOfAccount, arg.Now, arg.UserID)
 	return err
 }
 

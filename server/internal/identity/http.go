@@ -91,8 +91,8 @@ func isBareAddress(value string) bool {
 }
 
 // checkNewPassword counts characters, not bytes, and asks for nothing else
-// (AC-AUT-01).
-func checkNewPassword(value *string, fields *[]problem.FieldError) string {
+// (AC-AUT-01). field is the name of the property in the body.
+func checkNewPassword(field string, value *string, fields *[]problem.FieldError) string {
 	var password string
 	if value != nil {
 		password = *value
@@ -108,7 +108,7 @@ func checkNewPassword(value *string, fields *[]problem.FieldError) string {
 	default:
 		return password
 	}
-	*fields = append(*fields, problem.FieldError{Field: "password", Code: code})
+	*fields = append(*fields, problem.FieldError{Field: field, Code: code})
 	return ""
 }
 
@@ -118,6 +118,11 @@ func (m *Module) fail(w http.ResponseWriter, r *http.Request, operation, step st
 	// The client left, which is no fault of the server. No one reads the
 	// answer: the status is for the request log and the metrics.
 	if errors.Is(r.Context().Err(), context.Canceled) {
+		// What goes on without the client, such as a revocation, can still
+		// fail for a reason of the server.
+		if !errors.Is(err, context.Canceled) {
+			m.logger.ErrorContext(r.Context(), operation+" failed", "step", step, "reason", reason(err))
+		}
 		w.WriteHeader(statusClientClosedRequest)
 		return
 	}
@@ -146,10 +151,6 @@ func writeInvalidRequest(w http.ResponseWriter) {
 
 func writeValidationFailed(w http.ResponseWriter, fields []problem.FieldError) {
 	writeProblem(w, http.StatusUnprocessableEntity, problem.ProblemCodeValidationFailed, &fields)
-}
-
-func writeNotImplemented(w http.ResponseWriter) {
-	writeProblem(w, http.StatusNotImplemented, problem.ProblemCodeInternalError, nil)
 }
 
 func writeProblem(w http.ResponseWriter, status int, code problem.ProblemCode, fields *[]problem.FieldError) {

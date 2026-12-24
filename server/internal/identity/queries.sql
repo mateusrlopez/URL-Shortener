@@ -50,10 +50,19 @@ SELECT id, password_hash FROM users WHERE email = @email;
 SELECT email, verified_at FROM users WHERE id = @id;
 
 -- name: CreateSession :one
--- Creates the session and its first refresh token in one atomic statement.
-WITH session AS (
+-- Creates the session and its first refresh token in one atomic statement,
+-- only if the account still has the password hash that was checked. FOR SHARE
+-- makes it wait for a change of password in progress and look again at what
+-- that committed, and makes a change wait for this session to be committed, so
+-- that it revokes it. The foreign key alone does neither. No row means that
+-- the password changed.
+WITH account AS (
+    SELECT users.id AS account_id FROM users
+    WHERE users.id = @user_id AND users.password_hash = @password_hash
+    FOR SHARE
+), session AS (
     INSERT INTO sessions (user_id, created_at, last_used_at)
-    VALUES (@user_id, @now::timestamptz, @now::timestamptz)
+    SELECT account_id, @now::timestamptz, @now::timestamptz FROM account
     RETURNING id
 ), token AS (
     INSERT INTO refresh_tokens (hash, session_id)
@@ -93,3 +102,60 @@ UPDATE sessions SET revoked_at = @now::timestamptz WHERE id = @id AND revoked_at
 UPDATE sessions SET revoked_at = @now::timestamptz
 WHERE id = (SELECT session_id FROM refresh_tokens WHERE hash = @hash)
     AND revoked_at IS NULL;
+
+-- name: ReplaceRecoveryToken :execrows
+-- ReplaceEmailToken for a recovery link. It also holds the account FOR SHARE,
+-- so that it takes turns with a change of password: a link created before the
+-- change commits is seen and canceled by it.
+WITH account AS (
+    SELECT users.id AS account_id FROM users WHERE users.id = @user_id FOR SHARE
+)
+INSERT INTO email_tokens (hash, user_id, purpose, expires_at)
+SELECT @hash, account_id, 'password_recovery', @expires_at FROM account
+ON CONFLICT (user_id, purpose) WHERE used_at IS NULL
+DO UPDATE SET hash = excluded.hash, expires_at = excluded.expires_at;
+
+-- name: GetRecoveryTokenAccount :one
+-- The account of a recovery token that works now. It decides nothing: the
+-- token is consumed later, by ConsumeRecoveryToken.
+SELECT user_id FROM email_tokens
+WHERE hash = @hash
+    AND purpose = 'password_recovery'
+    AND used_at IS NULL
+    AND expires_at > @now::timestamptz;
+
+-- name: ConsumeRecoveryToken :execrows
+-- Of concurrent requests, only one finds the token unused.
+UPDATE email_tokens
+SET used_at = @now::timestamptz
+WHERE hash = @hash
+    AND user_id = @user_id
+    AND purpose = 'password_recovery'
+    AND used_at IS NULL
+    AND expires_at > @now::timestamptz;
+
+-- name: CancelRecoveryTokens :exec
+-- A canceled token is marked as used, and stays.
+UPDATE email_tokens SET used_at = @now::timestamptz
+WHERE user_id = @user_id AND purpose = 'password_recovery' AND used_at IS NULL;
+
+-- name: GetPasswordHash :one
+SELECT password_hash FROM users WHERE id = @id;
+
+-- name: ResetPassword :exec
+-- The password of a reset by recovery link. The link proves that its holder
+-- reads the email of the account, so it is verified too. An account already
+-- verified keeps the time of its first verification.
+UPDATE users
+SET password_hash = @password_hash, verified_at = coalesce(verified_at, @now::timestamptz)
+WHERE id = @id;
+
+-- name: ReplacePassword :execrows
+-- Changes the password only if it is still the one that was checked. Of
+-- concurrent changes, one finds it so.
+UPDATE users SET password_hash = @password_hash
+WHERE id = @id AND password_hash = @checked_hash;
+
+-- name: RevokeSessionsOfAccount :exec
+UPDATE sessions SET revoked_at = @now::timestamptz
+WHERE user_id = @user_id AND revoked_at IS NULL;

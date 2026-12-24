@@ -31,6 +31,10 @@ const (
 	// verifyPath is the page of the web application that confirms an email.
 	// The token goes in the fragment, which browsers never send to a server.
 	verifyPath = "/verify-email#token="
+	// recoveryTTL is how long a recovery link works (AC-AUT-09).
+	recoveryTTL = 30 * time.Minute
+	// resetPath is the page of the web application that sets a new password.
+	resetPath = "/reset-password#token="
 	// tokenBytes of randomness make a token.
 	tokenBytes = 32
 	// smtpStepTimeout limits each step of the conversation with the server.
@@ -42,17 +46,21 @@ const (
 // tokenPurpose is what a token is for, the purpose column of email_tokens.
 type tokenPurpose string
 
-const purposeVerification tokenPurpose = "verification"
+const (
+	purposeVerification tokenPurpose = "verification"
+	purposeRecovery     tokenPurpose = "password_recovery"
+)
 
 type messageKind int
 
 const (
 	verificationMessage messageKind = iota
 	accountExistsMessage
+	recoveryMessage
 )
 
-// message is an email waiting to be sent. The token of a verification is only
-// created when it is sent.
+// message is an email waiting to be sent. The token of a link is only created
+// when it is sent.
 type message struct {
 	kind   messageKind
 	userID pgtype.UUID
@@ -78,7 +86,20 @@ func (m *Module) deliver(ctx context.Context, msg message) {
 	subject := "You already have an account"
 	body := "Someone tried to sign up with this email address, which already has an account.\n" +
 		"Nothing was changed. If it was not you, ignore this message.\n"
-	if msg.kind == verificationMessage {
+	switch msg.kind {
+	case accountExistsMessage:
+	case recoveryMessage:
+		token, err := m.newToken(ctx, msg.userID, purposeRecovery, recoveryTTL)
+		if err != nil {
+			m.logger.Error("email not sent", "step", "store the token", "reason", reason(err))
+			return
+		}
+		subject = "Reset your password"
+		body = "Open this link to choose a new password:\n\n" +
+			m.appURL + resetPath + token + "\n\n" +
+			"The link works once and expires in 30 minutes.\n" +
+			"If you did not ask for it, ignore this message: your password is unchanged.\n"
+	case verificationMessage:
 		token, err := m.newToken(ctx, msg.userID, purposeVerification, verificationTTL)
 		if errors.Is(err, errAlreadyVerified) {
 			m.logger.Debug("email not needed", "reason", "the account was verified while it waited")
@@ -114,12 +135,18 @@ func (m *Module) newToken(ctx context.Context, userID pgtype.UUID, purpose token
 	_, _ = rand.Read(random)
 	token := base64.RawURLEncoding.EncodeToString(random)
 	hash := sha256.Sum256([]byte(token))
-	written, err := m.queries.ReplaceEmailToken(ctx, db.ReplaceEmailTokenParams{
-		Hash:      hash[:],
-		UserID:    userID,
-		Purpose:   string(purpose),
-		ExpiresAt: m.clock().Add(ttl),
-	})
+	expiresAt := m.clock().Add(ttl)
+	var written int64
+	var err error
+	if purpose == purposeRecovery {
+		written, err = m.queries.ReplaceRecoveryToken(ctx, db.ReplaceRecoveryTokenParams{
+			Hash: hash[:], UserID: userID, ExpiresAt: expiresAt,
+		})
+	} else {
+		written, err = m.queries.ReplaceEmailToken(ctx, db.ReplaceEmailTokenParams{
+			Hash: hash[:], UserID: userID, Purpose: string(purpose), ExpiresAt: expiresAt,
+		})
+	}
 	// Only the condition on a verification token leaves no row: accounts are
 	// never deleted.
 	if err == nil && written == 0 {

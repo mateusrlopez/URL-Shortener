@@ -28,7 +28,7 @@ func (m *Module) SignUp(w http.ResponseWriter, r *http.Request) {
 	}
 	var fields []problem.FieldError
 	email := checkEmail(body.Email, &fields)
-	password := checkNewPassword(body.Password, &fields)
+	password := checkNewPassword("password", body.Password, &fields)
 	if len(fields) > 0 {
 		writeValidationFailed(w, fields)
 		return
@@ -108,16 +108,3 @@ func (m *Module) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
-
-// The operations below belong to later slices.
-
-// ChangePassword is not implemented yet.
-func (m *Module) ChangePassword(w http.ResponseWriter, _ *http.Request) { writeNotImplemented(w) }
-
-// RequestPasswordRecovery is not implemented yet.
-func (m *Module) RequestPasswordRecovery(w http.ResponseWriter, _ *http.Request) {
-	writeNotImplemented(w)
-}
-
-// ResetPassword is not implemented yet.
-func (m *Module) ResetPassword(w http.ResponseWriter, _ *http.Request) { writeNotImplemented(w) }
