@@ -56,6 +56,10 @@ func TestDatabaseDownAndNoSecretsInTheLog(t *testing.T) {
 		"sign-up": in.signUp(t, email, password),
 		"resend":  in.resend(t, email),
 		"verify":  in.verify(t, token),
+
+		"recovery": in.requestRecovery(t, email),
+		"reset":    in.reset(t, token, newPassword),
+		"change":   in.change(t, third.access, password, newPassword),
 	}
 	for name, got := range down {
 		t.Run(name, func(t *testing.T) {
@@ -98,13 +102,14 @@ func TestDatabaseDownAndNoSecretsInTheLog(t *testing.T) {
 	logs := in.logs.String()
 	for _, want := range []string{`"msg":"sign-up failed"`, `"msg":"resend failed"`, `"msg":"email verification failed"`, `"msg":"email sent"`,
 		`"msg":"login failed"`, `"msg":"refresh failed"`, `"msg":"logout failed"`, `"msg":"account failed"`,
-		`"msg":"session revoked"`} {
+		`"msg":"session revoked"`,
+		`"msg":"password recovery failed"`, `"msg":"password reset failed"`, `"msg":"password change failed"`} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("log lacks %s: %s", want, logs)
 		}
 	}
 	noSecrets(t, logs, email, token, "short-secre", "unknown-person@example.com", testJWTSecret,
-		first.access.Value, first.refresh.Value, second.access.Value, second.refresh.Value,
+		newPassword, first.access.Value, first.refresh.Value, second.access.Value, second.refresh.Value,
 		third.access.Value, third.refresh.Value, accessCookie+"=", refreshCookie+"=")
 }
 
