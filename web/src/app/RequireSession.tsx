@@ -33,7 +33,22 @@ export function RequireSession() {
   }
   // Stays on the screen while retrying, so that the focus stays on the button.
   if (failure) {
-    return <ErrorState message={errorMessage(failure)} pending={session.isFetching} onRetry={() => void session.refetch()} />
+    async function retry() {
+      const { isSuccess } = await session.refetch()
+      // The button is gone: the focus goes to the content that replaced it.
+      if (isSuccess) {
+        document.getElementById('content')?.focus()
+      }
+    }
+    return (
+      <ErrorState
+        // Emptied while retrying, so that the same failure is announced again.
+        // The space keeps the line.
+        message={session.isFetching ? '\u00a0' : errorMessage(failure)}
+        pending={session.isFetching}
+        onRetry={() => void retry()}
+      />
+    )
   }
   return <Loading />
 }

@@ -25,13 +25,31 @@ function withSessionLock<T>(run: () => Promise<T>): Promise<T> {
 // --- Refresh of an expired access token ------------------------------------
 
 const endedListeners = new Set<() => void>()
+// A refresh that hangs would hold the lock, and with it the refresh, login and
+// logout of every tab. Longer than NGINX waits for an instance (10 s), so that
+// only a stalled connection reaches it: a refresh given up on while the server
+// still answers would lose the new token.
+export const refreshTimeLimit = 15_000
 let refreshing: Promise<void> | undefined
 // Counts the refreshes that worked, so that a request sent before one of them
 // is only sent again, without another refresh.
 let generation = 0
 
+// Past the time limit it is a network failure like any other.
+async function requestRefresh() {
+  const limit = new AbortController()
+  const timer = setTimeout(() => limit.abort(), refreshTimeLimit)
+  try {
+    await api.POST('/auth/refresh', { signal: limit.signal })
+  } catch (error) {
+    throw limit.signal.aborted ? new ApiError('network', { cause: error }) : error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 function refresh(): Promise<void> {
-  refreshing ??= withSessionLock(() => api.POST('/auth/refresh'))
+  refreshing ??= withSessionLock(requestRefresh)
     .then(
       () => {
         generation++
@@ -98,8 +116,19 @@ export function useSession() {
 
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('session') : undefined
 
-function tellOtherTabs() {
-  channel?.postMessage('changed')
+// - changed: another session, or none.
+// - verified: the same session, whose account may now be verified.
+type Message = 'changed' | 'verified'
+
+function tellOtherTabs(message: Message = 'changed') {
+  channel?.postMessage(message)
+}
+
+// Reads the account again, here and in the other tabs, and leaves alone what
+// was typed and cached.
+export function accountVerified(client: QueryClient) {
+  void client.invalidateQueries({ queryKey: sessionKey })
+  tellOtherTabs('verified')
 }
 
 // The session is over in this tab: nothing of the account stays in the cache.
@@ -140,15 +169,19 @@ export function useSessionSync() {
         void endSession(client, 'ended')
       }
     }
-    // Another tab logged in or out: nothing on this one can be trusted.
-    function changed() {
-      void client.resetQueries()
+    function heard({ data }: MessageEvent<Message>) {
+      if (data === 'verified') {
+        void client.invalidateQueries({ queryKey: sessionKey })
+      } else {
+        // Another tab logged in or out: nothing on this one can be trusted.
+        void client.resetQueries()
+      }
     }
     endedListeners.add(ended)
-    channel?.addEventListener('message', changed)
+    channel?.addEventListener('message', heard)
     return () => {
       endedListeners.delete(ended)
-      channel?.removeEventListener('message', changed)
+      channel?.removeEventListener('message', heard)
     }
   }, [client])
 }

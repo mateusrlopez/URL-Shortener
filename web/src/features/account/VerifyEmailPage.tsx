@@ -6,7 +6,7 @@ import { errorMessage } from '../../api/messages'
 import { Button, Loading, Notice } from '../../ui'
 import { AccountCard } from './AccountCard'
 import { ResendForm } from './ResendForm'
-import { sessionKey, useSession } from './session'
+import { accountVerified, useSession } from './session'
 import { TextLink } from './TextLink'
 import { useEmailToken } from './useEmailToken'
 
@@ -41,7 +41,9 @@ function Verification({ token }: { token: string }) {
     let listening = true
     // Kept across the second run of the effect in strict mode, so that the
     // token, which works once, is sent once.
-    request.current ??= api.POST('/auth/verify-email', { body: { token } })
+    request.current ??= api
+      .POST('/auth/verify-email', { body: { token } })
+      .then(() => accountVerified(client))
     function settle(next: Result) {
       if (listening) {
         setResult(next)
@@ -49,10 +51,7 @@ function Verification({ token }: { token: string }) {
       }
     }
     request.current.then(
-      () => {
-        void client.invalidateQueries({ queryKey: sessionKey })
-        settle({})
-      },
+      () => settle({}),
       (error: unknown) => settle({ error }),
     )
     return () => {
@@ -75,13 +74,15 @@ function Verification({ token }: { token: string }) {
       </AccountCard>
     )
   }
+  // After a retry the button is gone, and the focus with it.
+  const retried = attempt > 0
   if (result.error === undefined) {
-    return <Verified />
+    return <Verified focusTitle={retried} />
   }
   const { error } = result
   if (error instanceof ApiError && (error.code === 'invalid_token' || error.code === 'invalid_request')) {
     return (
-      <NewLink>
+      <NewLink focusTitle={retried}>
         <Notice variant="error">
           {errorMessage(error)} If your email is not verified yet, ask for a new link.
         </Notice>
@@ -91,7 +92,8 @@ function Verification({ token }: { token: string }) {
   // The link was not used up: the same one can be sent again.
   return (
     <AccountCard title={title}>
-      <Notice variant="error">{errorMessage(error)}</Notice>
+      {/* Leaves while retrying, so that the same failure is announced again. */}
+      {!retrying && <Notice variant="error">{errorMessage(error)}</Notice>}
       <Button pending={retrying} onClick={retry}>
         Try again
       </Button>
@@ -99,11 +101,11 @@ function Verification({ token }: { token: string }) {
   )
 }
 
-function Verified() {
+function Verified({ focusTitle }: { focusTitle: boolean }) {
   const session = useSession().data
 
   return (
-    <AccountCard title={title}>
+    <AccountCard title={title} focusTitle={focusTitle}>
       <Notice variant="success">Your email is verified.</Notice>
       {session?.account ? (
         <TextLink to="/account">Go to your account</TextLink>
@@ -114,9 +116,9 @@ function Verified() {
   )
 }
 
-function NewLink({ children }: { children: React.ReactNode }) {
+function NewLink({ children, focusTitle }: { children: React.ReactNode; focusTitle?: boolean }) {
   return (
-    <AccountCard title={title}>
+    <AccountCard title={title} focusTitle={focusTitle}>
       {children}
       <ResendForm />
       <TextLink to="/login">Go to the login</TextLink>
