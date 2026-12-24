@@ -30,6 +30,8 @@ const (
 	appURL = "http://app.localhost:8130"
 	// password is recognizable wherever it leaks.
 	password = "Zq9 recognizable password 7Pw"
+	// testJWTSecret is shared by the instances of a test, as by the real ones.
+	testJWTSecret = "Kv3 recognizable signing secret 8Tm"
 	// waitLimit only stops a broken test from hanging. No test waits for it.
 	waitLimit = 30 * time.Second
 	// promptly is far more than what a request or a canceled step takes, and
@@ -252,7 +254,8 @@ func newInstanceWith(ctx context.Context, t testing.TB, dsn string, smtp *smtpSe
 	mux := http.NewServeMux()
 	httpserver.RegisterHealth(mux, &httpserver.Readiness{})
 	in.module = Register(ctx, mux, pool, logger, appURL,
-		config.Mail{SMTPAddr: smtp.listener.Addr().String(), From: "no-reply@app.localhost"})
+		config.Mail{SMTPAddr: smtp.listener.Addr().String(), From: "no-reply@app.localhost"},
+		config.NewSecret(testJWTSecret))
 	in.module.now = in.clock.Now
 	// Tests share the machine: no request gives up for lack of time.
 	in.module.hasher.wait = waitLimit
@@ -264,7 +267,7 @@ func newInstanceWith(ctx context.Context, t testing.TB, dsn string, smtp *smtpSe
 		in.module.Close(done)
 	})
 
-	in.server = httptest.NewServer(httpserver.Instrument(mux, logger, observability.NewMetrics()))
+	in.server = httptest.NewServer(httpserver.Instrument(RefuseOtherOrigins(mux), logger, observability.NewMetrics()))
 	t.Cleanup(in.server.Close)
 	return in
 }
@@ -284,6 +287,7 @@ func (in *instance) send(t testing.TB, method, path, body string) response {
 		return response{}
 	}
 	req.Host = "app.localhost:8130"
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := in.server.Client().Do(req)
 	if err != nil {
 		t.Errorf("%s %s: %v", method, path, err)

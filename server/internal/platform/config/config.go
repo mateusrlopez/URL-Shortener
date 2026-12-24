@@ -33,6 +33,9 @@ type Config struct {
 	RedisCache Redis
 	// Protection is what keeps the redirect working when redis-cache fails.
 	Protection Protection
+
+	// JWTSecret signs the access tokens.
+	JWTSecret Secret
 }
 
 // Database holds the PostgreSQL settings.
@@ -204,6 +207,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	redis("REDIS_CACHE", &cfg.RedisCache)
 
 	cfg.Protection = loadProtection(lookup, invalid)
+
+	cfg.JWTSecret = loadJWTSecret(lookup, invalid)
 
 	if len(problems) > 0 {
 		return Config{}, &Error{Problems: problems}

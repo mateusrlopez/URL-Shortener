@@ -171,10 +171,13 @@ func TestClientThatLeaves(t *testing.T) {
 		"sign-up": in.module.SignUp,
 		"resend":  in.module.ResendVerification,
 		"verify":  in.module.VerifyEmail,
+		"login":   in.module.LogIn,
 	} {
 		body := `{"email":"person@example.com","password":"` + password + `","token":"x"}`
 		rec := httptest.NewRecorder()
-		call(rec, httptest.NewRequestWithContext(gone, http.MethodPost, "/", strings.NewReader(body)))
+		req := httptest.NewRequestWithContext(gone, http.MethodPost, "/", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		call(rec, req)
 		if rec.Code != 499 {
 			t.Errorf("%s of a client that left = %d %s, want 499", name, rec.Code, rec.Body)
 		}
