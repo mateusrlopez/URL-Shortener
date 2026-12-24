@@ -8,7 +8,7 @@ How the web app looks and behaves. What each screen must do is in the [requireme
 
 ## Direction
 
-Quiet and direct: a narrow column, one thing at a time, and data summed up in plain sentences before the details. When in doubt, remove.
+Quiet and direct: a centered column, one thing at a time, and data summed up in plain sentences before the details. When in doubt, remove.
 
 - **Dark theme only.** There is no light theme and no control to change it.
 - **Handmade components**, with Tailwind on native HTML elements. No component library. If a screen needs something the platform does not offer, stop and ask.
@@ -51,7 +51,7 @@ Defined once in the Tailwind theme and used by role. Screens never use a raw col
 - **Figtree**, with its file and its license (OFL) in the repository. The app never calls a font service.
 - Digits in tables, rankings and chart labels have equal width (`tabular-nums`).
 - Content is centered, and cards have a border, not a shadow.
-- Body text of 16 px, secondary text of 14 px and never below 13 px, content at most 700 px wide, and corners of 12 px.
+- Body text of 16 px, secondary text of 14 px and never below 13 px, content at most 960 px wide, single cards at most 480 px wide, and a header that fills the window, and corners of 12 px.
 
 ## Components
 
@@ -62,12 +62,14 @@ Built in slice 59, in `web/src/ui/`. A feature uses them instead of creating its
 | Button | Main, secondary and danger, each with an in-progress state |
 | Field | Label, hint and error, linked to the input for screen readers |
 | Password field | A Field with a button that shows or hides what was typed, hidden at first. Used wherever a password is set or changed, not in the login |
+| Icon | One set of inline SVG, handmade, in the color of the text. A button with only an icon has an accessible name and a tooltip |
 | Card | Groups a form or a list |
 | Status | Shape and name: filled dot for active, ring for expired, dash for deactivated |
 | Notice | Information, success or error, announced to screen readers |
+| Toast | For the failure of an action that has no place on the page, such as the logout. Over the content, announced, and closed by the person |
 | Dialog | Native `<dialog>`. Starts with the focus on the safe option, and Esc cancels. While the action runs, neither Esc nor the safe option closes it, because the request was already sent |
 | Copy button | Confirms on the button itself. If copying fails, it says so |
-| Loading, empty and error states | The empty state says what to do next, and the error offers a retry |
+| Loading, empty and error states | The empty state says what to do next, and the error offers a retry. When they fill a page, they are larger and centered in it, the error with a warning icon |
 
 ## Screens
 
