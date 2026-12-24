@@ -39,7 +39,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-RED-06**: A deactivated link returns `410`, and the page says it was deactivated. If a link was deactivated and its expiration time has also passed, whichever happened first counts, here and in AC-LNK-11. If both happened at the same instant, the link counts as expired.
 - **AC-RED-07**: Once deactivation is confirmed, the link stops redirecting within 5 s on every instance.
 - **AC-RED-08**: A link never redirects after its expiration time, even when cached.
-- **AC-RED-09**: A newly created link works immediately, even if its address was requested before it existed.
+- **AC-RED-09**: A newly created link works immediately, even if its address was requested before it existed. Exception: a link that reuses an alias may return the previous link's `410` for up to 5 s, if that address was visited just before.
 - **AC-RED-10**: `HEAD` responds like `GET`, without a body and without producing an event.
 
 ### Links (`LNK`)
