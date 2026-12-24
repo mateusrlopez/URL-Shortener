@@ -121,7 +121,7 @@ flowchart LR
 3. The consumer extracts referrer domain, browser, operating system and device. Browser and operating system are stored without their version. What the library reports as a bot has no device, because bot detection is out of scope.
 4. In one transaction, it inserts the events, ignoring duplicates, and adds **only the inserted rows** to the totals. Totals are updated in link ID order to avoid deadlocks between consumers.
 5. After the commit, it acknowledges and deletes the messages. Stream size therefore equals pending events.
-6. Another consumer takes over the messages of one that crashed. After 5 † failed deliveries with the database available, a message is dropped and counted. An event of a day that has no partition and will not get one, too old or more than 7 days ahead, is dropped and counted at once. If the missing partition should exist, the batch is retried, and those deliveries do not count toward the limit.
+6. Each instance runs one consumer †. Another one takes over the messages of one that crashed, 30 s † after their delivery. When a batch fails with the database available, it is split, so that one bad message does not take the others with it. After 5 † failed deliveries with the database available, a message is dropped and counted. A message that cannot be read is dropped and counted at once. An event of a day that has no partition and will not get one, too old or more than 7 days ahead, is dropped and counted at once. If the missing partition should exist, the batch is retried, and those deliveries do not count toward the limit.
 
 Referrer and user agent are truncated to 2,048 and 512 † characters.
 
@@ -137,6 +137,12 @@ Referrer and user agent are truncated to 2,048 and 512 † characters.
 - **Sign-up with an existing email:** the response is the same and the password never changes. An unverified account gets a new verification link, and a verified one gets a notice that the account exists.
 - **Sending email:** in the background, so the response time reveals nothing. A crash can lose an email, and the person asks for another.
 - **Email links:** open an SPA page that confirms with `POST`, so an automatic preview does not consume the token. A new link cancels the earlier ones of that account with the same purpose, verification or recovery. Changing the password also cancels a recovery link already sent and not used.
+
+### Rate limit
+
+- **Sliding window:** a request is accepted if fewer than the limit were accepted in the 15 minutes, or the hour, before it. Refused requests do not count, and `Retry-After` says when the oldest one leaves the window.
+- **Authentication routes:** counted by IP, the one NGINX sees, and separately for each route. A request that the limit accepts counts whatever its answer, so an invalid one counts too. Those from another origin are refused before the limit and do not count.
+- **`redis-state` down:** a call has 50 ms †. If it fails, the instance counts that request in its own memory, which holds at most 10,000 † counters and discards the oldest one when full.
 
 ### Aliases
 

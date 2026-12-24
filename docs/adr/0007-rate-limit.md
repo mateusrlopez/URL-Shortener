@@ -11,6 +11,7 @@ Login, sign-up and recovery are targets for brute force and mass email. A valid 
 - 5 requests every 15 min per IP, on each authentication route.
 - 20 link creation requests per hour per account.
 - Counters in `redis-state`, with configurable values.
+- The window slides: it always covers the last 15 min, or the last hour. Refused requests do not count.
 - With `redis-state` down, each instance enforces the same values in memory.
 - Refresh and logout are exempt, so people sharing an IP are not disconnected.
 - The redirect has no limit.
@@ -19,6 +20,8 @@ Login, sign-up and recovery are targets for brute force and mass email. A valid 
 
 - **Allowing everything during an outage:** taking Redis down would become a way around the limit.
 - **Blocking everything during an outage:** a Redis failure would prevent new logins.
+- **Fixed window:** a single number for each counter, but it accepts twice the limit around the turn of a window.
+- **Counting refused requests too:** would keep out whoever insists, and also a person who only tries again too early.
 - **Limiting the redirect too:** cost on the hottest path, and the load generator, with a single IP, would be blocked.
 
 ## Consequences
