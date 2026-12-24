@@ -1,10 +1,12 @@
+import { QueryClient } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../api/client'
 import { App } from '../../app/App'
 import { returnPath } from './returnTo'
+import { logIn, logOut, refreshTimeLimit } from './session'
 import { button, empty, fakeApi, field, heading, held, offline, openApp, problem } from './testApp'
 
 const account = () => api.GET('/account')
@@ -288,5 +290,241 @@ describe('AC-WEB-01: an email link in the browser', () => {
     expect(window.location.href).toBe(`${window.location.origin}/verify-email`)
     expect(window.history.length).toBe(entries)
     expect(server.sent('POST /auth/verify-email')).toHaveLength(1)
+  })
+})
+
+// jsdom has no Web Locks: one lock that runs its callers in turn.
+function withWebLocks() {
+  let last: Promise<unknown> = Promise.resolve()
+  const request = (_: string, run: () => Promise<unknown>) => {
+    const next = last.then(run)
+    last = next.catch(() => {})
+    return next
+  }
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+}
+
+describe('AC-WEB-01: one change of the cookies at a time', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'locks')
+    vi.useRealTimers()
+  })
+
+  it.each([
+    ['logout', 'POST /auth/logout', () => logOut(new QueryClient())],
+    ['login', 'POST /auth/login', () => logIn(new QueryClient(), 'ana@example.com', 'a-password-of-12')],
+  ])('sends a %s only after the refresh in progress answered', async (_, route, leave) => {
+    withWebLocks()
+    const server = fakeApi({ session: 'expired' })
+    const slow = held()
+    server.on('POST /auth/refresh', slow.handler)
+    const reading = account().catch(() => {})
+    await waitFor(() => expect(server.sent('POST /auth/refresh')).toHaveLength(1))
+
+    const left = leave()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(server.sent(route)).toEqual([])
+    server.state.session = 'valid'
+    slow.answer(empty())
+    await Promise.all([reading, left])
+
+    expect(server.sent(route)).toHaveLength(1)
+  })
+
+  it('gives up on a refresh that hangs, as on a lack of network, and frees the lock', async () => {
+    withWebLocks()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const server = fakeApi({ session: 'expired' })
+    server.on(
+      'POST /auth/refresh',
+      (request) =>
+        new Promise<Response>((_, reject) => request.signal.addEventListener('abort', () => reject(request.signal.reason))),
+    )
+    let failure: unknown
+    const reading = account().catch((error: unknown) => {
+      failure = error
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    const left = logOut(new QueryClient())
+
+    await vi.advanceTimersByTimeAsync(refreshTimeLimit - 1)
+    expect(failure).toBeUndefined()
+    expect(server.sent('POST /auth/logout')).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    await Promise.all([reading, left])
+
+    expect(failure).toMatchObject({ kind: 'network' })
+    expect(server.sent('POST /auth/logout')).toHaveLength(1)
+  })
+})
+
+describe('AC-WEB-01: nothing of before comes back', () => {
+  it('ignores an account that was on its way when the person logged out', async () => {
+    const server = fakeApi({ session: 'valid' })
+    const { client } = openApp('/')
+    await screen.findByRole('link', { name: 'ana@example.com' })
+    const slow = held()
+    server.on('GET /account', slow.handler)
+    act(() => void client.refetchQueries())
+    await waitFor(() => expect(server.sent('GET /account').length).toBeGreaterThan(1))
+
+    await userEvent.click(button('Log out'))
+    await heading('Log in')
+    slow.answer(Response.json({ email: 'ana@example.com', emailVerified: true }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+    expect(screen.queryByRole('link', { name: 'ana@example.com' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Log in' })).toBeDefined()
+  })
+
+  it('drops what was cached before a login', async () => {
+    fakeApi()
+    const { client } = openApp('/login')
+    client.setQueryData(['links'], ['of someone else'])
+    await userEvent.type(field('Email'), 'ana@example.com')
+    await userEvent.type(field('Password'), 'a-password-of-12')
+
+    await userEvent.click(button('Log in'))
+
+    await screen.findByRole('link', { name: 'ana@example.com' })
+    expect(client.getQueryData(['links'])).toBeUndefined()
+  })
+})
+
+describe('AC-WEB-01: a second email link in the same tab', () => {
+  it('is sent too, and leaves the address', async () => {
+    const server = fakeApi()
+    server.on('POST /auth/verify-email', () => empty())
+    const { router, address } = openApp('/verify-email#token=first')
+    await screen.findByText('Your email is verified.')
+
+    await act(() => router.navigate('/verify-email#token=second'))
+
+    await waitFor(() =>
+      expect(server.sent('POST /auth/verify-email').map((call) => call.body)).toEqual([
+        { token: 'first' },
+        { token: 'second' },
+      ]),
+    )
+    await waitFor(() => expect(address()).toBe('/verify-email'))
+  })
+})
+
+describe('AC-WEB-01: an account that was verified', () => {
+  it('shows as verified after the link, without waiting for the cache to age', async () => {
+    const server = fakeApi({ session: 'valid', verified: false })
+    server.on('POST /auth/verify-email', () => {
+      server.state.verified = true
+      return empty()
+    })
+    const { router } = openApp('/account')
+    await screen.findByText('Not verified')
+
+    await act(() => router.navigate('/verify-email#token=t'))
+    await userEvent.click(await screen.findByRole('link', { name: 'Go to your account' }))
+
+    expect(await screen.findByText('Verified')).toBeDefined()
+  })
+
+  it('tells the other tabs', async () => {
+    const server = fakeApi()
+    server.on('POST /auth/verify-email', () => empty())
+    const heard: unknown[] = []
+    const channel = new BroadcastChannel('session')
+    channel.onmessage = (event: MessageEvent) => heard.push(event.data)
+
+    openApp('/verify-email#token=t')
+
+    await waitFor(() => expect(heard).toEqual(['verified']))
+    channel.close()
+  })
+
+  it('in another tab, is read again without losing what was typed or cached', async () => {
+    const server = fakeApi({ session: 'valid', verified: false })
+    const { client } = openApp('/account')
+    await screen.findByText('Not verified')
+    client.setQueryData(['links'], ['of ana'])
+    await userEvent.type(field('Current password'), 'half typed')
+    server.state.verified = true
+
+    new BroadcastChannel('session').postMessage('verified')
+
+    expect(await screen.findByText('Verified')).toBeDefined()
+    expect(field('Current password').value).toBe('half typed')
+    expect(client.getQueryData(['links'])).toEqual(['of ana'])
+  })
+})
+
+describe('AC-WEB-06 (partial): after a retry', () => {
+  it('moves the focus to the result of a verification', async () => {
+    const server = fakeApi()
+    server.on('POST /auth/verify-email', offline)
+    openApp('/verify-email#token=t')
+    await screen.findByRole('alert')
+    server.on('POST /auth/verify-email', () => empty())
+
+    await userEvent.click(button('Try again'))
+
+    await screen.findByText('Your email is verified.')
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }))
+  })
+
+  it('moves the focus to the card of a link that turns out not to work', async () => {
+    const server = fakeApi()
+    server.on('POST /auth/verify-email', offline)
+    openApp('/verify-email#token=t')
+    await screen.findByRole('alert')
+    server.on('POST /auth/verify-email', () => problem(422, 'invalid_token'))
+
+    await userEvent.click(button('Try again'))
+
+    await screen.findByRole('button', { name: 'Send a new link' })
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }))
+  })
+
+  it('removes the alert of a verification while retrying, to announce it again', async () => {
+    const server = fakeApi()
+    server.on('POST /auth/verify-email', offline)
+    openApp('/verify-email#token=t')
+    const first = await screen.findByRole('alert')
+    const slow = held()
+    server.on('POST /auth/verify-email', slow.handler)
+
+    await userEvent.click(button('Try again'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    slow.answer(problem(500, 'internal_error'))
+
+    expect(await screen.findByRole('alert')).not.toBe(first)
+    expect(document.activeElement).toBe(button('Try again'))
+  })
+
+  it('moves the focus to the content of the account', async () => {
+    const server = fakeApi({ session: 'valid' })
+    server.on('GET /account', () => problem(503, 'internal_error'))
+    openApp('/account')
+    await screen.findByRole('alert')
+    server.on('GET /account', () => Response.json({ email: 'ana@example.com', emailVerified: true }))
+
+    await userEvent.click(button('Try again'))
+
+    await heading('Account')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('main')))
+  })
+
+  it('empties the alert of the account while retrying, and fills it again', async () => {
+    const server = fakeApi({ session: 'valid' })
+    server.on('GET /account', () => problem(503, 'internal_error'))
+    openApp('/account')
+    const alert = await screen.findByRole('alert')
+    const slow = held()
+    server.on('GET /account', slow.handler)
+
+    await userEvent.click(button('Try again'))
+    expect(alert.textContent?.trim()).toBe('')
+    // Both attempts of the query fail with the same answer as before.
+    slow.answer(problem(503, 'internal_error'))
+
+    await waitFor(() => expect(alert.textContent).toContain('Something failed on the server.'))
+    expect(document.activeElement).toBe(button('Try again'))
   })
 })
