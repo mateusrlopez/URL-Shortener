@@ -115,9 +115,10 @@ func newConsumer(ctx context.Context, redisState config.Redis, cfg config.Consum
 		stop: make(chan struct{}), done: make(chan struct{}),
 		beforeAck: func() {},
 	}
-	c.work, c.cancelWork = context.WithCancel(context.WithoutCancel(ctx))
+	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	// A canceled context does not end a read that waits for its reply.
-	context.AfterFunc(c.work, c.closeReader)
+	context.AfterFunc(work, c.closeReader)
+	c.work, c.cancelWork = work, cancel
 	return c
 }
 
