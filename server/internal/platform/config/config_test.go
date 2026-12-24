@@ -36,6 +36,8 @@ func TestLoadDefaults(t *testing.T) {
 			URL:        NewSecret(databaseURL),
 			Redirect:   Pool{MaxConns: 10, Timeout: 500 * time.Millisecond},
 			Management: Pool{MaxConns: 10, Timeout: 5 * time.Second},
+
+			Events: Pool{MaxConns: 4, Timeout: 10 * time.Second},
 		},
 		AppURL:     "http://app.localhost:8080",
 		Mail:       Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
@@ -63,6 +65,8 @@ func TestLoadValues(t *testing.T) {
 			URL:        NewSecret(databaseURL),
 			Redirect:   Pool{MaxConns: 10, Timeout: 500 * time.Millisecond},
 			Management: Pool{MaxConns: 10, Timeout: 5 * time.Second},
+
+			Events: Pool{MaxConns: 4, Timeout: 10 * time.Second},
 		},
 		HTTPAddr:        "127.0.0.1:0",
 		MetricsAddr:     "[::1]:0",

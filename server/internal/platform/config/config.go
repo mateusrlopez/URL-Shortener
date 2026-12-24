@@ -43,6 +43,9 @@ type Database struct {
 	Redirect Pool
 	// Management is the pool of accounts, links and dashboard.
 	Management Pool
+
+	// Events is the pool that stores events and removes old ones.
+	Events Pool
 }
 
 // Pool is the size and the time limit of one connection pool.
@@ -83,6 +86,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		Database: Database{
 			Redirect:   Pool{MaxConns: 10, Timeout: 500 * time.Millisecond},
 			Management: Pool{MaxConns: 10, Timeout: 5 * time.Second},
+
+			Events: Pool{MaxConns: 4, Timeout: 10 * time.Second},
 		},
 		// The local environment, with Mailpit on its own port.
 		AppURL: "http://app.localhost:8080",
@@ -179,6 +184,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	pool("DATABASE_REDIRECT", &cfg.Database.Redirect)
 	pool("DATABASE_MANAGEMENT", &cfg.Database.Management)
+
+	pool("DATABASE_EVENTS", &cfg.Database.Events)
 
 	redis := func(prefix string, dst *Redis) {
 		addr, _ := lookup(prefix + "_ADDR")

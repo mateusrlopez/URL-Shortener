@@ -21,6 +21,8 @@ func testDatabase(url string) config.Database {
 		URL:        config.NewSecret(url),
 		Redirect:   config.Pool{MaxConns: 2, Timeout: time.Second},
 		Management: config.Pool{MaxConns: 2, Timeout: waitLimit},
+
+		Events: config.Pool{MaxConns: 2, Timeout: waitLimit},
 	}
 }
 
@@ -138,7 +140,7 @@ func TestShutdownWithAStuckConnection(t *testing.T) {
 	}
 }
 
-// Both pools of an instance are on the internal port, with the database down,
+// Every pool of an instance are on the internal port, with the database down,
 // and stay there while the instance shuts down.
 func TestPoolMetricsAreExposed(t *testing.T) {
 	// Different sizes, so that the labels of the two pools cannot be swapped.
@@ -153,6 +155,7 @@ func TestPoolMetricsAreExposed(t *testing.T) {
 		`db_pool_max_connections{pool="redirect"} 2`,
 		`db_pool_max_connections{pool="management"} 3`,
 		`db_pool_acquires_total{pool="redirect"} 0`,
+		`db_pool_max_connections{pool="events"} 2`,
 	} {
 		if !strings.Contains(body, sample+"\n") {
 			t.Errorf("/metrics misses %s", sample)

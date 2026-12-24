@@ -14,6 +14,7 @@ import (
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/identity"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/store"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/httpserver"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/observability"
@@ -34,6 +35,13 @@ type app struct {
 	// The connection pools, closed on shutdown.
 	redirectDB   *pgxpool.Pool
 	managementDB *pgxpool.Pool
+
+	// eventsDB is the pool of the event storage, closed on shutdown. events
+	// creates its partitions in the background while the instance serves, until
+	// stopPartitions.
+	eventsDB       *pgxpool.Pool
+	events         *store.Store
+	stopPartitions func()
 
 	// redisCache is the client of redis-cache, closed on shutdown.
 	redisCache *goredis.Client
@@ -61,9 +69,17 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 		return nil, fmt.Errorf("management pool: %w", err)
 	}
 
+	eventsDB, err := postgres.NewPool(ctx, cfg.Database.URL, cfg.Database.Events)
+	if err != nil {
+		redirectDB.Close()
+		managementDB.Close()
+		return nil, fmt.Errorf("events pool: %w", err)
+	}
+
 	metrics := observability.NewMetrics()
 	metrics.RegisterPool("redirect", redirectDB)
 	metrics.RegisterPool("management", managementDB)
+	metrics.RegisterPool("events", eventsDB)
 	readiness := &httpserver.Readiness{}
 
 	mux := http.NewServeMux()
@@ -91,6 +107,11 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 		accounts:     accounts,
 		public:       httpserver.New(httpserver.Instrument(mux, logger, metrics), logger),
 		internal:     httpserver.New(internalMux, logger),
+
+		eventsDB: eventsDB,
+		events:   store.New(eventsDB),
+		// Replaced by serve, which starts what it stops.
+		stopPartitions: func() {},
 	}, nil
 }
 
@@ -123,6 +144,9 @@ func (a *app) serve(ctx context.Context) error {
 			}
 		}()
 	}
+
+	// Does not wait for the database, which may be down.
+	a.stopPartitions = a.events.CreatePartitionsInBackground(ctx, a.logger)
 
 	a.readiness.Set(true)
 	start(a.internal, a.internalListener)
@@ -158,13 +182,14 @@ func (a *app) shutdown(ctx context.Context) error {
 	// Work that depends on requests being over, such as publishing buffered
 	// events, goes here, before the database is closed.
 	a.accounts.Close(ctx)
+	a.stopPartitions()
 
 	// 3. Close the Redis client and the database pools, which no request uses
 	// anymore. A read that every request abandoned ends by its own limit, and
 	// a connection that is not released is waited for only until the limit of
 	// step 2.
 	redisErr := a.redisCache.Close()
-	databaseErr := postgres.Close(ctx, a.redirectDB, a.managementDB)
+	databaseErr := postgres.Close(ctx, a.redirectDB, a.managementDB, a.eventsDB)
 
 	// 4. Close the internal server last, so that metrics stay readable while
 	// requests drain. Nothing on it is worth waiting for.
