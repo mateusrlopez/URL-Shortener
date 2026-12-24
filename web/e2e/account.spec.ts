@@ -10,7 +10,8 @@ test('AC-WEB-01: sign up, verify, log in, reload and log out', async ({ page, re
   await page.goto('/signup')
   await page.getByRole('textbox', { name: 'Email' }).fill(email)
   // A password field has no role.
-  await page.getByLabel('Password').fill(password)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByLabel('Confirm password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
 
@@ -20,7 +21,7 @@ test('AC-WEB-01: sign up, verify, log in, reload and log out', async ({ page, re
 
   await page.getByRole('main').getByRole('link', { name: 'Log in' }).click()
   await page.getByRole('textbox', { name: 'Email' }).fill(email)
-  await page.getByLabel('Password').fill(password)
+  await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Log in' }).click()
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: email }).click()
 

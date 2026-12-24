@@ -4,9 +4,15 @@ import type { FieldErrorCode } from '../../api/errors'
 // those of api/openapi.yaml: checking here keeps a mistake from spending one of
 // the few attempts of the rate limit. The server has the last word.
 export interface Rule {
-  check: (value: string) => FieldErrorCode | undefined
-  messages: Partial<Record<FieldErrorCode, string>>
+  check: (value: string, values: Record<string, string>) => Failure | undefined
+  messages: Partial<Record<Failure, string>>
+  // The field that this one types again. It is checked once that one is right,
+  // and is not sent.
+  repeats?: string
 }
+
+// 'mismatch' is of the browser only: the server never sees a second password.
+type Failure = FieldErrorCode | 'mismatch'
 
 export const email: Rule = {
   check: (value) => {
@@ -41,4 +47,19 @@ export const newPassword: Rule = {
 // A password that already exists: only its presence is checked.
 export function existingPassword(required: string): Rule {
   return { check: (value) => (value ? undefined : 'required'), messages: { required } }
+}
+
+// The same password typed again, compared exactly as typed.
+export function confirmation(of: string): Rule {
+  return {
+    repeats: of,
+    check: (value, values) => {
+      if (!value) return 'required'
+      if (value !== values[of]) return 'mismatch'
+    },
+    messages: {
+      required: 'Type the new password again.',
+      mismatch: 'The passwords differ. Type the same one in both fields.',
+    },
+  }
 }

@@ -4,9 +4,9 @@ import { useNavigate } from 'react-router'
 import { api } from '../../api/client'
 import { ApiError } from '../../api/errors'
 import { errorMessage } from '../../api/messages'
-import { Button, Field, Notice } from '../../ui'
+import { Button, Notice, PasswordField } from '../../ui'
 import { AccountCard } from './AccountCard'
-import { newPassword } from './fields'
+import { confirmation, newPassword } from './fields'
 import { endSession } from './session'
 import { TextLink } from './TextLink'
 import { useEmailToken } from './useEmailToken'
@@ -30,7 +30,7 @@ export function ResetPasswordPage() {
 function Reset({ token }: { token: string }) {
   const client = useQueryClient()
   const navigate = useNavigate()
-  const form = useForm({ password: newPassword }, async ({ password }) => {
+  const form = useForm({ password: newPassword, confirmPassword: confirmation('password') }, async ({ password }) => {
     await api.POST('/auth/password-reset', { body: { token, password } })
     // Every session ended, and the cookies of this browser with it.
     await endSession(client, 'password-changed')
@@ -50,13 +50,18 @@ function Reset({ token }: { token: string }) {
       <p className="text-muted">Every session of the account ends when the password changes.</p>
       {form.failure && <Notice variant="error">{form.failure}</Notice>}
       <form {...form.props} className="flex flex-col gap-4">
-        <Field
+        <PasswordField
           label="New password"
           name="password"
-          type="password"
           autoComplete="new-password"
           hint="12 to 128 characters."
           error={form.errors.password}
+        />
+        <PasswordField
+          label="Confirm password"
+          name="confirmPassword"
+          autoComplete="new-password"
+          error={form.errors.confirmPassword}
         />
         <Button type="submit" pending={form.pending}>
           Change password

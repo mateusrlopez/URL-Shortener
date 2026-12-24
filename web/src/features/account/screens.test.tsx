@@ -35,7 +35,7 @@ const forms: Form[] = [
     path: '/signup',
     title: 'Sign up',
     route: 'POST /auth/signup',
-    values: { Email: 'ana@example.com', Password: password },
+    values: { Email: 'ana@example.com', Password: password, 'Confirm password': password },
     submit: 'Create account',
     body: { email: 'ana@example.com', password },
   },
@@ -51,7 +51,7 @@ const forms: Form[] = [
     path: '/reset-password#token=the-token',
     title: 'Choose a new password',
     route: 'POST /auth/password-reset',
-    values: { 'New password': password },
+    values: { 'New password': password, 'Confirm password': password },
     submit: 'Change password',
     body: { token: 'the-token', password },
   },
@@ -59,7 +59,7 @@ const forms: Form[] = [
     path: '/account',
     title: 'Account',
     route: 'PUT /account/password',
-    values: { 'Current password': 'the-current-one', 'New password': password },
+    values: { 'Current password': 'the-current-one', 'New password': password, 'Confirm password': password },
     submit: 'Change password',
     body: { currentPassword: 'the-current-one', newPassword: password },
     session: 'valid',
@@ -116,7 +116,8 @@ describe.each(forms)('AC-WEB-01, AC-WEB-06 (partial): $path', ({ path, title, ro
 
     await userEvent.click(button(submit))
 
-    for (const label of Object.keys(values)) {
+    // The second password waits for the first one to be right.
+    for (const label of Object.keys(values).filter((name) => name !== 'Confirm password')) {
       expect(field(label).getAttribute('aria-invalid')).toBe('true')
       expect(document.getElementById(field(label).getAttribute('aria-describedby')!.split(' ').at(-1)!)?.textContent).toMatch(
         /^(Enter|Choose) /,
@@ -134,7 +135,7 @@ describe('AC-WEB-06 (partial): the errors of each field', () => {
   ])('are found before sending', async (address, secret, emailError, passwordError) => {
     const api = fakeApi()
     openApp('/signup')
-    await fill({ Email: address, Password: secret })
+    await fill({ Email: address, Password: secret, 'Confirm password': secret })
 
     await userEvent.click(button('Create account'))
 
@@ -146,7 +147,7 @@ describe('AC-WEB-06 (partial): the errors of each field', () => {
   it('counts characters as the server does, not UTF-16 units', async () => {
     fakeApi()
     openApp('/signup')
-    await fill({ Email: 'ana@example.com', Password: '😀'.repeat(11) })
+    await fill({ Email: 'ana@example.com', Password: '😀'.repeat(11), 'Confirm password': '😀'.repeat(11) })
 
     await userEvent.click(button('Create account'))
 
@@ -161,7 +162,7 @@ describe('AC-WEB-06 (partial): the errors of each field', () => {
     const api = fakeApi()
     api.on(route, () => invalid(name, code))
     openApp(path)
-    await fill({ Email: 'ana@example.com', Password: password })
+    await fill({ Email: 'ana@example.com', Password: password, 'Confirm password': password })
 
     await userEvent.click(button(submit))
 
@@ -176,10 +177,10 @@ describe('AC-WEB-06 (partial): the errors of each field', () => {
 describe('AC-WEB-01: fields that password managers understand', () => {
   it.each([
     ['/login', { Email: 'username', Password: 'current-password' }],
-    ['/signup', { Email: 'username', Password: 'new-password' }],
+    ['/signup', { Email: 'username', Password: 'new-password', 'Confirm password': 'new-password' }],
     ['/forgot-password', { Email: 'email' }],
-    ['/reset-password#token=t', { 'New password': 'new-password' }],
-    ['/account', { 'Current password': 'current-password', 'New password': 'new-password' }],
+    ['/reset-password#token=t', { 'New password': 'new-password', 'Confirm password': 'new-password' }],
+    ['/account', { 'Current password': 'current-password', 'New password': 'new-password', 'Confirm password': 'new-password' }],
   ])('%s', async (path, expected) => {
     fakeApi({ session: path === '/account' ? 'valid' : 'none' })
     openApp(path)
@@ -234,7 +235,7 @@ describe('AC-AUT-03: nothing says whether an email has an account', () => {
     api.on('POST /auth/signup', () => empty(202))
     api.on('POST /auth/resend-verification', () => empty(202))
     openApp('/signup')
-    await fill({ Email: 'ana@example.com', Password: password })
+    await fill({ Email: 'ana@example.com', Password: password, 'Confirm password': password })
 
     await userEvent.click(button('Create account'))
 
@@ -265,7 +266,7 @@ describe('AC-AUT-03: nothing says whether an email has an account', () => {
     api.on('POST /auth/signup', () => empty(202))
     api.on('POST /auth/resend-verification', () => problem(429, 'rate_limited', {}, { 'Retry-After': '30' }))
     openApp('/signup')
-    await fill({ Email: 'ana@example.com', Password: password })
+    await fill({ Email: 'ana@example.com', Password: password, 'Confirm password': password })
     await userEvent.click(button('Create account'))
     await heading('Check your email')
 
@@ -359,7 +360,7 @@ describe('AC-WEB-01: a new password with the link', () => {
     await screen.findByRole('link', { name: 'ana@example.com' })
     expect(address()).toBe('/reset-password')
     client.setQueryData(['links'], ['of ana'])
-    await fill({ 'New password': password })
+    await fill({ 'New password': password, 'Confirm password': password })
 
     await userEvent.click(button('Change password'))
 
@@ -373,7 +374,7 @@ describe('AC-WEB-01: a new password with the link', () => {
     const api = fakeApi()
     api.on('POST /auth/password-reset', () => problem(422, 'invalid_token'))
     openApp('/reset-password#token=expired')
-    await fill({ 'New password': password })
+    await fill({ 'New password': password, 'Confirm password': password })
 
     await userEvent.click(button('Change password'))
 
@@ -439,7 +440,7 @@ describe('AC-WEB-01: the account', () => {
     api.on('PUT /account/password', () => problem(422, 'current_password_incorrect'))
     openApp('/account')
     await heading('Account')
-    await fill({ 'Current password': 'wrong', 'New password': password })
+    await fill({ 'Current password': 'wrong', 'New password': password, 'Confirm password': password })
 
     await userEvent.click(button('Change password'))
 
@@ -457,7 +458,7 @@ describe('AC-WEB-01: the account', () => {
     const { client, address } = openApp('/account')
     await heading('Account')
     client.setQueryData(['links'], ['of ana'])
-    await fill({ 'Current password': 'the-current-one', 'New password': password })
+    await fill({ 'Current password': 'the-current-one', 'New password': password, 'Confirm password': password })
 
     await userEvent.click(button('Change password'))
 

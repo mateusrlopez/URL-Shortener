@@ -1,16 +1,16 @@
 import { useState } from 'react'
 import { api } from '../../api/client'
 import { errorMessage } from '../../api/messages'
-import { Button, Field, Notice } from '../../ui'
+import { Button, Field, Notice, PasswordField } from '../../ui'
 import { AccountCard } from './AccountCard'
-import { email, newPassword } from './fields'
+import { confirmation, email, newPassword } from './fields'
 import { TextLink } from './TextLink'
 import { useAction } from './useAction'
 import { useForm } from './useForm'
 
 export function SignupPage() {
   const [address, setAddress] = useState<string>()
-  const form = useForm({ email, password: newPassword }, async (values) => {
+  const form = useForm({ email, password: newPassword, confirmPassword: confirmation('password') }, async (values) => {
     await api.POST('/auth/signup', { body: values })
     setAddress(values.email.trim())
   })
@@ -24,13 +24,18 @@ export function SignupPage() {
       {form.failure && <Notice variant="error">{form.failure}</Notice>}
       <form {...form.props} className="flex flex-col gap-4">
         <Field label="Email" name="email" type="email" autoComplete="username" error={form.errors.email} />
-        <Field
+        <PasswordField
           label="Password"
           name="password"
-          type="password"
           autoComplete="new-password"
           hint="12 to 128 characters."
           error={form.errors.password}
+        />
+        <PasswordField
+          label="Confirm password"
+          name="confirmPassword"
+          autoComplete="new-password"
+          error={form.errors.confirmPassword}
         />
         <Button type="submit" pending={form.pending}>
           Create account
