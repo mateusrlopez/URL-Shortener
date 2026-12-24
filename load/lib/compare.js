@@ -75,6 +75,12 @@ const metrics = [
   ['Cache hit rate, hits of all lookups', (s) => s.cacheHitRate, (n) => `${(100 * n).toFixed(3)}%`],
 ];
 
+// relative is the change from x to y, which has no percentage from zero.
+function relative(x, y) {
+  if (x === y) return '+0.0%';
+  return x === 0 ? na : `${y > x ? '+' : ''}${((100 * (y - x)) / x).toFixed(1)}%`;
+}
+
 export function compare(before, after) {
   const reasons = incomparable(before, after);
   const out = [
@@ -95,7 +101,7 @@ export function compare(before, after) {
     for (const [label, read, format] of metrics) {
       const [x, y] = [read(a), read(b)];
       const known = (v) => v !== null && v !== undefined;
-      const change = known(x) && known(y) && x !== 0 ? `${y >= x ? '+' : ''}${((100 * (y - x)) / x).toFixed(1)}%` : na;
+      const change = known(x) && known(y) ? relative(x, y) : na;
       out.push(`| ${label} | ${known(x) ? format(x) : na} | ${known(y) ? format(y) : na} | ${change} |`);
     }
     out.push('');
