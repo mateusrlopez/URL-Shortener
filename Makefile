@@ -13,7 +13,7 @@ SQLC := go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 # installed packages are out of date.
 WEB_DEPS := web/node_modules/.package-lock.json
 
-.PHONY: check fmt-check lint build test up seed down generate web-lint web-typecheck web-build web-test
+.PHONY: check fmt-check lint build test up seed load down generate web-lint web-typecheck web-build web-test
 
 # The targets of check are safe to run at the same time, with make -j. generate
 # must not run with them: it removes the generated code before writing it again.
@@ -72,6 +72,12 @@ up:
 # to run again.
 seed:
 	$(COMPOSE) exec -T app-1 /usr/local/bin/seed
+
+# Load test against the running and seeded environment, see load/README.md. Run
+# it alone, never in CI. The checks of its own logic run first.
+load:
+	node --test "load/lib/*.test.js"
+	@node load/run.js
 
 # Keeps the data volumes.
 down:
