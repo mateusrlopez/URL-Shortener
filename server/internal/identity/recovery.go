@@ -144,12 +144,9 @@ func (m *Module) ResetPassword(w http.ResponseWriter, r *http.Request) {
 // access token, one of a session already revoked is accepted until it expires,
 // and the current password is still required.
 //
-// The limit comes before the session is checked, as on every limited route: what
-// the limit accepts counts whatever its answer, 401 included.
+// The limit comes after the session is checked: a request without a valid one
+// gets its 401 and does not count.
 func (m *Module) ChangePassword(w http.ResponseWriter, r *http.Request) {
-	if m.limited(w, r, changeRoute) {
-		return
-	}
 	m.RequireAccount(http.HandlerFunc(m.changePassword)).ServeHTTP(w, r)
 }
 
@@ -158,6 +155,9 @@ func (m *Module) ChangePassword(w http.ResponseWriter, r *http.Request) {
 var errPasswordChanged = errors.New("the password changed meanwhile")
 
 func (m *Module) changePassword(w http.ResponseWriter, r *http.Request) {
+	if m.limited(w, r, changeRoute) {
+		return
+	}
 	var body struct {
 		CurrentPassword *string `json:"currentPassword"`
 		NewPassword     *string `json:"newPassword"`

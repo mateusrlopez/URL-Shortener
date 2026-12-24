@@ -32,7 +32,8 @@ const (
 // limited counts the request against the limit of route for its IP. Over it, it
 // has answered with 429 and Retry-After (AC-LIM-03). It reads nothing of the
 // body, so a refused request costs no password computation. A request from
-// another origin never gets here: RefuseOtherOrigins answers it first.
+// another origin never gets here: RefuseOtherOrigins answers it first. Nor does
+// a password change without a valid session, which RequireAccount answers.
 func (m *Module) limited(w http.ResponseWriter, r *http.Request, route string) bool {
 	wait, allowed := m.limiter.Allow(r.Context(), route, clientIP(r))
 	if allowed {
