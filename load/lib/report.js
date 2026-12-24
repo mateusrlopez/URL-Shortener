@@ -90,7 +90,7 @@ function scenarioSection(name, s, report) {
           int(p.max),
           `${num(p.inUseMean, 1)} / ${int(p.inUsePeak)}`,
           int(p.acquires),
-          `${int(p.waited)} (${percent(p.waited, p.acquires)})`,
+          p.acquires > 0 ? `${int(p.waited)} (${percent(p.waited, p.acquires)})` : int(p.waited),
           int(p.givenUp),
           p.waited > 0 ? num((1000 * p.waitSeconds) / p.waited) : num(0),
         ]),
@@ -154,6 +154,8 @@ export function markdown(report) {
     ),
     '',
     'Latency is measured at k6, over every started request, failed ones included. There is no cache and no event yet.',
+    '',
+    'The warm-up is a k6 run of its own, so it is in no number. The measured run starts a few seconds after it, with new connections and, for no repetition, where the warm-up stopped in the sequence. Differences between readings of the instances cover its requests and nothing else.',
     '',
   ];
   if (report.scenarios.realistic) {

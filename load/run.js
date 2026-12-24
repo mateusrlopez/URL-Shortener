@@ -5,7 +5,7 @@
 // Exit codes: 0, or 1 when the realistic scenario misses the target; 2 when the
 // run broke and there is no report; 3 when the report is marked invalid.
 
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,6 +36,10 @@ const exec = promisify(execFile);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const say = (message) => console.log(`load: ${message}`);
 let project;
+// Named, so that an interrupted run can stop it, and so that two runs of a
+// project cannot generate load at the same time.
+const k6Container = () => `${project}-load-k6`;
+let generating = false;
 
 async function docker(args, extra = {}) {
   const { stdout } = await exec('docker', args, { maxBuffer: 64 * 1024 * 1024, ...extra });
@@ -133,10 +137,11 @@ async function k6(script, out, env) {
   const variables = Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]);
   const args = [
     'compose', '-f', path.join(load, 'compose.yaml'), '-p', `${project}-load`,
-    'run', '--rm', '--no-TTY', '--quiet-pull', ...variables, 'k6',
+    'run', '--rm', '--no-TTY', '--quiet-pull', '--name', k6Container(), ...variables, 'k6',
     'run', '--quiet', '--no-usage-report', '--log-output=file=/out/k6.log,level=error', `/load/k6/${script}`,
   ];
   let failure = null;
+  generating = true;
   try {
     await docker(args, {
       env: { ...process.env, LOAD_OUT: out, LOAD_USER: `${process.getuid()}:${process.getgid()}`, LOAD_NETWORK: `${project}_default` },
@@ -144,6 +149,7 @@ async function k6(script, out, env) {
   } catch (error) {
     failure = error;
   }
+  generating = false;
   const errors = readOptional(path.join(out, 'k6.log'));
   const summary = readOptional(path.join(out, 'summary.json'));
   // A script that throws still leaves k6 with status 0.
@@ -331,8 +337,16 @@ async function run(tmp) {
 // Under load/results/dev, which Git ignores, and removed at the end.
 mkdirSync(path.join(load, 'results', 'dev'), { recursive: true });
 const tmp = mkdtempSync(path.join(load, 'results', 'dev', '.run-'));
-for (const signal of ['SIGINT', 'SIGTERM']) {
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => {
+    // Killing the client of Compose would leave k6 running.
+    if (generating) {
+      try {
+        execFileSync('docker', ['rm', '--force', k6Container()], { stdio: 'ignore' });
+      } catch {
+        console.error(`load: could not remove the container ${k6Container()}`);
+      }
+    }
     rmSync(tmp, { recursive: true, force: true });
     console.error('load: interrupted, no report');
     process.exit(2);
