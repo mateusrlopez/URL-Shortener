@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// BenchmarkResponseTime measures the response time of sign-up and resend for
-// each state of an account (AC-AUT-03). It asserts nothing about time: it
+// BenchmarkResponseTime measures the response time of sign-up, resend and
+// recovery for each state of an account (AC-AUT-03). It asserts nothing about time: it
 // reports the median and the 95th percentile of each case. The cases take
 // turns, so that a change in the load of the machine reaches all of them, and
 // each request waits for the email of the one before it.
@@ -36,6 +36,9 @@ func BenchmarkResponseTime(b *testing.B) {
 		{"resend-unknown", func() response { return in.resend(b, "unknown@example.com") }, false},
 		{"resend-unverified", func() response { return in.resend(b, unverified) }, true},
 		{"resend-verified", func() response { return in.resend(b, verified) }, false},
+		{"recovery-unknown", func() response { return in.requestRecovery(b, "unknown@example.com") }, false},
+		{"recovery-unverified", func() response { return in.requestRecovery(b, unverified) }, true},
+		{"recovery-verified", func() response { return in.requestRecovery(b, verified) }, true},
 	}
 	times := make([][]time.Duration, len(cases))
 	for b.Loop() {

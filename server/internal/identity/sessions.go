@@ -103,7 +103,14 @@ func (m *Module) LogIn(w http.ResponseWriter, r *http.Request) {
 
 	now := m.clock()
 	token, hash := newRefreshToken()
-	session, err := m.queries.CreateSession(r.Context(), db.CreateSessionParams{UserID: user.ID, Now: now, Hash: hash})
+	session, err := m.queries.CreateSession(r.Context(), db.CreateSessionParams{
+		UserID: user.ID, PasswordHash: user.PasswordHash, Now: now, Hash: hash,
+	})
+	// The password changed while it was checked: it is a wrong one now.
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeProblem(w, http.StatusUnauthorized, problem.ProblemCodeInvalidCredentials, nil)
+		return
+	}
 	if err != nil {
 		m.fail(w, r, "login", "store the session", err)
 		return

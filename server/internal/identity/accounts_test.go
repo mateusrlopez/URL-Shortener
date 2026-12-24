@@ -114,18 +114,6 @@ func TestRefusedRequests(t *testing.T) {
 	wantProblem(t, in.send(t, http.MethodPost, verifyPathAPI, `{}`), http.StatusBadRequest, problem.ProblemCodeInvalidRequest)
 }
 
-func TestOperationsOfLaterSlices(t *testing.T) {
-	in := newInstance(t, nil)
-	for _, operation := range [][2]string{
-		{http.MethodPut, "/api/v1/account/password"},
-		{http.MethodPost, "/api/v1/auth/password-recovery"},
-		{http.MethodPost, "/api/v1/auth/password-reset"},
-	} {
-		wantProblem(t, in.send(t, operation[0], operation[1], `{}`),
-			http.StatusNotImplemented, problem.ProblemCodeInternalError)
-	}
-}
-
 // AC-AUT-02 and AC-AUT-03: sign-up with a new, an unverified and a verified
 // email answers the same, and never changes the password.
 func TestSignUpByAccountState(t *testing.T) {
