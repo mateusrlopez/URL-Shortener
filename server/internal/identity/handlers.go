@@ -111,20 +111,8 @@ func (m *Module) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 
 // The operations below belong to later slices.
 
-// GetAccount is not implemented yet.
-func (m *Module) GetAccount(w http.ResponseWriter, _ *http.Request) { writeNotImplemented(w) }
-
 // ChangePassword is not implemented yet.
 func (m *Module) ChangePassword(w http.ResponseWriter, _ *http.Request) { writeNotImplemented(w) }
-
-// LogIn is not implemented yet.
-func (m *Module) LogIn(w http.ResponseWriter, _ *http.Request) { writeNotImplemented(w) }
-
-// LogOut is not implemented yet.
-func (m *Module) LogOut(w http.ResponseWriter, _ *http.Request) { writeNotImplemented(w) }
-
-// RefreshSession is not implemented yet.
-func (m *Module) RefreshSession(w http.ResponseWriter, _ *http.Request) { writeNotImplemented(w) }
 
 // RequestPasswordRecovery is not implemented yet.
 func (m *Module) RequestPasswordRecovery(w http.ResponseWriter, _ *http.Request) {

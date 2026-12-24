@@ -117,13 +117,9 @@ func TestRefusedRequests(t *testing.T) {
 func TestOperationsOfLaterSlices(t *testing.T) {
 	in := newInstance(t, nil)
 	for _, operation := range [][2]string{
-		{http.MethodGet, "/api/v1/account"},
 		{http.MethodPut, "/api/v1/account/password"},
-		{http.MethodPost, "/api/v1/auth/login"},
-		{http.MethodPost, "/api/v1/auth/logout"},
 		{http.MethodPost, "/api/v1/auth/password-recovery"},
 		{http.MethodPost, "/api/v1/auth/password-reset"},
-		{http.MethodPost, "/api/v1/auth/refresh"},
 	} {
 		wantProblem(t, in.send(t, operation[0], operation[1], `{}`),
 			http.StatusNotImplemented, problem.ProblemCodeInternalError)

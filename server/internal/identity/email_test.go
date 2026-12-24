@@ -171,6 +171,7 @@ func TestClientThatLeaves(t *testing.T) {
 		"sign-up": in.module.SignUp,
 		"resend":  in.module.ResendVerification,
 		"verify":  in.module.VerifyEmail,
+		"login":   in.module.LogIn,
 	} {
 		body := `{"email":"person@example.com","password":"` + password + `","token":"x"}`
 		rec := httptest.NewRecorder()

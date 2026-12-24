@@ -129,6 +129,17 @@ func (m *Module) fail(w http.ResponseWriter, r *http.Request, operation, step st
 	writeProblem(w, status, problem.ProblemCodeInternalError, nil)
 }
 
+// writeAccountBody answers GET /account. The generated type is not used: its
+// email type would refuse to encode an address that sign-up accepted.
+func writeAccountBody(w http.ResponseWriter, email string, verified bool) {
+	w.Header().Set("Content-Type", "application/json")
+	// A failed write means the client is gone, and there is no one to tell.
+	_ = json.NewEncoder(w).Encode(struct {
+		Email         string `json:"email"`
+		EmailVerified bool   `json:"emailVerified"`
+	}{email, verified})
+}
+
 func writeInvalidRequest(w http.ResponseWriter) {
 	writeProblem(w, http.StatusBadRequest, problem.ProblemCodeInvalidRequest, nil)
 }

@@ -77,9 +77,24 @@ func (h *hasher) hash(ctx context.Context, password string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return encodeHash(p, salt, key), nil
+}
+
+// newDummyHash is a hash that no password has, with the parameters of new ones,
+// so that checking it costs what checking a real one does. It costs nothing to
+// make: its salt and key are random.
+func newDummyHash() string {
+	salt, key := make([]byte, saltBytes), make([]byte, keyBytes)
+	// Never fails: it ends the program instead.
+	_, _ = rand.Read(salt)
+	_, _ = rand.Read(key)
+	return encodeHash(argonParams{memory: argonMemoryKiB, time: argonTime, threads: argonThreads}, salt, key)
+}
+
+func encodeHash(p argonParams, salt, key []byte) string {
 	encoding := base64.RawStdEncoding
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version,
-		p.memory, p.time, p.threads, encoding.EncodeToString(salt), encoding.EncodeToString(key)), nil
+		p.memory, p.time, p.threads, encoding.EncodeToString(salt), encoding.EncodeToString(key))
 }
 
 var errBadHash = errors.New("the stored password hash cannot be read")
