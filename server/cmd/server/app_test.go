@@ -24,6 +24,8 @@ const waitLimit = 10 * time.Second
 // command needs it, so most tests never notice.
 const downRedis = "127.0.0.1:1"
 
+const testJWTSecret = "a fictitious secret of at least 32 bytes"
+
 func testRedis(addr string) config.Redis {
 	return config.Redis{Addr: addr, PoolSize: 2, Timeout: 500 * time.Millisecond}
 }
@@ -55,6 +57,9 @@ func build(t *testing.T, cfg config.Config) *app {
 	}
 	if cfg.Protection == (config.Protection{}) {
 		cfg.Protection = config.Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100}
+	}
+	if cfg.JWTSecret == (config.Secret{}) {
+		cfg.JWTSecret = config.NewSecret(testJWTSecret)
 	}
 	if cfg.AppURL == "" {
 		cfg.AppURL = "http://app.localhost:8080"
@@ -304,7 +309,8 @@ func TestShutdownGivesUpAfterTimeout(t *testing.T) {
 }
 
 func TestRunRefusesInvalidConfiguration(t *testing.T) {
-	// DATABASE_URL and REDIS_CACHE_ADDR are missing, two of the four problems.
+	// DATABASE_URL, REDIS_CACHE_ADDR and JWT_SECRET are missing, three of the five
+	// problems.
 	vars := map[string]string{"HTTP_ADDR": "secret-one", "SHUTDOWN_TIMEOUT": "secret-two"}
 	var out bytes.Buffer
 
@@ -323,8 +329,8 @@ func TestRunRefusesInvalidConfiguration(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &record); err != nil {
 		t.Fatalf("log is not one JSON record: %v: %s", err, &out)
 	}
-	if record.Level != "ERROR" || len(record.Problems) != 4 {
-		t.Errorf("record = %+v, want an ERROR with 4 problems", record)
+	if record.Level != "ERROR" || len(record.Problems) != 5 {
+		t.Errorf("record = %+v, want an ERROR with 5 problems", record)
 	}
 	if strings.Contains(out.String(), "secret") {
 		t.Errorf("log prints a value: %s", &out)

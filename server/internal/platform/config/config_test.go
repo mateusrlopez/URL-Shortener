@@ -11,12 +11,18 @@ import (
 // redisAddr is the other variable without a default.
 const redisAddr = "redis-cache:6379"
 
-// env gives vars, and a REDIS_CACHE_ADDR when they have none.
+// jwtSecret is the other one, of exactly the smallest size.
+const jwtSecret = "0123456789abcdef0123456789abcdef"
+
+// env gives vars, and a REDIS_CACHE_ADDR and a JWT_SECRET when they have none.
 func env(vars map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
 		v, ok := vars[name]
 		if !ok && name == "REDIS_CACHE_ADDR" {
 			return redisAddr, true
+		}
+		if !ok && name == "JWT_SECRET" {
+			return jwtSecret, true
 		}
 		return v, ok
 	}
@@ -41,6 +47,7 @@ func TestLoadDefaults(t *testing.T) {
 		Mail:       Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
 		RedisCache: Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
 		Protection: Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100},
+		JWTSecret:  NewSecret(jwtSecret),
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
@@ -72,6 +79,7 @@ func TestLoadValues(t *testing.T) {
 		Mail:            Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
 		RedisCache:      Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
 		Protection:      Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100},
+		JWTSecret:       NewSecret(jwtSecret),
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)

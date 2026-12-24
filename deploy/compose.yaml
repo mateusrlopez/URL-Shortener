@@ -29,6 +29,9 @@ x-app: &app
     REDIS_CACHE_BREAKER_FAILURES: "10"
     REDIS_CACHE_BREAKER_PAUSE: 1s
     REDIRECT_READ_LIMIT: "100"
+    # Signs the access tokens, so both instances need the same one. An obvious
+    # local development value, not a secret.
+    JWT_SECRET: local-development-only-jwt-secret-not-for-real-use
   # Longer than SHUTDOWN_TIMEOUT (15s by default).
   stop_grace_period: 20s
   depends_on:
