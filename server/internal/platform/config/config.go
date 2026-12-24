@@ -29,6 +29,8 @@ type Config struct {
 	AppURL string
 	// Mail is how to send email.
 	Mail Mail
+	// RedisCache is how to reach redis-cache, which holds the link cache.
+	RedisCache Redis
 }
 
 // Database holds the PostgreSQL settings.
@@ -83,6 +85,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		// The local environment, with Mailpit on its own port.
 		AppURL: "http://app.localhost:8080",
 		Mail:   Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
+		// The address has no default.
+		RedisCache: Redis{PoolSize: 20, Timeout: 50 * time.Millisecond},
 	}
 	var problems []string
 	invalid := func(name, rule string) {
@@ -143,7 +147,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		invalid("APP_URL", "must be an http or https URL with a host name and no path, such as http://app.localhost:8080")
 	}
 	if v, set := lookup("SMTP_ADDR"); set {
-		if !isSMTPAddr(v) {
+		if !isHostPort(v) {
 			invalid("SMTP_ADDR", "must be host:port, with a port from 1 to 65535")
 		}
 		cfg.Mail.SMTPAddr = v
@@ -173,6 +177,29 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	pool("DATABASE_REDIRECT", &cfg.Database.Redirect)
 	pool("DATABASE_MANAGEMENT", &cfg.Database.Management)
+
+	redis := func(prefix string, dst *Redis) {
+		addr, _ := lookup(prefix + "_ADDR")
+		if !isHostPort(addr) {
+			invalid(prefix+"_ADDR", "is required and must be host:port, with a port from 1 to 65535")
+		}
+		dst.Addr = addr
+		if v, set := lookup(prefix + "_POOL_SIZE"); set {
+			n, err := strconv.ParseInt(v, 10, 32)
+			if err != nil || n <= 0 {
+				invalid(prefix+"_POOL_SIZE", "must be a positive integer")
+			}
+			dst.PoolSize = int(n)
+		}
+		if v, set := lookup(prefix + "_TIMEOUT"); set {
+			d, err := time.ParseDuration(v)
+			if err != nil || d < minRedisTimeout || d > maxRedisTimeout {
+				invalid(prefix+"_TIMEOUT", "must be a duration from 1ms to 500ms, such as 50ms")
+			}
+			dst.Timeout = d
+		}
+	}
+	redis("REDIS_CACHE", &cfg.RedisCache)
 
 	if len(problems) > 0 {
 		return Config{}, &Error{Problems: problems}

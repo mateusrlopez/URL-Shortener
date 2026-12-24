@@ -49,6 +49,7 @@ func startProcess(t *testing.T, shutdownTimeout string) (*process, string) {
 		"METRICS_ADDR=127.0.0.1:0",
 		"SHUTDOWN_TIMEOUT=" + shutdownTimeout,
 		"DATABASE_URL=" + downDatabase,
+		"REDIS_CACHE_ADDR=" + downRedis,
 		// The race detector otherwise waits 1 s before every exit.
 		"GORACE=atexit_sleep_ms=0",
 	}
@@ -186,6 +187,27 @@ func waitRefused(t *testing.T, addr string) {
 		_ = conn.Close()
 	}
 	t.Fatal("new connections are still accepted")
+}
+
+// The instance writes nothing outside its JSON log when Redis is down: the
+// library's own lines are turned off.
+func TestRedisDownWritesNoLibraryLines(t *testing.T) {
+	p, addr := startProcess(t, "1m")
+	client := &http.Client{Timeout: waitLimit}
+	// A valid key, so that Redis is asked before the database, which is down.
+	for range 3 {
+		if code, _ := get(t, client, "http://"+addr+"/abcdefg"); code != http.StatusServiceUnavailable {
+			t.Errorf("status = %d, want 503", code)
+		}
+	}
+	client.CloseIdleConnections()
+	p.signal(syscall.SIGTERM)
+	// Every line is checked to be JSON on the way.
+	p.waitLog("shutdown complete")
+	p.wait()
+	if p.stderr.Len() > 0 {
+		t.Errorf("stderr: %s", &p.stderr)
+	}
 }
 
 // AC-OPS-07 (first half): after SIGTERM or SIGINT, the program finishes the

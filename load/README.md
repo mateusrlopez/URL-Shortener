@@ -40,6 +40,18 @@ A run holds `/tmp/load-<project>.lock` from start to end. A run that was killed 
 
 The lock is taken after `make up`, so do not start `make load` while another run is in progress: a changed image would restart the instances under it, and that run would be marked invalid.
 
+## Cache
+
+The report gives the cache hit rate of each scenario from the counters of both instances over the same window: hits of all lookups, which are hits, misses and lookup errors. Lookup errors and failed writes are also given by themselves. A server without the counters gives "not available".
+
+## Comparing two runs
+
+```sh
+node load/compare.js load/results/<before>.json load/results/<after>.json
+```
+
+It prints, for each scenario, throughput, latency, the use of the redirect pool, the CPU of PostgreSQL, redis-cache and Go, and the cache hit rate. Runs on another machine, at another rate or for another duration, and runs that are not full and valid, are marked **NOT COMPARABLE** and the command exits with 1. The baseline of commit `b9a940e`, without a cache, measured latency with an older formula, and the output says so.
+
 ## Reports
 
 A full run writes `results/<date and time>-<commit>.md`, for people, and `.json`, to compare with a later run. Commit both as they came out.

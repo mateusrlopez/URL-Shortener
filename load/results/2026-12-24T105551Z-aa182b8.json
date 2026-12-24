@@ -1,0 +1,312 @@
+{
+  "baseline": true,
+  "invalid": [],
+  "notBaseline": [],
+  "date": "2026-12-24T10:55:51Z",
+  "commit": {
+    "sha": "aa182b8240e42ffd90df434c91ec7380d9091f85",
+    "dirty": false
+  },
+  "machine": {
+    "cpu": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+    "cores": 4,
+    "threads": 8,
+    "memoryGiB": 15.361099243164062,
+    "kernel": "6.18.71-1-lts",
+    "pluggedIn": true,
+    "governor": "powersave",
+    "platformProfile": "balanced",
+    "loadAverage": 1.28
+  },
+  "parameters": {
+    "rate": 5000,
+    "warmupSeconds": 30,
+    "durationSeconds": 300,
+    "virtualUsers": 500,
+    "links": 100000,
+    "sampleSeconds": 5,
+    "k6": "2.4.0"
+  },
+  "scenarios": {
+    "realistic": {
+      "scheduled": 1500000,
+      "started": 1499858,
+      "notStarted": 143,
+      "failed": 0,
+      "redirected": 1499858,
+      "redirectsPerSecond": 4999.526666666667,
+      "requestsPerSecond": 4999.526666666667,
+      "failureRate": 0.00009533326977782015,
+      "latencyMs": {
+        "p50": 0.246516,
+        "p95": 0.8494576999999984,
+        "p99": 5.430224619999998,
+        "max": 176.75475799999998
+      },
+      "cacheHitRate": null,
+      "drops": null,
+      "errors": {},
+      "serverLatencyMs": {
+        "p50": 0.2550398954169413,
+        "p99": 1.2673505836028531
+      },
+      "cpuSeconds": {
+        "nginx": 99.00378599999999,
+        "app-1": 95.294495,
+        "app-2": 95.47922,
+        "postgres": 91.87699,
+        "redis-cache": 3.2251779999999997,
+        "redis-state": 3.295031,
+        "mailpit": 3.146722,
+        "k6": 332.337512,
+        "Docker daemon and shims": 144.23
+      },
+      "machineCpuSeconds": 992.06,
+      "intervalSeconds": 301.949915903,
+      "instances": [
+        {
+          "name": "app-1",
+          "requests": 749931,
+          "cpuSeconds": 92.58,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.5833333333333334,
+              "inUsePeak": 3,
+              "samples": 60,
+              "acquires": 749931,
+              "waited": 3982,
+              "givenUp": 0,
+              "waitSeconds": 51.450553782
+            }
+          }
+        },
+        {
+          "name": "app-2",
+          "requests": 749927,
+          "cpuSeconds": 92.77000000000001,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.6833333333333333,
+              "inUsePeak": 7,
+              "samples": 60,
+              "acquires": 749927,
+              "waited": 4089,
+              "givenUp": 0,
+              "waitSeconds": 68.18340538300001
+            }
+          }
+        }
+      ],
+      "targetMisses": [],
+      "problems": []
+    },
+    "single": {
+      "scheduled": 1500000,
+      "started": 1499926,
+      "notStarted": 75,
+      "failed": 0,
+      "redirected": 1499926,
+      "redirectsPerSecond": 4999.753333333333,
+      "requestsPerSecond": 4999.753333333333,
+      "failureRate": 0.00004999996666668889,
+      "latencyMs": {
+        "p50": 0.234028,
+        "p95": 0.657516,
+        "p99": 4.28470975,
+        "max": 146.260377
+      },
+      "cacheHitRate": null,
+      "drops": null,
+      "errors": {},
+      "serverLatencyMs": {
+        "p50": 0.25392863914621594,
+        "p99": 0.8870373514431236
+      },
+      "cpuSeconds": {
+        "nginx": 94.866243,
+        "app-1": 91.65129599999999,
+        "app-2": 91.53726699999999,
+        "postgres": 85.546922,
+        "redis-cache": 3.149471,
+        "redis-state": 3.214600000000001,
+        "mailpit": 3.052727,
+        "k6": 303.267842,
+        "Docker daemon and shims": 139.78000000000003
+      },
+      "machineCpuSeconds": 923.98,
+      "intervalSeconds": 301.87768077900006,
+      "instances": [
+        {
+          "name": "app-1",
+          "requests": 749962,
+          "cpuSeconds": 89.04,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.38333333333333336,
+              "inUsePeak": 2,
+              "samples": 60,
+              "acquires": 749962,
+              "waited": 2968,
+              "givenUp": 0,
+              "waitSeconds": 19.289852597
+            }
+          }
+        },
+        {
+          "name": "app-2",
+          "requests": 749964,
+          "cpuSeconds": 88.86999999999999,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.6166666666666667,
+              "inUsePeak": 9,
+              "samples": 60,
+              "acquires": 749964,
+              "waited": 3079,
+              "givenUp": 0,
+              "waitSeconds": 28.88116364400001
+            }
+          }
+        }
+      ],
+      "problems": []
+    },
+    "norepeat": {
+      "scheduled": 1500000,
+      "started": 1500000,
+      "notStarted": 0,
+      "failed": 0,
+      "redirected": 1500000,
+      "redirectsPerSecond": 5000,
+      "requestsPerSecond": 5000,
+      "failureRate": 0,
+      "latencyMs": {
+        "p50": 0.2377325,
+        "p95": 0.6893031500000002,
+        "p99": 4.695416100000005,
+        "max": 172.10786499999998
+      },
+      "cacheHitRate": null,
+      "drops": null,
+      "errors": {},
+      "serverLatencyMs": {
+        "p50": 0.25424607901696944,
+        "p99": 0.951811561629057
+      },
+      "cpuSeconds": {
+        "nginx": 95.83445600000002,
+        "app-1": 92.47402999999997,
+        "app-2": 92.601089,
+        "postgres": 88.390807,
+        "redis-cache": 3.212242,
+        "redis-state": 3.218064,
+        "mailpit": 3.100287999999999,
+        "k6": 306.379874,
+        "Docker daemon and shims": 140.98000000000002
+      },
+      "machineCpuSeconds": 958.1700000000001,
+      "intervalSeconds": 301.883779201,
+      "instances": [
+        {
+          "name": "app-1",
+          "requests": 750004,
+          "cpuSeconds": 89.86999999999998,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.7,
+              "inUsePeak": 8,
+              "samples": 60,
+              "acquires": 750004,
+              "waited": 3519,
+              "givenUp": 0,
+              "waitSeconds": 43.189595826
+            }
+          }
+        },
+        {
+          "name": "app-2",
+          "requests": 749996,
+          "cpuSeconds": 89.96000000000001,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.43333333333333335,
+              "inUsePeak": 4,
+              "samples": 60,
+              "acquires": 749996,
+              "waited": 3470,
+              "givenUp": 0,
+              "waitSeconds": 28.762740545
+            }
+          }
+        }
+      ],
+      "problems": []
+    }
+  }
+}

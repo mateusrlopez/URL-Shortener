@@ -103,7 +103,7 @@ Sequential. Can run in parallel with phase C.
   - Owns: `load/`, and the pool metrics in `server/internal/platform/observability/` and `server/cmd/server/`
   - Criteria: AC-LOD-04, AC-LOD-05 (partial)
   - Verify: `make load` produces the report, and the baseline is saved in `load/results/`. Missing the target does not block this slice.
-- [ ] **12 · Link cache**
+- [x] **12 · Link cache**
   - Goal: cache in `redis-cache` with a 5 s lifetime and merged identical reads.
   - Depends on: 11
   - Owns: `server/internal/redirect/`, `server/internal/platform/redis/`, the `redis-cache` settings in `server/internal/platform/config/` and `deploy/compose.yaml`, the cache metrics in `server/internal/platform/observability/`, the wiring in `server/cmd/server/`, `server/go.mod` and `server/go.sum` for `golang.org/x/sync`, and `load/` for the cache hit rate and the comparison with the baseline
