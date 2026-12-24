@@ -86,7 +86,8 @@ load: up load-test
 
 # End-to-end tests against the environment of `make up`, on its NGINX_PORT and
 # MAILPIT_PORT. Not part of check. The browser is installed once with
-# `npm --prefix web exec playwright install chromium`.
+# `npm --prefix web exec playwright install chromium`. Repeated runs reach the
+# limit of the authentication routes: start with `RATE_LIMIT_AUTH_REQUESTS=1000 make up`.
 e2e: $(WEB_DEPS)
 	npm --prefix web run e2e
 

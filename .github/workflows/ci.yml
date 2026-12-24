@@ -57,7 +57,10 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      # A higher limit on the authentication routes, which the tests would reach.
       - run: make up
+        env:
+          RATE_LIMIT_AUTH_REQUESTS: "1000"
 
       # The browser, and the system libraries it needs on the runner.
       - run: |
