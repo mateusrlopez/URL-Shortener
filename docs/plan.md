@@ -135,8 +135,8 @@ Sequential. Can run in parallel with phase C.
 - [ ] **22 · Consumers**
   - Goal: consumer group, acknowledgment after commit, recovery of abandoned messages, and dropping of messages that always fail.
   - Depends on: 20, 21
-  - Owns: `server/internal/metrics/consume/`
-  - Criteria: AC-EVT-04, AC-EVT-05, AC-EVT-06, AC-EVT-08
+  - Owns: `server/internal/metrics/consume/`, the pending events in `server/internal/metrics/ingest/`, whose count moves to the consumers, the consumer settings in `server/internal/platform/config/` and `deploy/compose.yaml`, the event metrics in `server/internal/platform/observability/`, and the wiring in `server/cmd/server/`
+  - Criteria: AC-EVT-04, AC-EVT-05, AC-EVT-06, AC-EVT-08, AC-OPS-08 (partial)
   - Verify: kill an instance mid-batch and compare events published with events stored.
 - [x] **23 · Partitions and retention**
   - Goal: periodic creation and removal of partitions, guarded by an advisory lock.
@@ -176,7 +176,7 @@ Sequential. Can run in parallel with phases A and B.
 - [ ] **33 · Rate limit**
   - Goal: Redis limiter with a local fallback, applied to the authentication routes.
   - Depends on: 32
-  - Owns: `server/internal/platform/ratelimit/`
+  - Owns: `server/internal/platform/ratelimit/`, the limited routes in `server/internal/identity/`, the limits and their settings in `server/internal/platform/config/` and `deploy/compose.yaml`, and the wiring in `server/cmd/server/`
   - Criteria: AC-LIM-01, AC-LIM-03, AC-LIM-04, AC-LIM-05, AC-OPS-05 (partial)
   - Verify: the same test suite passes on both implementations, and the limit holds across two instances.
 
