@@ -68,10 +68,36 @@ export function instance(name, before, after, samples) {
     name,
     requests: sum(grown, 'http_requests_total', { route }),
     byCode,
+    cache: cacheCounts(last, grown),
     cpuSeconds: sum(grown, 'process_cpu_seconds_total'),
     pools,
     grown,
   };
+}
+
+// cacheCounts is what the link cache of one instance counted in the window, or
+// null for a server without the metric, which is not the same as zero.
+function cacheCounts(last, grown) {
+  if (select(last, 'cache_lookups_total').length === 0) return null;
+  const [hits, misses, errors] = ['hit', 'miss', 'error'].map((result) => sum(grown, 'cache_lookups_total', { result }));
+  return { hits, misses, errors, writeFailures: sum(grown, 'cache_write_failures_total') };
+}
+
+// cacheTotals adds the counts of every instance over the same window. It is
+// null when one of them has none: a part would pass for the whole.
+export function cacheTotals(instances) {
+  if (instances.length === 0 || instances.some((i) => !i.cache)) return null;
+  const total = { hits: 0, misses: 0, errors: 0, writeFailures: 0 };
+  for (const { cache } of instances) {
+    for (const name of Object.keys(total)) total[name] += cache[name];
+  }
+  const lookups = total.hits + total.misses + total.errors;
+  return { ...total, lookups };
+}
+
+// hitRate is the hits of all lookups, errors among them.
+export function hitRate(totals) {
+  return totals && totals.lookups > 0 ? totals.hits / totals.lookups : null;
 }
 
 // serverLatencyMs is what the instances measured, from the request reaching Go

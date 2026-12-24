@@ -16,7 +16,7 @@ import { acquire, lockFile } from './lib/lock.js';
 import { notBaseline, options } from './lib/options.js';
 import { comparison, markdown, titles } from './lib/report.js';
 import { dirty, exitCode, powerReasons, reportName, serviceProblems } from './lib/run-state.js';
-import { fromK6, instance, serverLatencyMs } from './lib/summary.js';
+import { cacheTotals, fromK6, hitRate, instance, serverLatencyMs } from './lib/summary.js';
 import { judge } from './lib/verdict.js';
 
 const load = path.dirname(fileURLToPath(import.meta.url));
@@ -264,6 +264,7 @@ async function measure(scenario, parameters, tmp) {
     throw new Broken(`${titles[scenario]}: ${error.message}`);
   }
   const compared = instances.map((name, i) => instance(name, before.scrapes[i], after.scrapes[i], samples[i]));
+  summary.cacheHitRate = hitRate(cacheTotals(compared));
 
   const problems = [
     ...compared.flatMap((i) => (i.problem ? [i.problem] : [])),

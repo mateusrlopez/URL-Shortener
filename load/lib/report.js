@@ -2,6 +2,7 @@
 // a host name, a user name, a path or an address.
 
 import { failureKinds } from './outcome.js';
+import { cacheTotals, hitRate } from './summary.js';
 import { target } from './verdict.js';
 
 export const titles = { realistic: 'Realistic (Zipf 1.0)', single: 'Single link', norepeat: 'No repetition' };
@@ -18,6 +19,28 @@ export function standing(report) {
   if (report.invalid.length) return `**INVALID, do not compare with it:** ${report.invalid.join('; ')}.`;
   if (report.notBaseline.length) return `**NOT A BASELINE:** ${report.notBaseline.join('; ')}.`;
   return '**BASELINE:** a full run on a clean tree, plugged in.';
+}
+
+const share = (rate) => (rate === null ? na : `${(100 * rate).toFixed(3)}%`);
+
+function cacheSection(instances) {
+  const out = ['### Cache', ''];
+  const totals = cacheTotals(instances);
+  if (totals === null) {
+    out.push('Not available: not every instance gave the cache counters over the window.', '');
+    return out;
+  }
+  const row = (name, c) => [name, int(c.hits), int(c.misses), int(c.errors), int(c.lookups), share(hitRate(c)), int(c.writeFailures)];
+  out.push(
+    table(
+      ['Instance', 'Hits', 'Misses', 'Lookup errors', 'Lookups', 'Hit rate', 'Failed writes'],
+      [...instances.map((i) => row(i.name, cacheTotals([i]))), row('Both', totals)],
+    ),
+    '',
+    'Hit rate is the hits of all lookups: hits + misses + lookup errors. A request for an address that cannot exist makes no lookup. Misses that wait for the same read cause one read of the database, which the pools below count.',
+    '',
+  );
+  return out;
 }
 
 function scenarioSection(name, s, report) {
@@ -81,6 +104,8 @@ function scenarioSection(name, s, report) {
   }
   out.push(`Time inside Go, both instances (estimated from histogram buckets): p50 ${num(s.serverLatencyMs.p50)} ms, p99 ${num(s.serverLatencyMs.p99)} ms.`, '');
 
+  out.push(...cacheSection(s.instances));
+
   out.push(
     '### PostgreSQL pools',
     '',
@@ -124,6 +149,11 @@ export function markdown(report) {
   const { machine, parameters, commit } = report;
   const names = Object.keys(report.scenarios);
   const row = (label, value) => [label, ...names.map((name) => value(report.scenarios[name]))];
+  const cache = (value) => (s) => {
+    const totals = cacheTotals(s.instances);
+    return totals === null ? na : value(totals);
+  };
+  const cached = Object.values(report.scenarios).some((s) => cacheTotals(s.instances) !== null);
   const out = [
     '# Load test report',
     '',
@@ -151,12 +181,15 @@ export function markdown(report) {
         row('Not started', (s) => int(s.load.notStarted)),
         row('Failed', (s) => int(s.load.failed)),
         row('Failures, of started + not started', (s) => percent(s.load.failed + s.load.notStarted, s.load.started + s.load.notStarted)),
-        row('Cache hit rate', () => na),
+        row('Cache hit rate, hits of all lookups', cache((c) => share(hitRate(c)))),
+        row('Cache lookups', cache((c) => int(c.lookups))),
+        row('Cache lookup errors', cache((c) => int(c.errors))),
+        row('Failed cache writes', cache((c) => int(c.writeFailures))),
         row('Drops by location', () => na),
       ],
     ),
     '',
-    'Latency is measured at k6, over every started request, failed ones included. There is no cache and no event yet.',
+    `Latency is measured at k6, over every started request, failed ones included. ${cached ? '' : 'The instances gave no cache counters. '}There is no event yet.`,
     '',
     'The warm-up is a k6 run of its own, so it is in no number. The measured run starts a few seconds after it, with new connections and, for no repetition, where the warm-up stopped in the sequence. Differences between readings of the instances cover its requests and nothing else.',
     '',

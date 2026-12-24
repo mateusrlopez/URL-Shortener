@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { defaults, notBaseline, options } from './options.js';
 import { failureKind } from './outcome.js';
 import { comparison, markdown } from './report.js';
-import { fromK6 } from './summary.js';
+import { cacheTotals, fromK6, hitRate, instance } from './summary.js';
 import { judge } from './verdict.js';
 
 const k6Summary = ({ started = 1000, redirected = 1000, dropped, p99 = 5, errors = {} } = {}) => ({
@@ -99,11 +99,38 @@ test('the report says whether it is a baseline', () => {
     scenarios: { realistic: scenario },
   };
   assert.match(markdown(report), /\*\*BASELINE:\*\*/);
-  assert.match(markdown(report), /\| Cache hit rate \| not available \|/);
+  assert.match(markdown(report), /\| Cache hit rate, hits of all lookups \| not available \|/);
   assert.match(markdown(report), /\| Drops by location \| not available \|/);
   assert.equal(JSON.parse(comparison(report)).baseline, true);
   assert.match(markdown({ ...report, notBaseline: ['DURATION=10 instead of 300'] }), /\*\*NOT A BASELINE:\*\*/);
   const invalid = { ...report, invalid: ['app-1 restarted'] };
   assert.match(markdown(invalid), /\*\*INVALID/);
   assert.equal(JSON.parse(comparison(invalid)).baseline, false);
+});
+
+const scrape = (samples) => ['process_start_time_seconds 1', ...samples].join('\n');
+const cacheSamples = (hits, misses, errors, writes) => [
+  `cache_lookups_total{result="hit"} ${hits}`,
+  `cache_lookups_total{result="miss"} ${misses}`,
+  `cache_lookups_total{result="error"} ${errors}`,
+  `cache_write_failures_total ${writes}`,
+];
+
+// AC-LOD-05: the hit rate is of both instances over the window, with its
+// denominator, and a server without the metric has none, not zero.
+test('the cache hit rate covers both instances or is not available', () => {
+  const first = instance('app-1', scrape(cacheSamples(10, 5, 0, 0)), scrape(cacheSamples(100, 15, 0, 0)), []);
+  const second = instance('app-2', scrape(cacheSamples(0, 0, 0, 0)), scrape(cacheSamples(0, 0, 100, 7)), []);
+  assert.deepEqual(first.cache, { hits: 90, misses: 10, errors: 0, writeFailures: 0 });
+  const totals = cacheTotals([first, second]);
+  assert.deepEqual(totals, { hits: 90, misses: 10, errors: 100, writeFailures: 7, lookups: 200 });
+  assert.equal(hitRate(totals), 0.45);
+
+  const without = instance('app-2', scrape([]), scrape([]), []);
+  assert.equal(without.cache, null);
+  assert.equal(cacheTotals([first, without]), null);
+  assert.equal(cacheTotals([first, { name: 'app-2', problem: 'restarted' }]), null);
+  assert.equal(hitRate(null), null);
+  // No lookup is not a rate of zero.
+  assert.equal(hitRate(cacheTotals([instance('app-1', scrape(cacheSamples(0, 0, 0, 0)), scrape(cacheSamples(0, 0, 0, 0)), [])])), null);
 });
