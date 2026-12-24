@@ -58,6 +58,9 @@ func hashToken(token string) []byte {
 
 // LogIn starts a session. Accounts whose email is not verified can log in.
 func (m *Module) LogIn(w http.ResponseWriter, r *http.Request) {
+	if m.limited(w, r, loginRoute) {
+		return
+	}
 	var body struct {
 		Email    *string `json:"email"`
 		Password *string `json:"password"`

@@ -37,6 +37,9 @@ import (
 // verified or not (AC-AUT-09). The answer and the work of the request are the
 // same without an account, and no email is sent then (AC-AUT-03).
 func (m *Module) RequestPasswordRecovery(w http.ResponseWriter, r *http.Request) {
+	if m.limited(w, r, recoveryRoute) {
+		return
+	}
 	var body struct {
 		Email *string `json:"email"`
 	}
@@ -71,6 +74,9 @@ var errInvalidToken = errors.New("the recovery token does not work")
 // A verification link still unused is left as it is: it keeps answering 204
 // until it expires, and changes nothing.
 func (m *Module) ResetPassword(w http.ResponseWriter, r *http.Request) {
+	if m.limited(w, r, resetRoute) {
+		return
+	}
 	var body struct {
 		Token    *string `json:"token"`
 		Password *string `json:"password"`
@@ -137,6 +143,9 @@ func (m *Module) ResetPassword(w http.ResponseWriter, r *http.Request) {
 // every session of the account (AC-AUT-10, AC-AUT-11). Like any request with an
 // access token, one of a session already revoked is accepted until it expires,
 // and the current password is still required.
+//
+// The limit comes after the session is checked: a request without a valid one
+// gets its 401 and does not count.
 func (m *Module) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	m.RequireAccount(http.HandlerFunc(m.changePassword)).ServeHTTP(w, r)
 }
@@ -146,6 +155,9 @@ func (m *Module) ChangePassword(w http.ResponseWriter, r *http.Request) {
 var errPasswordChanged = errors.New("the password changed meanwhile")
 
 func (m *Module) changePassword(w http.ResponseWriter, r *http.Request) {
+	if m.limited(w, r, changeRoute) {
+		return
+	}
 	var body struct {
 		CurrentPassword *string `json:"currentPassword"`
 		NewPassword     *string `json:"newPassword"`

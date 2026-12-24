@@ -60,6 +60,9 @@ func TestLoadDefaults(t *testing.T) {
 		Ingest:     Ingest{BufferSize: 10_000, BatchSize: 500, BatchWait: 100 * time.Millisecond, StreamCap: 100_000},
 
 		PartitionInterval: time.Hour,
+
+		RateLimit: RateLimit{AuthRequests: 5, AuthWindow: 15 * time.Minute,
+			Timeout: 50 * time.Millisecond, PoolSize: 10, LocalCounters: 10_000},
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
@@ -98,6 +101,9 @@ func TestLoadValues(t *testing.T) {
 		Ingest:          Ingest{BufferSize: 10_000, BatchSize: 500, BatchWait: 100 * time.Millisecond, StreamCap: 100_000},
 
 		PartitionInterval: time.Hour,
+
+		RateLimit: RateLimit{AuthRequests: 5, AuthWindow: 15 * time.Minute,
+			Timeout: 50 * time.Millisecond, PoolSize: 10, LocalCounters: 10_000},
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
