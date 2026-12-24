@@ -50,8 +50,8 @@ func partitionBounds(day time.Time) string {
 		day.Format(bound), day.AddDate(0, 0, 1).Format(bound))
 }
 
-// partitions returns the names of the partitions that exist.
-func (s *Store) partitions(ctx context.Context, queries *db.Queries) (map[string]bool, error) {
+// partitionNames returns the names of the partitions that exist.
+func partitionNames(ctx context.Context, queries *db.Queries) (map[string]bool, error) {
 	names, err := queries.ListPartitions(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list the partitions: %w", err)
@@ -126,13 +126,9 @@ func (l *PartitionLock) discard(ctx context.Context) {
 // every failure. It does not block the inserts.
 func (l *PartitionLock) CreatePartitions(ctx context.Context, now time.Time) (created []time.Time, err error) {
 	// Read after the lock, to see what the previous holder created.
-	names, err := db.New(l.conn).ListPartitions(ctx)
+	existing, err := partitionNames(ctx, db.New(l.conn))
 	if err != nil {
-		return nil, fmt.Errorf("list the partitions: %w", err)
-	}
-	existing := make(map[string]bool, len(names))
-	for _, name := range names {
-		existing[name] = true
+		return nil, err
 	}
 	today := day(now)
 	var failures []error
