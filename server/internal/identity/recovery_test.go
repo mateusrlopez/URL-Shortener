@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,6 +246,29 @@ func TestNoComputationForATokenThatDoesNotWork(t *testing.T) {
 	wantStatus(t, in.reset(t, token, newPassword), http.StatusServiceUnavailable)
 	in.clock.Set(issued.Add(time.Hour))
 	wantInvalidToken(t, in.reset(t, token, newPassword))
+}
+
+// AC-AUT-09: whether the token works is decided when it is consumed, so one
+// that expires while the new password is hashed does not set it.
+func TestRecoveryLinkThatExpiresDuringTheReset(t *testing.T) {
+	in := newInstance(t, nil)
+	in.signedUp(t, person)
+	link := in.recoveryToken(t, person)
+	hashes := in.text(t, passwordHashes)
+	// The first reading of the clock finds the token good, the later ones do not.
+	var readings atomic.Int32
+	in.module.now = func() time.Time {
+		if readings.Add(1) == 1 {
+			return issued
+		}
+		return issued.Add(recoveryTTL)
+	}
+
+	wantInvalidToken(t, in.reset(t, link, newPassword))
+
+	if got := in.text(t, passwordHashes); got != hashes {
+		t.Error("the password changed")
+	}
 }
 
 // sessionsOn logs in on both instances and refreshes one of the sessions.
