@@ -6,6 +6,7 @@ URL shortener rebuilt as a local scale lab: Go modular monolith, React SPA, Post
 
 - [Requirements](docs/requirements.md): acceptance criteria and out of scope
 - [Architecture](docs/architecture.md): modules, flows and failure behavior
+- [Design](docs/design.md): look and behavior of the web app, with its quality rules
 - [ADRs](docs/adr/): reasons behind the decisions
 - [Plan](docs/plan.md): slices, dependencies and path ownership
 

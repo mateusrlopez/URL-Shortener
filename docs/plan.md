@@ -1,6 +1,6 @@
 # Implementation plan
 
-Small slices, each fitting in one PR and leaving `master` working. Criteria are in [requirements.md](requirements.md), and the design is in [architecture.md](architecture.md).
+Small slices, each fitting in one PR and leaving `master` working. Criteria are in [requirements.md](requirements.md), the architecture is in [architecture.md](architecture.md), and the look of the web app is in [design.md](design.md).
 
 ## How to run a slice
 
@@ -234,16 +234,22 @@ The three slices can run in parallel, each in its own files.
 
 Can start from the contract, using simulated responses. Merging requires the real API.
 
+- [ ] **59 · Visual base**
+  - Goal: the theme, the font, the shared components and the layout defined in [design.md](design.md), with its provisional values settled by Mateus.
+  - Depends on: 05
+  - Owns: `web/src/ui/`, the provisional values in `docs/design.md`, `web/src/index.css`, the font and its license in `web/`, `web/index.html`, and `web/src/app/` for the look of the layout and of the existing pages
+  - Criteria: AC-WEB-06 (partial)
+  - Verify: each component works by keyboard and at 360 px, and the existing pages follow every quality rule of the design.
 - [ ] **60 · Accounts**
   - Goal: every account screen and automatic session refresh.
-  - Depends on: 05, 32
-  - Owns: `web/src/features/account/`, and `web/src/app/` for what the header shows by session
+  - Depends on: 32, 59
+  - Owns: `web/src/features/account/`, and `web/src/app/` for what the header shows by session and for leading to the login without one
   - Criteria: AC-WEB-01, AC-WEB-06 (partial)
   - Verify: every flow against the real API, including two open tabs.
 - [ ] **61 · Links**
   - Goal: create, copy, list and deactivate.
   - Depends on: 42, 60
-  - Owns: `web/src/features/links/`
+  - Owns: `web/src/features/links/`, and `web/src/app/` for replacing the home page with the links
   - Criteria: AC-WEB-02, AC-WEB-03, AC-WEB-06 (partial)
   - Verify: `409`, `429` and validation errors show clear messages.
 - [ ] **62 · Metrics**
