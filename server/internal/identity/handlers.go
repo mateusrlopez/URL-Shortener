@@ -19,6 +19,9 @@ import (
 // has an account, it changes nothing: an unverified account gets a new link,
 // and a verified one a notice.
 func (m *Module) SignUp(w http.ResponseWriter, r *http.Request) {
+	if m.limited(w, r, signUpRoute) {
+		return
+	}
 	var body struct {
 		Email    *string `json:"email"`
 		Password *string `json:"password"`
@@ -56,6 +59,9 @@ func (m *Module) SignUp(w http.ResponseWriter, r *http.Request) {
 // ResendVerification sends a new link to an unverified account, which cancels
 // the earlier ones.
 func (m *Module) ResendVerification(w http.ResponseWriter, r *http.Request) {
+	if m.limited(w, r, resendRoute) {
+		return
+	}
 	var body struct {
 		Email *string `json:"email"`
 	}
@@ -84,6 +90,9 @@ func (m *Module) ResendVerification(w http.ResponseWriter, r *http.Request) {
 
 // VerifyEmail consumes the token of a verification link.
 func (m *Module) VerifyEmail(w http.ResponseWriter, r *http.Request) {
+	if m.limited(w, r, verifyRoute) {
+		return
+	}
 	var body struct {
 		Token *string `json:"token"`
 	}
