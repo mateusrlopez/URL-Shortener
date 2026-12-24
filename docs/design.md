@@ -61,6 +61,7 @@ Built in slice 59, in `web/src/ui/`. A feature uses them instead of creating its
 |---|---|
 | Button | Main, secondary and danger, each with an in-progress state |
 | Field | Label, hint and error, linked to the input for screen readers |
+| Password field | A Field with a button that shows or hides what was typed, hidden at first. Used wherever a password is set or changed, not in the login |
 | Card | Groups a form or a list |
 | Status | Shape and name: filled dot for active, ring for expired, dash for deactivated |
 | Notice | Information, success or error, announced to screen readers |
@@ -77,6 +78,8 @@ Built in slice 59, in `web/src/ui/`. A feature uses them instead of creating its
 | `/login`, `/signup`, `/forgot-password` | One centered card each | 60 |
 | `/verify-email`, `/reset-password` | Opened from an email | 60 |
 | `/account` | Email, verification status and password change | 60 |
+
+Sign-up, reset and password change ask for the new password twice, and say next to the second field when they differ. Only the first is sent.
 
 There is no landing page. Without a session, `/`, `/links/{id}` and `/account` lead to the login, which returns to the requested page. The header shows the email, which opens `/account`, and the logout.
 
