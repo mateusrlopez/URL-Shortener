@@ -13,6 +13,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const describePartition = `-- name: DescribePartition :one
+SELECT
+    (c.relkind = 'r' AND NOT i.inhdetachpending)::boolean AS attached,
+    coalesce(pg_catalog.pg_get_expr(c.relpartbound, c.oid), '')::text AS bounds
+FROM pg_catalog.pg_inherits AS i
+JOIN pg_catalog.pg_class AS c ON c.oid = i.inhrelid
+JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+WHERE i.inhparent = 'access_events'::regclass
+    AND n.nspname = $1::text AND c.relname = $2::text
+`
+
+type DescribePartitionParams struct {
+	Schema string
+	Name   string
+}
+
+type DescribePartitionRow struct {
+	Attached bool
+	Bounds   string
+}
+
+// One partition, as DescribePartitions gives it: no row when the table is not a
+// partition of access_events anymore.
+func (q *Queries) DescribePartition(ctx context.Context, arg DescribePartitionParams) (DescribePartitionRow, error) {
+	row := q.db.QueryRow(ctx, describePartition, arg.Schema, arg.Name)
+	var i DescribePartitionRow
+	err := row.Scan(&i.Attached, &i.Bounds)
+	return i, err
+}
+
 const describePartitions = `-- name: DescribePartitions :many
 SELECT
     n.nspname::text AS schema,

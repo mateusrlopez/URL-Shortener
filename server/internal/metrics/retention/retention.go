@@ -18,6 +18,8 @@ const keep = 30 * 24 * time.Hour
 // The pace of the retries, and of the log. A run that fails, or finds another
 // instance working, is tried again after a wait that doubles. The log gets a
 // failure, and the partitions left alone, at most once every reportEvery.
+// Finding another instance at work is reported too once no run has completed for
+// reportEvery.
 const (
 	firstRetry  = time.Second
 	lastRetry   = 30 * time.Second
@@ -69,7 +71,11 @@ func start(ctx context.Context, work func(context.Context)) (stop func()) {
 // loop calls run until ctx is done.
 func (r *routine) loop(ctx context.Context, run func(context.Context) error) {
 	wait, failures, ready := firstRetry, 0, false
+	// incomplete is when the first run since the last completed one ended
+	// without completing.
+	var incomplete time.Time
 	for {
+		began := r.now()
 		err := run(ctx)
 		if ctx.Err() != nil {
 			return
@@ -79,20 +85,30 @@ func (r *routine) loop(ctx context.Context, run func(context.Context) error) {
 			if !ready || failures > 0 {
 				r.logger.Info("event partitions ready", "failed_attempts", failures)
 			}
-			wait, failures, ready = firstRetry, 0, true
+			wait, failures, ready, incomplete = firstRetry, 0, true, time.Time{}
 			pause = r.untilNext()
 		} else {
 			// Another instance at work is no failure. It is still tried again
-			// soon, in case that instance does not finish.
-			if !errors.Is(err, store.ErrPartitionsBusy) {
+			// soon, in case that instance does not finish, and reported if it
+			// goes on for long.
+			if incomplete.IsZero() {
+				incomplete = time.Now()
+			}
+			busy := errors.Is(err, store.ErrPartitionsBusy)
+			if !busy {
 				failures++
-				if time.Since(r.failureReported) >= reportEvery {
-					r.failureReported = time.Now()
-					r.logger.Warn("event partitions not up to date, retrying", "error", err, "failed_attempts", failures)
-				}
+			}
+			if (!busy || time.Since(incomplete) >= reportEvery) && time.Since(r.failureReported) >= reportEvery {
+				r.failureReported = time.Now()
+				r.logger.Warn("event partitions not up to date, retrying", "error", err, "failed_attempts", failures)
 			}
 			pause = min(wait, r.untilNext())
 			wait = min(2*wait, lastRetry)
+		}
+		// A run that began before midnight judged what had expired by the day
+		// before, and untilNext is already past the midnight it missed.
+		if !sameDay(began, r.now()) {
+			pause = 0
 		}
 		select {
 		case <-ctx.Done():
@@ -100,6 +116,11 @@ func (r *routine) loop(ctx context.Context, run func(context.Context) error) {
 		case <-time.After(pause):
 		}
 	}
+}
+
+// sameDay reports whether a and b are of the same UTC day.
+func sameDay(a, b time.Time) bool {
+	return a.UTC().Truncate(24 * time.Hour).Equal(b.UTC().Truncate(24 * time.Hour))
 }
 
 // untilNext is how long until the next run: the interval, or less if the UTC
@@ -134,16 +155,23 @@ func (r *routine) run(ctx context.Context) error {
 	failures := []error{createErr}
 	var removed []time.Time
 	var leftAlone []string
+	// Set once access_events cannot be locked: every other removal would wait
+	// for the same lock, and make the inserts wait each time.
+	locked := false
 	for _, partition := range partitions {
 		switch {
 		case partition.Day.IsZero():
 			leftAlone = append(leftAlone, partition.Name)
-		case expired(partition.Day, now):
-			if err := lock.DropPartition(ctx, partition); err != nil {
+		case !locked && expired(partition.Day, now):
+			dropped, err := lock.DropPartition(ctx, partition)
+			if err != nil {
 				failures = append(failures, err)
+				locked = errors.Is(err, store.ErrEventsLocked)
 				continue
 			}
-			removed = append(removed, partition.Day)
+			if dropped {
+				removed = append(removed, partition.Day)
+			}
 		}
 	}
 	if len(removed) > 0 {

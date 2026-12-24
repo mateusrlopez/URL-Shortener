@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/netip"
 	"slices"
@@ -450,6 +451,87 @@ func TestLongReadDoesNotBlockTheInserts(t *testing.T) {
 	}
 	e.mustRun(t)
 	e.wantPartitions(t, 0, 7)
+}
+
+// With many partitions expired and access_events in use, a run gives up once,
+// not once for each.
+func TestGivesUpOnceWhileTheTableIsInUse(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "UTC")
+	e.mustRun(t)
+	for offset := -50; offset < -30; offset++ {
+		e.addPartition(t, offset)
+	}
+	exec(t, e.pool, "CREATE TABLE access_events_old PARTITION OF access_events FOR VALUES FROM ('2019-01-01 00:00Z') TO ('2019-01-02 00:00Z')")
+	reader, err := e.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Rollback(context.Background()) }()
+	if _, err := reader.Exec(t.Context(), "SELECT count(*) FROM access_events"); err != nil {
+		t.Fatal(err)
+	}
+
+	err = e.run(t.Context())
+
+	if !errors.Is(err, store.ErrEventsLocked) {
+		t.Fatalf("run = %v, want ErrEventsLocked", err)
+	}
+	if n := strings.Count(err.Error(), "remove the partition"); n != 1 {
+		t.Errorf("%d attempts to remove, want 1: %v", n, err)
+	}
+	// What is left alone is still reported.
+	if !strings.Contains(e.log.String(), "access_events_old") {
+		t.Errorf("no line about the partition left alone:\n%s", e.log.String())
+	}
+	if err := reader.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.mustRun(t)
+	e.wantPartitions(t, 0, 7, "access_events_old")
+}
+
+// A lock on one partition alone does not keep the others from being removed.
+func TestOneLockedPartitionDoesNotStopTheRest(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "UTC")
+	e.mustRun(t)
+	e.addPartition(t, -40)
+	e.addPartition(t, -39)
+	reader, err := e.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Rollback(context.Background()) }()
+	// Reads the partition without going through access_events.
+	if _, err := reader.Exec(t.Context(), "SELECT count(*) FROM "+partitionOf(-40)); err != nil {
+		t.Fatal(err)
+	}
+
+	err = e.run(t.Context())
+
+	if err == nil || errors.Is(err, store.ErrEventsLocked) {
+		t.Errorf("run = %v, want a failure of one partition", err)
+	}
+	e.wantPartitions(t, 0, 7, partitionOf(-40))
+}
+
+// The line about what was left alone names a few and counts them all.
+func TestBoundsTheNamesLeftAlone(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "UTC")
+	for n := range namesReported + 2 {
+		exec(t, e.pool, fmt.Sprintf("CREATE TABLE access_events_x%02d PARTITION OF access_events "+
+			"FOR VALUES FROM ('2019-01-%02d 00:00Z') TO ('2019-01-%02d 00:00Z')", n, n+1, n+2))
+	}
+
+	e.mustRun(t)
+
+	log := e.log.String()
+	if !strings.Contains(log, "access_events_x09]") || strings.Contains(log, "access_events_x10") ||
+		!strings.Contains(log, "count=12") {
+		t.Errorf("want 10 names and a count of 12:\n%s", log)
+	}
 }
 
 // The removal waits for a lock for dropLockTimeout only.

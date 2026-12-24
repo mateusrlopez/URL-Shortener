@@ -19,6 +19,18 @@ JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
 WHERE i.inhparent = 'access_events'::regclass
 ORDER BY c.relname;
 
+-- One partition, as DescribePartitions gives it: no row when the table is not a
+-- partition of access_events anymore.
+-- name: DescribePartition :one
+SELECT
+    (c.relkind = 'r' AND NOT i.inhdetachpending)::boolean AS attached,
+    coalesce(pg_catalog.pg_get_expr(c.relpartbound, c.oid), '')::text AS bounds
+FROM pg_catalog.pg_inherits AS i
+JOIN pg_catalog.pg_class AS c ON c.oid = i.inhrelid
+JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+WHERE i.inhparent = 'access_events'::regclass
+    AND n.nspname = sqlc.arg(schema)::text AND c.relname = sqlc.arg(name)::text;
+
 -- Inserts the events that are not there yet and adds only those to the totals,
 -- in one statement and therefore in one transaction. It returns how many it
 -- inserted.

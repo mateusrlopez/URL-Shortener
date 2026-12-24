@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/store/internal/db"
@@ -23,6 +24,10 @@ const partitionLock = "metrics.access_events.partitions"
 // needs an ACCESS EXCLUSIVE lock on access_events, and while it waits for one,
 // behind a long read for instance, every insert queues behind it.
 const dropLockTimeout = "100ms"
+
+// lockNotAvailable is the error code of PostgreSQL for a lock that was not had
+// within lock_timeout.
+const lockNotAvailable = "55P03"
 
 // day is the start of the UTC day of t.
 func day(t time.Time) time.Time {
@@ -161,9 +166,7 @@ type Partition struct {
 func (l *PartitionLock) Partitions(ctx context.Context) ([]Partition, error) {
 	var partitions []Partition
 	err := pgx.BeginFunc(ctx, l.conn, func(tx pgx.Tx) error {
-		// The ranges are written in the time zone and the date style of the
-		// session.
-		if _, err := tx.Exec(ctx, "SELECT set_config('TimeZone', 'UTC', true), set_config('DateStyle', 'ISO', true)"); err != nil {
+		if err := writeRangesInUTC(ctx, tx); err != nil {
 			return err
 		}
 		rows, err := db.New(tx).DescribePartitions(ctx)
@@ -171,13 +174,9 @@ func (l *PartitionLock) Partitions(ctx context.Context) ([]Partition, error) {
 			return err
 		}
 		for _, row := range rows {
-			partition := Partition{Name: row.Name, schema: row.Schema}
-			digits, _ := strings.CutPrefix(row.Name, partitionPrefix)
-			of, err := time.Parse(partitionDay, digits)
-			if err == nil && row.Attached && partitionName(of) == row.Name && partitionBounds(of) == row.Bounds {
-				partition.Day = of
-			}
-			partitions = append(partitions, partition)
+			partitions = append(partitions, Partition{
+				Name: row.Name, schema: row.Schema, Day: dayOfPartition(row.Name, row.Attached, row.Bounds),
+			})
 		}
 		return nil
 	})
@@ -187,27 +186,81 @@ func (l *PartitionLock) Partitions(ctx context.Context) ([]Partition, error) {
 	return partitions, nil
 }
 
-// DropPartition removes a partition and its events. The totals stay. It takes
-// only a partition with a Day, as returned by Partitions.
+// writeRangesInUTC makes the catalog write the ranges as partitionBounds does,
+// until the transaction ends: they follow the time zone and the date style of
+// the session.
+func writeRangesInUTC(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, "SELECT set_config('TimeZone', 'UTC', true), set_config('DateStyle', 'ISO', true)")
+	return err
+}
+
+// dayOfPartition is the day of a partition that this package makes, and zero
+// for any other: see Partition.Day.
+func dayOfPartition(name string, attached bool, bounds string) time.Time {
+	digits, _ := strings.CutPrefix(name, partitionPrefix)
+	of, err := time.Parse(partitionDay, digits)
+	if err != nil || !attached || partitionName(of) != name || partitionBounds(of) != bounds {
+		return time.Time{}
+	}
+	return of
+}
+
+// ErrEventsLocked means that the lock of access_events, which every removal
+// needs, was not had within dropLockTimeout.
+var ErrEventsLocked = errors.New("access_events is in use")
+
+// DropPartition removes a partition and its events, and reports whether it did.
+// The totals stay. It takes only a partition with a Day, as returned by
+// Partitions, and leaves alone one that stopped being that partition since.
 //
 // It drops the table in one step, without detaching it first, so that no table
 // is ever left under the name of a partition. It gives up after dropLockTimeout
 // rather than make the inserts wait, and the caller tries again later.
-func (l *PartitionLock) DropPartition(ctx context.Context, partition Partition) error {
+//
+// access_events is locked first, the order of an insert, so that the two cannot
+// deadlock. ErrEventsLocked means that no other partition can be removed now
+// either.
+func (l *PartitionLock) DropPartition(ctx context.Context, partition Partition) (removed bool, err error) {
 	if partition.Day.IsZero() {
-		return fmt.Errorf("remove the partition %s: not a partition of a day", partition.Name)
+		return false, fmt.Errorf("remove the partition %s: not a partition of a day", partition.Name)
 	}
-	err := pgx.BeginFunc(ctx, l.conn, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, l.conn, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT set_config('lock_timeout', $1, true)", dropLockTimeout); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "DROP TABLE "+pgx.Identifier{partition.schema, partition.Name}.Sanitize())
-		return err
+		if _, err := tx.Exec(ctx, "LOCK TABLE ONLY access_events IN ACCESS EXCLUSIVE MODE"); err != nil {
+			var failed *pgconn.PgError
+			if errors.As(err, &failed) && failed.Code == lockNotAvailable {
+				return fmt.Errorf("%w: %w", ErrEventsLocked, err)
+			}
+			return err
+		}
+		// Read under the lock, which keeps it true until the drop.
+		if err := writeRangesInUTC(ctx, tx); err != nil {
+			return err
+		}
+		row, err := db.New(tx).DescribePartition(ctx, db.DescribePartitionParams{
+			Schema: partition.schema, Name: partition.Name,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !dayOfPartition(partition.Name, row.Attached, row.Bounds).Equal(partition.Day) {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, "DROP TABLE "+pgx.Identifier{partition.schema, partition.Name}.Sanitize()); err != nil {
+			return err
+		}
+		removed = true
+		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("remove the partition %s: %w", partition.Name, err)
+		return false, fmt.Errorf("remove the partition %s: %w", partition.Name, err)
 	}
-	return nil
+	return removed, nil
 }
 
 // createPartition makes the table apart and then attaches it. CREATE TABLE ...

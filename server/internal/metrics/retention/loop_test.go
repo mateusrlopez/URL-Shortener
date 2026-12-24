@@ -114,6 +114,70 @@ func TestBusyIsNotAFailure(t *testing.T) {
 	}
 }
 
+// AC-EVT-09: a run that began before midnight is followed by another at once,
+// which removes what expired meanwhile. After it, the interval holds again.
+func TestRunsAgainAfterARunAcrossMidnight(t *testing.T) {
+	const took = 50 * time.Millisecond
+	for name, first := range map[string]error{"completed": nil, "failed": errors.New("down")} {
+		t.Run(name, func(t *testing.T) {
+			at, _ := runs(t, time.Hour, 24*time.Hour-10*time.Millisecond, time.Hour+time.Second, func(n int) error {
+				if n == 1 {
+					time.Sleep(took)
+					return first
+				}
+				return nil
+			})
+
+			if want := []time.Duration{0, took, took + time.Hour}; !slices.Equal(at, want) {
+				t.Errorf("runs at %v, want %v", at, want)
+			}
+		})
+	}
+}
+
+// A retry does not wait past midnight.
+func TestRetriesAsTheDayEnds(t *testing.T) {
+	at, _ := runs(t, time.Hour, 24*time.Hour-10*time.Second, 30*time.Second, func(int) error {
+		return errors.New("down")
+	})
+
+	s := time.Second
+	if want := []time.Duration{0, s, 3 * s, 7 * s, 10 * s, 26 * s}; !slices.Equal(at, want) {
+		t.Errorf("runs at %v, want %v", at, want)
+	}
+}
+
+// A lock that stays busy, with no run completing, is reported once after 5
+// minutes and then every 5 minutes.
+func TestReportsALockThatStaysBusy(t *testing.T) {
+	busy := func(int) error { return store.ErrPartitionsBusy }
+	for during, want := range map[time.Duration]int{
+		4 * time.Minute:  0,
+		6 * time.Minute:  1,
+		12 * time.Minute: 2,
+	} {
+		_, log := runs(t, time.Hour, 0, during, busy)
+		if n := strings.Count(log, "retrying"); n != want {
+			t.Errorf("%d lines in %s of a busy lock, want %d:\n%s", n, during, want, log)
+		}
+	}
+}
+
+// A skip now and then stays silent, however long the instance has run: the 5
+// minutes start over with each completed run.
+func TestASkipIsSilent(t *testing.T) {
+	_, log := runs(t, time.Hour, 0, 5*time.Hour, func(n int) error {
+		if n%2 == 1 {
+			return store.ErrPartitionsBusy
+		}
+		return nil
+	})
+
+	if strings.Contains(log, "retrying") {
+		t.Errorf("log:\n%s", log)
+	}
+}
+
 // stop returns promptly from the wait between two runs.
 func TestStopWhileWaiting(t *testing.T) {
 	for _, result := range []error{nil, errors.New("down")} {
@@ -137,17 +201,19 @@ func TestStopWhileWaiting(t *testing.T) {
 func TestStopWaitsForTheWorkToEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
-		release := make(chan struct{})
-		running := true
+		look, release := make(chan struct{}), make(chan struct{})
+		var seen error
 		stop := start(ctx, func(ctx context.Context) {
+			<-look
+			seen = ctx.Err()
 			<-ctx.Done()
 			<-release
-			running = false
 		})
 		cancel()
+		look <- struct{}{}
 		synctest.Wait()
-		if !running {
-			t.Error("the work ended with the context of the caller")
+		if seen != nil {
+			t.Errorf("the work saw the context of the caller end: %v", seen)
 		}
 		stopped := false
 		go func() {
@@ -274,7 +340,7 @@ func TestRetriesUntilTheDatabaseReturns(t *testing.T) {
 	var n int
 	err := db.Pool.QueryRow(t.Context(),
 		"SELECT count(*) FROM pg_inherits WHERE inhparent = 'access_events'::regclass").Scan(&n)
-	if err != nil || n < 8 {
+	if err != nil || n != 8 {
 		t.Errorf("%d partitions, %v; want 8", n, err)
 	}
 }

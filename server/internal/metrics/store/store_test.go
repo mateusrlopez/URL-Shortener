@@ -665,11 +665,144 @@ func TestPartitionsTellsTheDaysByNameAndRange(t *testing.T) {
 					t.Errorf("%s: day %q, listed %v; want %q", name, of, listed, want)
 				}
 			}
-			if err := lock.DropPartition(t.Context(), Partition{Name: "access_events_old"}); err == nil {
+			if _, err := lock.DropPartition(t.Context(), Partition{Name: "access_events_old"}); err == nil {
 				t.Error("DropPartition took a partition that is not of a day")
 			}
 		})
 	}
+}
+
+// partitionOfDay is the partition of a day, as Partitions lists it.
+func partitionOfDay(t *testing.T, lock *PartitionLock, name string) Partition {
+	t.Helper()
+	partitions, err := lock.Partitions(t.Context())
+	if err != nil {
+		t.Fatalf("Partitions: %v", err)
+	}
+	for _, partition := range partitions {
+		if partition.Name == name && !partition.Day.IsZero() {
+			return partition
+		}
+	}
+	t.Fatalf("%s is not listed as a partition of a day", name)
+	return Partition{}
+}
+
+// AC-EVT-09: a table that stopped being the listed partition before its removal
+// is left alone.
+func TestDropPartitionChecksAgain(t *testing.T) {
+	t.Parallel()
+	name := partitionName(day(noon))
+	for change, statements := range map[string][]string{
+		"detached": {"ALTER TABLE access_events DETACH PARTITION " + name},
+		"attached with another range": {
+			"ALTER TABLE access_events DETACH PARTITION " + name,
+			"ALTER TABLE access_events ATTACH PARTITION " + name +
+				" FOR VALUES FROM ('2020-01-01 00:00Z') TO ('2020-01-02 00:00Z')",
+		},
+	} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			s, pool := newStore(t, "America/Sao_Paulo")
+			lock := lockOf(t, s)
+			listed := partitionOfDay(t, lock, name)
+			for _, statement := range statements {
+				exec(t, pool, statement)
+			}
+
+			removed, err := lock.DropPartition(t.Context(), listed)
+
+			if removed || err != nil {
+				t.Errorf("DropPartition = %v, %v; want it left alone", removed, err)
+			}
+			if !query[bool](t, pool, "SELECT to_regclass($1) IS NOT NULL", name) {
+				t.Errorf("%s was removed", name)
+			}
+		})
+	}
+}
+
+// A partition whose detach is under way is not one to remove.
+func TestPartitionBeingDetachedIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	s, pool := newStore(t, "UTC")
+	name := partitionName(day(noon))
+	lock := lockOf(t, s)
+	listed := partitionOfDay(t, lock, name)
+
+	// A read makes the second step of the detach time out, which leaves the
+	// partition pending.
+	reader, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Rollback(context.Background()) }()
+	if _, err := reader.Exec(t.Context(), "SELECT count(*) FROM access_events"); err != nil {
+		t.Fatal(err)
+	}
+	detacher, err := pool.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer detacher.Release()
+	if _, err := detacher.Exec(t.Context(), "SET lock_timeout = '100ms'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := detacher.Exec(t.Context(), "ALTER TABLE access_events DETACH PARTITION "+name+" CONCURRENTLY"); err == nil {
+		t.Fatal("the detach finished under a read")
+	}
+	if err := reader.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !query[bool](t, pool, "SELECT inhdetachpending FROM pg_inherits WHERE inhrelid = $1::regclass", name) {
+		t.Fatal("the detach is not pending")
+	}
+
+	if of, ok := days(t, lock)[name]; !ok || of != "" {
+		t.Errorf("day %q, listed %v; want it listed with no day", of, ok)
+	}
+	if removed, err := lock.DropPartition(t.Context(), listed); removed || err != nil {
+		t.Errorf("DropPartition = %v, %v; want it left alone", removed, err)
+	}
+}
+
+// A lock query that fails after the lock was taken does not give the connection
+// back with the lock held.
+func TestFailedLockQueryKeepsNoLock(t *testing.T) {
+	t.Parallel()
+	db := testkit.Postgres(t)
+	// Takes the lock and then fails, in place of the function of PostgreSQL.
+	exec(t, db.Pool, `CREATE FUNCTION public.pg_try_advisory_lock(bigint) RETURNS boolean LANGUAGE plpgsql AS $$
+		BEGIN
+			PERFORM pg_catalog.pg_try_advisory_lock($1);
+			RAISE 'broken on purpose';
+		END $$`)
+	config, err := pgxpool.ParseConfig(db.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.ConnConfig.RuntimeParams["search_path"] = "public, pg_catalog"
+	shadowed, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shadowed.Close()
+
+	if _, err := New(shadowed).LockPartitions(t.Context()); err == nil || !strings.Contains(err.Error(), "broken on purpose") {
+		t.Fatalf("LockPartitions = %v, want the failure of the query", err)
+	}
+
+	waitFor(t, "the lock", func() bool {
+		lock, err := New(db.Pool).LockPartitions(t.Context())
+		if errors.Is(err, ErrPartitionsBusy) {
+			return false
+		}
+		if err != nil {
+			t.Fatalf("LockPartitions: %v", err)
+		}
+		lock.Release(t.Context())
+		return true
+	})
 }
 
 // An insert that was under way when its partition was removed fails and stores
