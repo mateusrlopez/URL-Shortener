@@ -19,6 +19,10 @@ import (
 // eventSamples are all the series of the events.
 var eventSamples = []string{
 	"events_accepted_total", "events_published_total", "events_pending",
+	"events_stored_total", "events_duplicate_total",
+	`events_dropped_total{location="consumer",reason="malformed"}`,
+	`events_dropped_total{location="consumer",reason="no_partition"}`,
+	`events_dropped_total{location="consumer",reason="failed"}`,
 	`events_dropped_total{location="buffer",reason="full"}`,
 	`events_dropped_total{location="buffer",reason="closed"}`,
 	`events_dropped_total{location="buffer",reason="shutdown"}`,
@@ -97,7 +101,13 @@ func visit(t *testing.T, s *running, n int) (slowest time.Duration) {
 	return slowest
 }
 
-// publishing runs an instance with two links, a redis-state and ingest settings.
+// withoutConsumer leaves what is published in the stream, to be looked at.
+func withoutConsumer(a *app) {
+	a.startConsumer = func(context.Context) func(context.Context) { return func(context.Context) {} }
+}
+
+// publishing runs an instance with two links, a redis-state and ingest settings,
+// and no consumer.
 func publishing(t *testing.T, state string, ingest config.Ingest) *running {
 	t.Helper()
 	db, cache := testkit.Postgres(t), testkit.RedisCache(t)
@@ -106,7 +116,7 @@ func publishing(t *testing.T, state string, ingest config.Ingest) *running {
 	s := startConfig(t, config.Config{
 		Database: testDatabase(db.DSN), RedisCache: testRedis(cache.Addr), RedisState: testRedis(state),
 		Ingest: ingest, ShutdownTimeout: waitLimit,
-	}, nil)
+	}, withoutConsumer)
 	s.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return s
 }
@@ -126,7 +136,7 @@ func TestEventsArePublished(t *testing.T) {
 	visit(t, s, 20)
 
 	v := settledEvents(t, s)
-	if v[accepted] != 40 || v[published] != 40 || v[bufferFull] != 0 || v["events_pending"] != 40 {
+	if v[accepted] != 40 || v[published] != 40 || v[bufferFull] != 0 {
 		t.Errorf("metrics = %v, want 40 published", v)
 	}
 	if n := state.Client.XLen(t.Context(), stream.Key).Val(); n != 40 {
@@ -207,6 +217,7 @@ func TestShutdownPublishesTheVisitInFlight(t *testing.T) {
 		Database: testDatabase(db.DSN), RedisCache: testRedis(cache.Addr), RedisState: testRedis(state.Addr),
 		Ingest: fastIngest, ShutdownTimeout: waitLimit,
 	}, func(a *app) {
+		withoutConsumer(a)
 		next := a.public.Handler
 		a.public.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			close(arrived)
