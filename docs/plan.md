@@ -173,7 +173,7 @@ Sequential. Can run in parallel with phases A and B.
   - Owns: `server/internal/identity/`
   - Criteria: AC-AUT-03, AC-AUT-09, AC-AUT-10, AC-AUT-11, AC-AUT-13
   - Verify: old refresh tokens stop working after both flows, and logs contain no secrets.
-- [ ] **33 · Rate limit**
+- [x] **33 · Rate limit**
   - Goal: Redis limiter with a local fallback, applied to the authentication routes.
   - Depends on: 32
   - Owns: `server/internal/platform/ratelimit/`, the limited routes in `server/internal/identity/`, the limits and their settings in `server/internal/platform/config/` and `deploy/compose.yaml`, and the wiring in `server/cmd/server/`

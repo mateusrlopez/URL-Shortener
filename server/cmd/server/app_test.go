@@ -70,6 +70,13 @@ func build(t *testing.T, cfg config.Config) *app {
 	if cfg.PartitionInterval == 0 {
 		cfg.PartitionInterval = time.Hour
 	}
+	if cfg.RateLimit == (config.RateLimit{}) {
+		// A limit that only the tests of it reach.
+		cfg.RateLimit = config.RateLimit{
+			AuthRequests: 1000, AuthWindow: time.Minute,
+			Timeout: 50 * time.Millisecond, PoolSize: 2, LocalCounters: 100,
+		}
+	}
 	if cfg.AppURL == "" {
 		cfg.AppURL = "http://app.localhost:8080"
 	}
