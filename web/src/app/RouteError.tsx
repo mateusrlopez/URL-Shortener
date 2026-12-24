@@ -9,7 +9,7 @@ export function RouteError() {
   return (
     <div role="alert">
       <h1>Something went wrong</h1>
-      <p>{errorMessage(error)}</p>
+      <p className="text-danger">{errorMessage(error)}</p>
       {/* A full load, so that nothing of the broken state survives. */}
       <p className="mt-4">
         <a href="/">Go to the home page</a>
