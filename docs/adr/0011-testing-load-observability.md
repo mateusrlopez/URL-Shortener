@@ -11,7 +11,7 @@ Agents write both the code and the tests. An agent that misunderstands a require
 **Testing**
 - Integration first, with real PostgreSQL and Redis through testcontainers.
 - Unit tests only for pure logic, such as IP masking, validation and the circuit breaker.
-- Few end-to-end tests, with Playwright. Vitest for interface logic and components.
+- Few end-to-end tests, with Playwright, against the full environment. Each slice with screens brings one or two of its main flow, and the full journey comes at the end. Vitest for interface logic and components.
 - Each test of a criterion cites its ID.
 - The interface is linted with **ESLint**, and its components are tested with **Testing Library** on **jsdom**.
 
@@ -36,6 +36,7 @@ Agents write both the code and the tests. An agent that misunderstands a require
 ## Consequences
 
 - The suite depends on Docker and is slower.
+- CI also starts the full environment for the end-to-end tests, which makes it slower. In return, a slice that breaks an earlier screen is caught in its own PR.
 - k6 competes with the system for CPU. The report records requests that never started, to tell the generator's limit from the system's.
 - The laptop lowers its frequency as it heats up. Runs are only comparable on the same machine, plugged in and otherwise idle.
 - Without history, it is hard to investigate something that happened mid-test.
