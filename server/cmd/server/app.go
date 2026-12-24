@@ -89,8 +89,9 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 		managementDB: managementDB,
 		redisCache:   redisCache,
 		accounts:     accounts,
-		public:       httpserver.New(httpserver.Instrument(mux, logger, metrics), logger),
-		internal:     httpserver.New(internalMux, logger),
+		// Requests from another origin are refused before any route.
+		public:   httpserver.New(httpserver.Instrument(identity.RefuseOtherOrigins(mux), logger, metrics), logger),
+		internal: httpserver.New(internalMux, logger),
 	}, nil
 }
 

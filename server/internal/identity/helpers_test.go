@@ -264,7 +264,7 @@ func newInstanceWith(ctx context.Context, t testing.TB, dsn string, smtp *smtpSe
 		in.module.Close(done)
 	})
 
-	in.server = httptest.NewServer(httpserver.Instrument(mux, logger, observability.NewMetrics()))
+	in.server = httptest.NewServer(httpserver.Instrument(RefuseOtherOrigins(mux), logger, observability.NewMetrics()))
 	t.Cleanup(in.server.Close)
 	return in
 }
@@ -284,6 +284,7 @@ func (in *instance) send(t testing.TB, method, path, body string) response {
 		return response{}
 	}
 	req.Host = "app.localhost:8130"
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := in.server.Client().Do(req)
 	if err != nil {
 		t.Errorf("%s %s: %v", method, path, err)

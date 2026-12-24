@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -29,10 +30,17 @@ const (
 	maxPasswordLength = 128
 )
 
-// decode reads a JSON object into dst. On failure it has answered the request.
+// decode reads a JSON object into dst, from a body whose Content-Type is
+// application/json. On failure it has answered the request.
 // The generated types are not used: their email type rejects a bad address
 // while decoding, which would be a 400 instead of a 422.
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
+	// A form of another origin cannot send this type without asking first.
+	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil ||
+		mediaType != "application/json" {
+		writeInvalidRequest(w)
+		return false
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	// Invalid UTF-8 would be replaced while decoding, and so change a
 	// password without anyone knowing.
