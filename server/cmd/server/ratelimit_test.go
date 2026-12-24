@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -31,8 +32,17 @@ func TestInstancesLimitTheAuthenticationRoutes(t *testing.T) {
 	}
 	want := func(t *testing.T, a *app, status int) {
 		t.Helper()
-		if rec := logInFrom(a, "192.0.2.1"); rec.Code != status {
+		rec := logInFrom(a, "192.0.2.1")
+		if rec.Code != status {
 			t.Errorf("login = %d %s, want %d", rec.Code, rec.Body, status)
+		}
+		if status != http.StatusTooManyRequests {
+			return
+		}
+		// The window of the configuration, less what the test took.
+		seconds, err := strconv.Atoi(rec.Header().Get("Retry-After"))
+		if err != nil || seconds < 3500 || seconds > 3600 {
+			t.Errorf("Retry-After = %q, want close to 3600", rec.Header().Get("Retry-After"))
 		}
 	}
 	instance := func(t *testing.T, redisState string) *app {

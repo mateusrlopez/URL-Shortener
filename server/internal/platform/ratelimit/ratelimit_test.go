@@ -252,6 +252,99 @@ func TestClockAndExpirationOfRedis(t *testing.T) {
 	}
 }
 
+// A counter in Redis holds no more times than the limit, however long its
+// subject goes on.
+func TestRedisKeepsNoMoreThanTheLimit(t *testing.T) {
+	state := testkit.RedisState(t)
+	clk := &clock{now: time.Now()}
+	c := &redisCounter{client: client(t, state.Addr), now: clk.Now}
+	for range 4 {
+		for range 5 {
+			want(t, "within the limit", take(t, c, "k", rule), 0)
+		}
+		clk.advance(rule.Window)
+	}
+	if n, err := state.Client.LLen(t.Context(), "k").Result(); err != nil || n != 5 {
+		t.Errorf("recorded = %d, %v, want 5", n, err)
+	}
+}
+
+// sentTimes collects the time that each script call gives to Redis.
+type sentTimes struct {
+	mu   sync.Mutex
+	sent []any
+}
+
+func (*sentTimes) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (s *sentTimes) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		if name := cmd.Name(); name == "eval" || name == "evalsha" {
+			s.mu.Lock()
+			s.sent = append(s.sent, cmd.Args()[len(cmd.Args())-1])
+			s.mu.Unlock()
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func (*sentTimes) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return next
+}
+
+// The limiter of an instance sends no time of its own: the window is that of
+// the clock of Redis, the same for every instance.
+func TestLimiterLeavesTheClockToRedis(t *testing.T) {
+	c := client(t, testkit.RedisState(t).Addr)
+	var times sentTimes
+	c.AddHook(&times)
+	l := New(c, time.Second, 10, slog.New(slog.DiscardHandler))
+	l.Allow(t.Context(), rule, "login", "192.0.2.1")
+
+	times.mu.Lock()
+	defer times.mu.Unlock()
+	if len(times.sent) == 0 {
+		t.Fatal("no script was sent")
+	}
+	for _, sent := range times.sent {
+		if sent != "" {
+			t.Errorf("time sent to Redis = %v, want none", sent)
+		}
+	}
+}
+
+// A client that leaves does not move its request to memory, which would give it
+// a second allowance.
+func TestCanceledRequestCountsInRedis(t *testing.T) {
+	state := testkit.RedisState(t)
+	l := New(client(t, state.Addr), time.Second, 10, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, ok := l.Allow(ctx, rule, "login", "192.0.2.1"); !ok {
+		t.Error("refused")
+	}
+	n, err := state.Client.LLen(t.Context(), "ratelimit:v1:login:192.0.2.1").Result()
+	if err != nil || n != 1 {
+		t.Errorf("recorded in Redis = %d, %v, want 1", n, err)
+	}
+}
+
+// The counter discarded is the one whose last accepted request is the oldest,
+// not the one created first.
+func TestMemoryDiscardsTheLongestWithoutARequest(t *testing.T) {
+	two := Rule{Limit: 2, Window: time.Hour}
+	m := newMemory(3)
+	for _, key := range []string{"first", "second", "third", "first", "fourth"} {
+		want(t, key, take(t, m, key, two), 0)
+	}
+	if _, found := m.counters["first"]; !found {
+		t.Error("the counter that accepted last but one was discarded")
+	}
+	if _, found := m.counters["second"]; found {
+		t.Error("the counter longest without a request was kept")
+	}
+}
+
 // The memory holds no more than its capacity, and discards the counter whose
 // last accepted request is the oldest.
 func TestMemoryCapacity(t *testing.T) {
