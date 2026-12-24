@@ -77,7 +77,7 @@ func (s *Store) Insert(ctx context.Context, events []Event) (Result, error) {
 	if len(events) == 0 {
 		return Result{}, nil
 	}
-	partitions, err := s.partitions(ctx, s.queries)
+	partitions, err := partitionNames(ctx, s.queries)
 	if err != nil {
 		return Result{}, err
 	}

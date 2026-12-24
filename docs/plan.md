@@ -138,7 +138,7 @@ Sequential. Can run in parallel with phase C.
   - Owns: `server/internal/metrics/consume/`
   - Criteria: AC-EVT-04, AC-EVT-05, AC-EVT-06, AC-EVT-08
   - Verify: kill an instance mid-batch and compare events published with events stored.
-- [ ] **23 · Partitions and retention**
+- [x] **23 · Partitions and retention**
   - Goal: periodic creation and removal of partitions, guarded by an advisory lock.
   - Depends on: 20
   - Owns: `server/internal/metrics/retention/`, the partitions in `server/internal/metrics/store/`, whose lock and names the removal shares, the interval in `server/internal/platform/config/`, the wiring in `server/cmd/server/`, and the package comment of `server/internal/platform/postgres/` on where a module keeps its sqlc configuration

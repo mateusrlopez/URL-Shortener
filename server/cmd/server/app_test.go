@@ -67,6 +67,9 @@ func build(t *testing.T, cfg config.Config) *app {
 	if cfg.Ingest == (config.Ingest{}) {
 		cfg.Ingest = config.Ingest{BufferSize: 100, BatchSize: 10, BatchWait: 10 * time.Millisecond, StreamCap: 1000}
 	}
+	if cfg.PartitionInterval == 0 {
+		cfg.PartitionInterval = time.Hour
+	}
 	if cfg.AppURL == "" {
 		cfg.AppURL = "http://app.localhost:8080"
 	}

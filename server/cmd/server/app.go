@@ -16,6 +16,7 @@ import (
 	"github.com/mateusrlopez/URL-Shortener/server/internal/identity"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/ingest"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/retention"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/store"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/httpserver"
@@ -38,9 +39,9 @@ type app struct {
 	redirectDB   *pgxpool.Pool
 	managementDB *pgxpool.Pool
 
-	// eventsDB is the pool of the event storage, closed on shutdown. events
-	// creates its partitions in the background while the instance serves, until
-	// stopPartitions.
+	// eventsDB is the pool of the event storage, closed on shutdown. The
+	// partitions of events are created and removed in the background while the
+	// instance serves, until stopPartitions.
 	eventsDB       *pgxpool.Pool
 	events         *store.Store
 	stopPartitions func()
@@ -160,7 +161,7 @@ func (a *app) serve(ctx context.Context) error {
 	}
 
 	// Does not wait for the database, which may be down.
-	a.stopPartitions = a.events.CreatePartitionsInBackground(ctx, a.logger)
+	a.stopPartitions = retention.Start(ctx, a.events, a.cfg.PartitionInterval, a.logger)
 
 	a.readiness.Set(true)
 	start(a.internal, a.internalListener)

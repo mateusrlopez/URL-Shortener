@@ -58,6 +58,8 @@ func TestLoadDefaults(t *testing.T) {
 		JWTSecret:  NewSecret(jwtSecret),
 		RedisState: Redis{Addr: redisStateAddr, PoolSize: 10, Timeout: 500 * time.Millisecond},
 		Ingest:     Ingest{BufferSize: 10_000, BatchSize: 500, BatchWait: 100 * time.Millisecond, StreamCap: 100_000},
+
+		PartitionInterval: time.Hour,
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
@@ -94,6 +96,8 @@ func TestLoadValues(t *testing.T) {
 		JWTSecret:       NewSecret(jwtSecret),
 		RedisState:      Redis{Addr: redisStateAddr, PoolSize: 10, Timeout: 500 * time.Millisecond},
 		Ingest:          Ingest{BufferSize: 10_000, BatchSize: 500, BatchWait: 100 * time.Millisecond, StreamCap: 100_000},
+
+		PartitionInterval: time.Hour,
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)

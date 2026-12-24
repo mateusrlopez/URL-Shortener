@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/testkit"
 )
 
@@ -44,6 +45,43 @@ func TestTwoInstancesStartingCreateThePartitions(t *testing.T) {
 		if err := receive(t, s.done); err != nil {
 			t.Errorf("serve = %v, want nil", err)
 		}
+	}
+}
+
+// AC-EVT-09, AC-EVT-10: a running instance removes a partition that expired, at
+// the interval of its settings, and the totals stay.
+func TestRemovesExpiredPartitionsAtTheInterval(t *testing.T) {
+	db := testkit.Postgres(t)
+	startConfig(t, config.Config{
+		Database: testDatabase(db.DSN), ShutdownTimeout: waitLimit, PartitionInterval: time.Second,
+	}, nil)
+	waitPartitions(t, db.Pool)
+
+	// Made after the run at startup, so only a later one can remove it.
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -40)
+	name := "access_events_" + day.Format("20060102")
+	for _, statement := range []string{
+		"CREATE TABLE " + name + " PARTITION OF access_events FOR VALUES FROM ('" +
+			day.Format(time.RFC3339) + "') TO ('" + day.AddDate(0, 0, 1).Format(time.RFC3339) + "')",
+		"INSERT INTO link_totals (link_id, total, last_visit_at) VALUES (uuidv7(), 3, now())",
+	} {
+		if _, err := db.Pool.Exec(t.Context(), statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+
+	exists := true
+	for deadline := time.Now().Add(waitLimit); exists && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if err := db.Pool.QueryRow(t.Context(), "SELECT to_regclass($1) IS NOT NULL", name).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if exists {
+		t.Fatalf("%s is still there", name)
+	}
+	var total int
+	if err := db.Pool.QueryRow(t.Context(), "SELECT sum(total) FROM link_totals").Scan(&total); err != nil || total != 3 {
+		t.Errorf("totals = %d, %v; want 3", total, err)
 	}
 }
 
@@ -98,7 +136,7 @@ func TestShutdownWhileCreatingThePartitions(t *testing.T) {
 		t.Errorf("serve = %v, want nil", err)
 	}
 	stacks := make([]byte, 1<<20)
-	if stacks = stacks[:runtime.Stack(stacks, true)]; bytes.Contains(stacks, []byte("CreatePartitionsInBackground")) {
+	if stacks = stacks[:runtime.Stack(stacks, true)]; bytes.Contains(stacks, []byte("internal/metrics/retention.")) {
 		t.Error("the partitions are still being created after the shutdown")
 	}
 	// Opening a connection is given up after 5 s by itself.
