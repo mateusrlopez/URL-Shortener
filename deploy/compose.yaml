@@ -4,6 +4,8 @@
 #   COMPOSE_PROJECT_NAME  project name (default shortener-lab)
 #   NGINX_PORT            port of app.localhost and s.localhost (default 8080)
 #   MAILPIT_PORT          port of the Mailpit web interface (default 8025)
+#   RATE_LIMIT_AUTH_REQUESTS, RATE_LIMIT_AUTH_WINDOW
+#                         limit of the authentication routes (default 5 in 15m)
 #
 # Every credential here is a local development value, not a secret.
 
@@ -49,6 +51,15 @@ x-app: &app
     EVENT_CONSUMER_BATCH_WAIT: 500ms
     EVENT_CONSUMER_CLAIM_AFTER: 30s
     EVENT_CONSUMER_MAX_DELIVERIES: "5"
+    # The limit of each authentication route, per IP. The first two can be
+    # replaced from the shell or CI, for tests that send many requests from one
+    # address. The others: the time of a call to redis-state, the connections
+    # of the limiter, and the counters an instance holds while it is down.
+    RATE_LIMIT_AUTH_REQUESTS: ${RATE_LIMIT_AUTH_REQUESTS:-5}
+    RATE_LIMIT_AUTH_WINDOW: ${RATE_LIMIT_AUTH_WINDOW:-15m}
+    RATE_LIMIT_REDIS_TIMEOUT: 50ms
+    RATE_LIMIT_REDIS_POOL_SIZE: "10"
+    RATE_LIMIT_LOCAL_COUNTERS: "10000"
   # Longer than SHUTDOWN_TIMEOUT (15s by default).
   stop_grace_period: 20s
   depends_on:

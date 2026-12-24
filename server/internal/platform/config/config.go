@@ -49,6 +49,9 @@ type Config struct {
 	// PartitionInterval is how long between two runs of the routine that
 	// creates and removes the partitions of the events.
 	PartitionInterval time.Duration
+
+	// RateLimit is what limits the authentication routes.
+	RateLimit RateLimit
 }
 
 // Database holds the PostgreSQL settings.
@@ -237,6 +240,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.PartitionInterval = loadPartitionInterval(lookup, invalid)
 
 	cfg.Consumer = loadConsumer(lookup, invalid)
+
+	cfg.RateLimit = loadRateLimit(lookup, invalid)
 
 	if len(problems) > 0 {
 		return Config{}, &Error{Problems: problems}

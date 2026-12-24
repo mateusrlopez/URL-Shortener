@@ -173,7 +173,7 @@ Sequential. Can run in parallel with phases A and B.
   - Owns: `server/internal/identity/`
   - Criteria: AC-AUT-03, AC-AUT-09, AC-AUT-10, AC-AUT-11, AC-AUT-13
   - Verify: old refresh tokens stop working after both flows, and logs contain no secrets.
-- [ ] **33 · Rate limit**
+- [x] **33 · Rate limit**
   - Goal: Redis limiter with a local fallback, applied to the authentication routes.
   - Depends on: 32
   - Owns: `server/internal/platform/ratelimit/`, the limited routes in `server/internal/identity/`, the limits and their settings in `server/internal/platform/config/` and `deploy/compose.yaml`, and the wiring in `server/cmd/server/`
@@ -241,28 +241,28 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Criteria: AC-WEB-06 (partial)
   - Verify: each component works by keyboard and at 360 px, and the existing pages follow every quality rule of the design.
 - [ ] **60 · Accounts**
-  - Goal: every account screen and automatic session refresh.
+  - Goal: every account screen and automatic session refresh, with the setup of the end-to-end tests and the first one or two, of the main account flow.
   - Depends on: 32, 59
-  - Owns: `web/src/features/account/`, and `web/src/app/` for what the header shows by session and for leading to the login without one
+  - Owns: `web/src/features/account/`, `web/src/app/` for what the header shows by session and for leading to the login without one, and for the end-to-end tests: `web/e2e/`, Playwright in `web/package.json` and `web/package-lock.json`, its configuration and what the other web tools need to know about it in `web/`, the `e2e` target of the `Makefile` with its line in `AGENTS.md`, and their job in `.github/`
   - Criteria: AC-WEB-01, AC-WEB-06 (partial)
-  - Verify: every flow against the real API, including two open tabs.
+  - Verify: every flow against the real API, including two open tabs. The end-to-end tests run in CI against the full environment, and a broken account screen fails them.
 - [ ] **61 · Links**
-  - Goal: create, copy, list and deactivate.
+  - Goal: create, copy, list and deactivate, with one or two end-to-end tests of the main flow.
   - Depends on: 42, 60
-  - Owns: `web/src/features/links/`, and `web/src/app/` for replacing the home page with the links
+  - Owns: `web/src/features/links/`, `web/src/app/` for replacing the home page with the links, and its tests in `web/e2e/`
   - Criteria: AC-WEB-02, AC-WEB-03, AC-WEB-06 (partial)
   - Verify: `409`, `429` and validation errors show clear messages.
 - [ ] **62 · Metrics**
-  - Goal: summary, chart, rankings and event list.
+  - Goal: summary, chart, rankings and event list, with one or two end-to-end tests of the main flow.
   - Depends on: 50, 51, 52, 61
-  - Owns: `web/src/features/metrics/`, and `web/package.json` and `web/package-lock.json` for Recharts only
+  - Owns: `web/src/features/metrics/`, its tests in `web/e2e/`, and `web/package.json` and `web/package-lock.json` for Recharts only
   - Criteria: AC-WEB-04, AC-WEB-06
   - Verify: link with no visits, link with many visits, and a clear distinction between the total and the last 30 days.
 
 ## Phase G: Closing
 
 - [ ] **70 · End-to-end tests**
-  - Goal: Playwright from sign-up to a visit appearing on the dashboard, and the recovery flow.
+  - Goal: the full journey, from sign-up to a visit appearing on the dashboard, and the recovery flow, on the Playwright setup of slice 60.
   - Depends on: 43, 62
   - Owns: `web/e2e/`
   - Criteria: AC-WEB-01, AC-WEB-02, AC-WEB-04, AC-EVT-04

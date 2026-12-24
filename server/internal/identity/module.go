@@ -33,6 +33,9 @@ type Module struct {
 	mailer *mailer
 	outbox *outbox
 
+	// limiter limits the authentication routes.
+	limiter Limiter
+
 	// jwtSecret signs the access tokens.
 	jwtSecret config.Secret
 	// dummyHash is checked when there is no password to check.
@@ -45,9 +48,9 @@ var _ ServerInterface = (*Module)(nil)
 // appURL only, and starts the workers that send email. Close stops them.
 //
 // pool is the management pool. appURL, mail and jwtSecret are already validated
-// by the configuration.
+// by the configuration. limiter holds the limit of the authentication routes.
 func Register(ctx context.Context, mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger,
-	appURL string, mail config.Mail, jwtSecret config.Secret,
+	appURL string, mail config.Mail, jwtSecret config.Secret, limiter Limiter,
 ) *Module {
 	m := &Module{
 		pool:    pool,
@@ -57,6 +60,8 @@ func Register(ctx context.Context, mux *http.ServeMux, pool *pgxpool.Pool, logge
 		now:     time.Now,
 		hasher:  newHasher(),
 		mailer:  newMailer(mail),
+
+		limiter: limiter,
 
 		jwtSecret: jwtSecret,
 		dummyHash: newDummyHash(),

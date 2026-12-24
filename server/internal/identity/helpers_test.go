@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +24,8 @@ import (
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/observability"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/postgres"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/problem"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/ratelimit"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/redis"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/testkit"
 )
 
@@ -239,7 +242,7 @@ func newInstanceOn(t testing.TB, dsn string, smtp *smtpServer) *instance {
 
 // newInstanceWith registers the module with ctx, as the server does with the
 // context that a signal cancels.
-func newInstanceWith(ctx context.Context, t testing.TB, dsn string, smtp *smtpServer) *instance {
+func newInstanceWith(ctx context.Context, t testing.TB, dsn string, smtp *smtpServer, limiter ...Limiter) *instance {
 	t.Helper()
 	// The management pool, as the server creates it.
 	pool, err := postgres.NewPool(ctx, config.NewSecret(dsn),
@@ -255,7 +258,7 @@ func newInstanceWith(ctx context.Context, t testing.TB, dsn string, smtp *smtpSe
 	httpserver.RegisterHealth(mux, &httpserver.Readiness{})
 	in.module = Register(ctx, mux, pool, logger, appURL,
 		config.Mail{SMTPAddr: smtp.listener.Addr().String(), From: "no-reply@app.localhost"},
-		config.NewSecret(testJWTSecret))
+		config.NewSecret(testJWTSecret), limitOf(t, logger, limiter)) //nolint:contextcheck // The testkit bounds its own steps.
 	in.module.now = in.clock.Now
 	// Tests share the machine: no request gives up for lack of time.
 	in.module.hasher.wait = waitLimit
@@ -270,6 +273,18 @@ func newInstanceWith(ctx context.Context, t testing.TB, dsn string, smtp *smtpSe
 	in.server = httptest.NewServer(httpserver.Instrument(RefuseOtherOrigins(mux), logger, observability.NewMetrics()))
 	t.Cleanup(in.server.Close)
 	return in
+}
+
+// limitOf is the limiter of a test that gives one, and otherwise one that
+// counts in a real redis-state with a limit that no test reaches.
+func limitOf(t testing.TB, logger *slog.Logger, given []Limiter) Limiter {
+	t.Helper()
+	if len(given) > 0 {
+		return given[0]
+	}
+	client := redis.NewClient(config.Redis{Addr: testkit.RedisState(t).Addr, PoolSize: 5, Timeout: time.Second})
+	t.Cleanup(func() { _ = client.Close() })
+	return ratelimit.New(client, time.Second, 10_000, logger).With(ratelimit.Rule{Limit: 10_000, Window: time.Minute})
 }
 
 type response struct {
@@ -401,4 +416,11 @@ func (in *instance) noMoreEmail(t testing.TB) {
 		t.Errorf("unexpected email to %s: %q", msg.to, msg.data)
 	default:
 	}
+}
+
+// refusing refuses every request, with this wait.
+type refusing time.Duration
+
+func (r refusing) Allow(context.Context, string, string) (time.Duration, bool) {
+	return time.Duration(r), false
 }
