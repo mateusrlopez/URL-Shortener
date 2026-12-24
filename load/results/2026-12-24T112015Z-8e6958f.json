@@ -1,0 +1,348 @@
+{
+  "baseline": true,
+  "invalid": [],
+  "notBaseline": [],
+  "date": "2026-12-24T11:20:15Z",
+  "commit": {
+    "sha": "8e6958fe37475f0280ecde1115fda06992b185ff",
+    "dirty": false
+  },
+  "machine": {
+    "cpu": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+    "cores": 4,
+    "threads": 8,
+    "memoryGiB": 15.361099243164062,
+    "kernel": "6.18.71-1-lts",
+    "pluggedIn": true,
+    "governor": "powersave",
+    "platformProfile": "balanced",
+    "loadAverage": 1.34
+  },
+  "parameters": {
+    "rate": 5000,
+    "warmupSeconds": 30,
+    "durationSeconds": 300,
+    "virtualUsers": 500,
+    "links": 100000,
+    "sampleSeconds": 5,
+    "k6": "2.4.0"
+  },
+  "scenarios": {
+    "realistic": {
+      "scheduled": 1500000,
+      "started": 1499656,
+      "notStarted": 345,
+      "failed": 0,
+      "redirected": 1499656,
+      "redirectsPerSecond": 4998.8533333333335,
+      "requestsPerSecond": 4998.8533333333335,
+      "failureRate": 0.00022999984666676889,
+      "latencyMs": {
+        "p50": 0.2337615,
+        "p95": 0.93014125,
+        "p99": 5.821401799999957,
+        "max": 183.810337
+      },
+      "cacheHitRate": 0.6774446939831534,
+      "drops": null,
+      "errors": {},
+      "serverLatencyMs": {
+        "p50": 0.25777330409857313,
+        "p99": 2.119763373616151
+      },
+      "cpuSeconds": {
+        "nginx": 101.323594,
+        "app-1": 109.83492899999999,
+        "app-2": 110.18936099999999,
+        "postgres": 37.481030000000004,
+        "redis-cache": 35.975749,
+        "redis-state": 3.341285,
+        "mailpit": 3.2030200000000004,
+        "k6": 336.310175,
+        "Docker daemon and shims": 147.31
+      },
+      "machineCpuSeconds": 1013.4799999999996,
+      "intervalSeconds": 302.036550526,
+      "instances": [
+        {
+          "name": "app-1",
+          "requests": 749824,
+          "cache": {
+            "hits": 508234,
+            "misses": 241503,
+            "errors": 87,
+            "writeFailures": 9
+          },
+          "cpuSeconds": 107.13,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.16666666666666666,
+              "inUsePeak": 1,
+              "samples": 60,
+              "acquires": 241575,
+              "waited": 75,
+              "givenUp": 0,
+              "waitSeconds": 0.481002725
+            }
+          }
+        },
+        {
+          "name": "app-2",
+          "requests": 749832,
+          "cache": {
+            "hits": 507700,
+            "misses": 242110,
+            "errors": 22,
+            "writeFailures": 3
+          },
+          "cpuSeconds": 107.47999999999999,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.25,
+              "inUsePeak": 2,
+              "samples": 60,
+              "acquires": 242123,
+              "waited": 38,
+              "givenUp": 0,
+              "waitSeconds": 0.37596068299999996
+            }
+          }
+        }
+      ],
+      "targetMisses": [],
+      "problems": []
+    },
+    "single": {
+      "scheduled": 1500000,
+      "started": 1499977,
+      "notStarted": 24,
+      "failed": 0,
+      "redirected": 1499977,
+      "redirectsPerSecond": 4999.923333333333,
+      "requestsPerSecond": 4999.923333333333,
+      "failureRate": 0.000015999989333340444,
+      "latencyMs": {
+        "p50": 0.18440700000000002,
+        "p95": 0.5139721999999994,
+        "p99": 4.361175639999998,
+        "max": 178.43098899999998
+      },
+      "cacheHitRate": 0.9998119971172892,
+      "drops": null,
+      "errors": {},
+      "serverLatencyMs": {
+        "p50": 0.2529424402102355,
+        "p99": 0.7075618644067782
+      },
+      "cpuSeconds": {
+        "nginx": 93.72275199999999,
+        "app-1": 79.18637900000002,
+        "app-2": 79.421212,
+        "postgres": 3.0815589999999986,
+        "redis-cache": 25.945541000000006,
+        "redis-state": 3.194228,
+        "mailpit": 3.069707,
+        "k6": 300.855647,
+        "Docker daemon and shims": 137.87
+      },
+      "machineCpuSeconds": 849.04,
+      "intervalSeconds": 301.836874582,
+      "instances": [
+        {
+          "name": "app-1",
+          "requests": 749985,
+          "cache": {
+            "hits": 749867,
+            "misses": 64,
+            "errors": 54,
+            "writeFailures": 2
+          },
+          "cpuSeconds": 76.54,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 56,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            }
+          }
+        },
+        {
+          "name": "app-2",
+          "requests": 749992,
+          "cache": {
+            "hits": 749828,
+            "misses": 76,
+            "errors": 88,
+            "writeFailures": 0
+          },
+          "cpuSeconds": 76.78,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 53,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            }
+          }
+        }
+      ],
+      "problems": []
+    },
+    "norepeat": {
+      "scheduled": 1500000,
+      "started": 1499203,
+      "notStarted": 798,
+      "failed": 0,
+      "redirected": 1499203,
+      "redirectsPerSecond": 4997.343333333333,
+      "requestsPerSecond": 4997.343333333333,
+      "failureRate": 0.0005319996453335698,
+      "latencyMs": {
+        "p50": 0.424737,
+        "p95": 2.9417270999999974,
+        "p99": 13.182337299999984,
+        "max": 176.26603
+      },
+      "cacheHitRate": 0,
+      "drops": null,
+      "errors": {},
+      "serverLatencyMs": {
+        "p50": 0.28008329995456505,
+        "p99": 8.234893224360652
+      },
+      "cpuSeconds": {
+        "nginx": 114.25575800000001,
+        "app-1": 174.30916700000003,
+        "app-2": 174.69786100000002,
+        "postgres": 108.680656,
+        "redis-cache": 53.44240900000001,
+        "redis-state": 3.6827510000000014,
+        "mailpit": 3.4411439999999995,
+        "k6": 343.163369,
+        "Docker daemon and shims": 152.06000000000006
+      },
+      "machineCpuSeconds": 1307.54,
+      "intervalSeconds": 301.970357048,
+      "instances": [
+        {
+          "name": "app-1",
+          "requests": 749601,
+          "cache": {
+            "hits": 0,
+            "misses": 749269,
+            "errors": 332,
+            "writeFailures": 204
+          },
+          "cpuSeconds": 171.21999999999997,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.6166666666666667,
+              "inUsePeak": 5,
+              "samples": 60,
+              "acquires": 749601,
+              "waited": 4990,
+              "givenUp": 0,
+              "waitSeconds": 32.219387143
+            }
+          }
+        },
+        {
+          "name": "app-2",
+          "requests": 749602,
+          "cache": {
+            "hits": 0,
+            "misses": 749230,
+            "errors": 372,
+            "writeFailures": 190
+          },
+          "cpuSeconds": 171.60000000000002,
+          "pools": {
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.8333333333333334,
+              "inUsePeak": 6,
+              "samples": 60,
+              "acquires": 749602,
+              "waited": 4657,
+              "givenUp": 0,
+              "waitSeconds": 21.919688234
+            }
+          }
+        }
+      ],
+      "problems": []
+    }
+  }
+}
