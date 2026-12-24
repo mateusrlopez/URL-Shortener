@@ -6,12 +6,24 @@ import { button, empty, fakeApi, field, heading, openApp, problem } from './test
 const password = 'a-password-of-12'
 const difference = 'The passwords differ. Type the same one in both fields.'
 
+interface Screen {
+  path: string
+  title: string
+  session: 'none' | 'valid'
+  first: string
+  others: Record<string, string>
+  passwords: string[]
+  submit: string
+  route: string
+  body: object
+}
+
 // The three screens that set a password.
-const screens = [
+const screens: Screen[] = [
   {
     path: '/signup',
     title: 'Sign up',
-    session: 'none' as const,
+    session: 'none',
     first: 'Password',
     others: { Email: 'ana@example.com' },
     passwords: ['Password', 'Confirm password'],
@@ -22,9 +34,9 @@ const screens = [
   {
     path: '/reset-password#token=the-token',
     title: 'Choose a new password',
-    session: 'none' as const,
+    session: 'none',
     first: 'New password',
-    others: {} as Record<string, string>,
+    others: {},
     passwords: ['New password', 'Confirm password'],
     submit: 'Change password',
     route: 'POST /auth/password-reset',
@@ -33,7 +45,7 @@ const screens = [
   {
     path: '/account',
     title: 'Account',
-    session: 'valid' as const,
+    session: 'valid',
     first: 'New password',
     others: { 'Current password': 'the-current-one' },
     passwords: ['Current password', 'New password', 'Confirm password'],
