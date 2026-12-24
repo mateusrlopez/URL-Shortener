@@ -137,3 +137,28 @@ func TestShutdownWithAStuckConnection(t *testing.T) {
 		t.Errorf("serve = %v, want the connection still in use", err)
 	}
 }
+
+// Both pools of an instance are on the internal port, with the database down,
+// and stay there while the instance shuts down.
+func TestPoolMetricsAreExposed(t *testing.T) {
+	// Different sizes, so that the labels of the two pools cannot be swapped.
+	database := testDatabase(downDatabase)
+	database.Management.MaxConns = 3
+	s := startWith(t, database, waitLimit, nil)
+	code, body := get(t, s.client, s.metricURL+"/metrics")
+	if code != http.StatusOK {
+		t.Fatalf("GET /metrics = %d", code)
+	}
+	for _, sample := range []string{
+		`db_pool_max_connections{pool="redirect"} 2`,
+		`db_pool_max_connections{pool="management"} 3`,
+		`db_pool_acquires_total{pool="redirect"} 0`,
+	} {
+		if !strings.Contains(body, sample+"\n") {
+			t.Errorf("/metrics misses %s", sample)
+		}
+	}
+	if code, body := get(t, s.client, s.publicURL+"/metrics"); code != http.StatusNotFound || strings.Contains(body, "db_pool_") {
+		t.Errorf("GET /metrics on the public port = %d, want 404 without metrics", code)
+	}
+}

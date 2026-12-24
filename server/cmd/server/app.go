@@ -57,6 +57,8 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 	}
 
 	metrics := observability.NewMetrics()
+	metrics.RegisterPool("redirect", redirectDB)
+	metrics.RegisterPool("management", managementDB)
 	readiness := &httpserver.Readiness{}
 
 	mux := http.NewServeMux()

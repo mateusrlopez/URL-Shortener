@@ -19,7 +19,7 @@ URL shortener rebuilt as a local scale lab: Go modular monolith, React SPA, Post
 
 ## Commands
 
-`make check`, `make test`, `make up`, `make down`, `make generate` and `make seed` are available. The others are **planned**: each exists only after the slice shown.
+`make check`, `make test`, `make up`, `make down`, `make generate`, `make seed` and `make load` are available.
 
 | Command | Purpose | Slice |
 |---|---|---|

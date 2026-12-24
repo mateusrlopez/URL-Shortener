@@ -1,0 +1,27 @@
+# The load generator, on the network of the environment in deploy/compose.yaml.
+# load/run.js starts it, one container for each k6 run, under a project of its
+# own, so that `make down` and `make up` are not affected.
+
+services:
+  k6:
+    image: grafana/k6:2.4.0
+    networks: [environment]
+    # Only the scripts and the folder of the current run.
+    volumes:
+      - ./k6:/load/k6:ro
+      - ./lib:/load/lib:ro
+      - ${LOAD_OUT:?set by load/run.js}:/out
+    # The user who runs make, so that the output belongs to them.
+    user: ${LOAD_USER:?set by load/run.js}
+    working_dir: /out
+    # The CPU the container used is written after k6 ends.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - 'k6 "$$@"; status=$$?; cat /sys/fs/cgroup/cpu.stat > /out/cpu.stat; exit $$status'
+      - k6
+
+networks:
+  environment:
+    external: true
+    name: ${LOAD_NETWORK:?set by load/run.js}
