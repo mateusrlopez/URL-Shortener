@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"log/slog"
 	"math/rand/v2"
 	"net/netip"
@@ -386,8 +387,8 @@ func TestInsertWaitsForAPartitionOnItsWay(t *testing.T) {
 
 	result, err := s.Insert(t.Context(), []Event{event(1, 1), late})
 
-	if err == nil || result != (Result{}) {
-		t.Fatalf("Insert = %+v, %v; want an error", result, err)
+	if !errors.Is(err, ErrNoPartition) || result != (Result{}) {
+		t.Fatalf("Insert = %+v, %v; want ErrNoPartition", result, err)
 	}
 	if n := query[int](t, pool, "SELECT count(*) FROM access_events"); n != 0 {
 		t.Errorf("%d events stored, want none", n)
@@ -396,6 +397,65 @@ func TestInsertWaitsForAPartitionOnItsWay(t *testing.T) {
 		t.Fatal(err)
 	}
 	insert(t, s, Result{Inserted: 2}, event(1, 1), late)
+}
+
+// Today's partition is missing only until it is created, so its events are kept
+// for another delivery and never counted as dropped.
+func TestInsertWithoutTodaysPartition(t *testing.T) {
+	t.Parallel()
+	s, pool := newStore(t, "UTC")
+	exec(t, pool, "DROP TABLE "+partitionName(day(noon)))
+	yesterday := event(2, 1)
+	yesterday.At = noon.AddDate(0, 0, -1)
+
+	result, err := s.Insert(t.Context(), []Event{yesterday, event(1, 1)})
+
+	if !errors.Is(err, ErrNoPartition) || result != (Result{}) {
+		t.Fatalf("Insert = %+v, %v; want ErrNoPartition", result, err)
+	}
+	if n := query[int](t, pool, "SELECT count(*) FROM access_events"); n != 0 {
+		t.Errorf("%d events stored, want none", n)
+	}
+	if n := query[int](t, pool, "SELECT count(*) FROM link_totals"); n != 0 {
+		t.Errorf("%d totals stored, want none", n)
+	}
+}
+
+// A creation that fails halfway keeps neither the advisory lock nor its
+// connection, so that the next one, of any instance, goes through.
+func TestFailedCreationReleasesTheLock(t *testing.T) {
+	t.Parallel()
+	db := testkit.Postgres(t)
+	// A table that is not a partition, under the name of one.
+	taken := partitionName(day(noon).AddDate(0, 0, 3))
+	exec(t, db.Pool, "CREATE TABLE "+taken+" ()")
+	failing := New(db.Pool)
+	failing.now = func() time.Time { return noon }
+
+	if _, err := failing.CreatePartitions(t.Context()); err == nil {
+		t.Fatal("CreatePartitions over a taken name succeeded")
+	}
+
+	if n := db.Pool.Stat().AcquiredConns(); n != 0 {
+		t.Errorf("%d connections still held after the failure", n)
+	}
+	// Another pool, as another instance has, whose session cannot reenter a
+	// lock of the first.
+	other, err := pgxpool.New(t.Context(), db.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err := other.Exec(t.Context(), "DROP TABLE "+taken); err != nil {
+		t.Fatal(err)
+	}
+	next := New(other)
+	next.now = failing.now
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if created, err := next.CreatePartitions(ctx); err != nil || created != 8 {
+		t.Errorf("CreatePartitions = %d, %v; want 8", created, err)
+	}
 }
 
 func TestInsertEmptyBatch(t *testing.T) {

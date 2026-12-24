@@ -60,16 +60,19 @@ func New(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool, queries: db.New(pool), now: time.Now}
 }
 
-// errNoPartitionYet means that a day which should have a partition has none.
-var errNoPartitionYet = errors.New("the partition of a current day does not exist yet")
+// ErrNoPartition means that a day which should have a partition, from today to
+// daysAhead, has none yet. Insert stored nothing, and the fault is not in the
+// batch: the same batch is stored once the partition exists. The caller tells it
+// from other failures with errors.Is, delivers the batch again and does not
+// count that delivery toward the limit at which messages are dropped.
+var ErrNoPartition = errors.New("the partition of a current day does not exist yet")
 
 // Insert stores a batch and adds its new events to the totals of their links,
 // all or nothing. It is safe to deliver a batch again, also concurrently.
 //
 // Events of a day without a partition are left out and counted, see Result.
 // The exception is a day from today to daysAhead: its partition is on the way,
-// so Insert stores nothing and returns an error, for the batch to be delivered
-// again.
+// so Insert stores nothing and returns ErrNoPartition.
 func (s *Store) Insert(ctx context.Context, events []Event) (Result, error) {
 	if len(events) == 0 {
 		return Result{}, nil
@@ -99,7 +102,7 @@ func (s *Store) Insert(ctx context.Context, events []Event) (Result, error) {
 		at := event.At.UTC().Truncate(precision)
 		if of := day(at); !partitions[partitionName(of)] {
 			if !of.Before(first) && !of.After(last) {
-				return Result{}, fmt.Errorf("insert events: %w", errNoPartitionYet)
+				return Result{}, fmt.Errorf("insert events: %w", ErrNoPartition)
 			}
 			result.NoPartition++
 			continue

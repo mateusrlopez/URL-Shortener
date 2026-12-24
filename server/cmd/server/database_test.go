@@ -140,12 +140,13 @@ func TestShutdownWithAStuckConnection(t *testing.T) {
 	}
 }
 
-// Every pool of an instance are on the internal port, with the database down,
-// and stay there while the instance shuts down.
+// Every pool of an instance is on the internal port, with the database down,
+// and stays there while the instance shuts down.
 func TestPoolMetricsAreExposed(t *testing.T) {
-	// Different sizes, so that the labels of the two pools cannot be swapped.
+	// A size for each pool, so that a label on the wrong pool is noticed.
 	database := testDatabase(downDatabase)
 	database.Management.MaxConns = 3
+	database.Events.MaxConns = 4
 	s := startWith(t, database, waitLimit, nil)
 	code, body := get(t, s.client, s.metricURL+"/metrics")
 	if code != http.StatusOK {
@@ -155,7 +156,7 @@ func TestPoolMetricsAreExposed(t *testing.T) {
 		`db_pool_max_connections{pool="redirect"} 2`,
 		`db_pool_max_connections{pool="management"} 3`,
 		`db_pool_acquires_total{pool="redirect"} 0`,
-		`db_pool_max_connections{pool="events"} 2`,
+		`db_pool_max_connections{pool="events"} 4`,
 	} {
 		if !strings.Contains(body, sample+"\n") {
 			t.Errorf("/metrics misses %s", sample)
