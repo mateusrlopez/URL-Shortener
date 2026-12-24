@@ -31,7 +31,9 @@
 //
 // # Queries
 //
-// sqlc turns the SQL of a module into Go. Each module that has queries holds:
+// sqlc turns the SQL of a module into Go. Each module that has queries holds,
+// in internal/<module>/ or in one of its packages, internal/<module>/<package>/
+// (as metrics/store does, and then schema below is ../../../migrations):
 //
 //	internal/<module>/sqlc.yaml       its configuration, found by make generate
 //	internal/<module>/queries.sql     its queries

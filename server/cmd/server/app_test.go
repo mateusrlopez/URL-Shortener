@@ -61,6 +61,9 @@ func build(t *testing.T, cfg config.Config) *app {
 	if cfg.JWTSecret == (config.Secret{}) {
 		cfg.JWTSecret = config.NewSecret(testJWTSecret)
 	}
+	if cfg.PartitionInterval == 0 {
+		cfg.PartitionInterval = time.Hour
+	}
 	if cfg.AppURL == "" {
 		cfg.AppURL = "http://app.localhost:8080"
 	}

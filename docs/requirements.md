@@ -170,3 +170,5 @@ Nothing on this list may be implemented, not even partially. Adding an item requ
 - A new email link cancels the earlier ones just before it is sent. If sending fails, no link works until another one is requested. If two are requested almost at once, the last email to arrive may carry the canceled one.
 - Someone can sign up with another person's email and a password of their own. If the owner later verifies that account, that person can log in to it until the owner recovers the password.
 - Ended sessions and their refresh tokens, kept only as hashes, are never removed from the database.
+- Expired events are removed by the clock of each instance. One that is more than about 31 days ahead also removes current events.
+- The removal of expired events gives way to reads and vacuums of the same table, so it may take longer than 1 day while they last.

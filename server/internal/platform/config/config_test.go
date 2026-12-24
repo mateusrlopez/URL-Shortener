@@ -50,6 +50,8 @@ func TestLoadDefaults(t *testing.T) {
 		RedisCache: Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
 		Protection: Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100},
 		JWTSecret:  NewSecret(jwtSecret),
+
+		PartitionInterval: time.Hour,
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
@@ -84,6 +86,8 @@ func TestLoadValues(t *testing.T) {
 		RedisCache:      Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
 		Protection:      Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100},
 		JWTSecret:       NewSecret(jwtSecret),
+
+		PartitionInterval: time.Hour,
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
