@@ -15,7 +15,7 @@ func TestLoadIngestValues(t *testing.T) {
 		"REDIS_STATE_POOL_SIZE": "4",
 		"REDIS_STATE_TIMEOUT":   "200ms",
 		"EVENT_BUFFER_SIZE":     "1000000",
-		"EVENT_BATCH_SIZE":      "10000",
+		"EVENT_BATCH_SIZE":      "2000",
 		"EVENT_BATCH_WAIT":      "1s",
 		"EVENT_STREAM_CAP":      "1",
 	}))
@@ -25,7 +25,7 @@ func TestLoadIngestValues(t *testing.T) {
 	if want := (Redis{Addr: "[::1]:6381", PoolSize: 4, Timeout: 200 * time.Millisecond}); cfg.RedisState != want {
 		t.Errorf("RedisState = %+v, want %+v", cfg.RedisState, want)
 	}
-	want := Ingest{BufferSize: 1_000_000, BatchSize: 10_000, BatchWait: time.Second, StreamCap: 1}
+	want := Ingest{BufferSize: 1_000_000, BatchSize: 2_000, BatchWait: time.Second, StreamCap: 1}
 	if cfg.Ingest != want {
 		t.Errorf("Ingest = %+v, want %+v", cfg.Ingest, want)
 	}
@@ -46,7 +46,7 @@ func TestLoadRejectsIngestSettings(t *testing.T) {
 	tests := map[string][]string{
 		"REDIS_STATE_TIMEOUT": {"", "501ms", value},
 		"EVENT_BUFFER_SIZE":   {"", "0", "-1", "1.5", "1000001", value},
-		"EVENT_BATCH_SIZE":    {"", "0", "10001", value},
+		"EVENT_BATCH_SIZE":    {"", "0", "2001", value},
 		"EVENT_BATCH_WAIT":    {"", "0", "999us", "1001ms", "100", value},
 		"EVENT_STREAM_CAP":    {"", "0", "10000001", value},
 	}

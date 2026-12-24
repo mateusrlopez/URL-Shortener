@@ -18,10 +18,12 @@ type Ingest struct {
 }
 
 // The ranges. A batch is one script, which holds redis-state while it runs, and
-// an event has to show up in the metrics within 2 s (AC-EVT-04).
+// has to fit in one publishing call of 500 ms also with long headers: batches of
+// 10,000 such events mostly did not. An event has to show up in the metrics
+// within 2 s (AC-EVT-04).
 const (
 	maxBufferSize = 1_000_000
-	maxBatchSize  = 10_000
+	maxBatchSize  = 2_000
 	minBatchWait  = time.Millisecond
 	maxBatchWait  = time.Second
 	maxStreamCap  = 10_000_000
