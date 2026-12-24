@@ -12,3 +12,12 @@ var (
 	EncodeEntry = encodeEntry
 	DecodeEntry = decodeEntry
 )
+
+// SetBreakerClock replaces the time that measures the pause of the breaker.
+func (c *Cache) SetBreakerClock(now func() time.Time) { c.breaker.now = now }
+
+// TakePlace fills one place of the read limit, as a running read does.
+func (c *Cache) TakePlace() { c.places <- struct{}{} }
+
+// Errors that only the package sees otherwise.
+var ErrReadLimit = errReadLimit

@@ -39,14 +39,25 @@ const (
 type cached struct {
 	*redirect.Cache
 	metrics *observability.Metrics
+	client  *goredis.Client
 }
 
+// defaults is the protection of a server without settings of its own.
+var defaults = config.Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100}
+
 func newCache(t *testing.T, next redirect.Links, addr string, timeout time.Duration) cached {
+	t.Helper()
+	return newProtected(t, next, addr, timeout, defaults)
+}
+
+func newProtected(t *testing.T, next redirect.Links, addr string, timeout time.Duration,
+	protection config.Protection,
+) cached {
 	t.Helper()
 	client := redis.NewClient(config.Redis{Addr: addr, PoolSize: 20, Timeout: timeout})
 	t.Cleanup(func() { _ = client.Close() })
 	metrics := observability.NewMetrics()
-	return cached{redirect.NewCache(next, client, timeout, metrics), metrics}
+	return cached{redirect.NewCache(next, client, timeout, metrics, protection), metrics, client}
 }
 
 type counts struct{ hits, misses, errors, writeFailures int }
@@ -667,7 +678,11 @@ func TestRedisDownAndBack(t *testing.T) {
 	t.Parallel()
 	db, server := testkit.Postgres(t), testkit.DedicatedRedisCache(t)
 	linkstest.Insert(t, db.Pool, linkstest.Link{Key: "outage1"})
-	c := newCache(t, links.NewStore(redirectPool(t, db.DSN, 4)), server.Addr, standard)
+	// A breaker that stays closed, so that every request makes its calls: what
+	// it does in an outage is in protection_test.go.
+	unbroken := defaults
+	unbroken.BreakerFailures = 1000
+	c := newProtected(t, links.NewStore(redirectPool(t, db.DSN, 4)), server.Addr, standard, unbroken)
 	s := serve(t, c, time.Now)
 
 	asked := 0

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	goredis "github.com/redis/go-redis/v9"
 
@@ -66,6 +67,40 @@ func TestCacheIsWired(t *testing.T) {
 		}
 	}
 	samples(`cache_lookups_total{result="hit"} 1`, `cache_lookups_total{result="miss"} 1`)
+}
+
+// AC-OPS-08 (partial): the state of the circuit breaker, its changes, the
+// bypasses and the refused reads are shown from the start, and the state is
+// right when scraped with no traffic.
+func TestProtectionIsWired(t *testing.T) {
+	db := testkit.Postgres(t)
+	linkstest.Insert(t, db.Pool, linkstest.Link{Key: "wired03"})
+	a := startConfig(t, config.Config{
+		Database: testDatabase(db.DSN), RedisCache: testRedis(downRedis), ShutdownTimeout: waitLimit,
+		Protection: config.Protection{BreakerFailures: 2, BreakerPause: time.Minute, ReadLimit: 1},
+	}, nil)
+	samples := func(want ...string) {
+		t.Helper()
+		_, body := get(t, a.client, a.metricURL+"/metrics")
+		for _, sample := range want {
+			if !strings.Contains(body, sample+"\n") {
+				t.Errorf("/metrics misses %s", sample)
+			}
+		}
+	}
+	samples("cache_circuit_breaker_state 0", `cache_circuit_breaker_transitions_total{state="closed"} 0`,
+		`cache_circuit_breaker_transitions_total{state="open"} 0`,
+		`cache_circuit_breaker_transitions_total{state="half_open"} 0`,
+		"cache_bypasses_total 0", "redirect_reads_refused_total 0")
+
+	a.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	for range 3 {
+		if code, _ := get(t, a.client, a.publicURL+"/wired03"); code != http.StatusFound {
+			t.Errorf("status = %d, want 302", code)
+		}
+	}
+	samples("cache_circuit_breaker_state 1", `cache_circuit_breaker_transitions_total{state="open"} 1`,
+		"cache_bypasses_total 2", `cache_lookups_total{result="error"} 1`, "cache_write_failures_total 1")
 }
 
 // The instance starts, is ready and redirects with Redis down, and closes its
