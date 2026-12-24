@@ -6,8 +6,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -703,8 +706,9 @@ func TestClose(t *testing.T) {
 		defer cancel()
 		began := time.Now()
 		c.Close(ctx)
-		if took := time.Since(began); took > 1500*time.Millisecond {
-			t.Errorf("Close took %s", took)
+		// Time is left to the caller, to close the pools.
+		if took := time.Since(began); ctx.Err() != nil {
+			t.Errorf("Close took %s, the whole of its limit", took)
 		}
 		unlock()
 		if n := length(t, state.Client); n != 5 || pending(state.Client) != 5 {
@@ -776,6 +780,10 @@ func TestConsumersAndDeletedMessages(t *testing.T) {
 	}
 }
 
+type unknown struct{}
+
+func (*unknown) Error() string { return "secret" }
+
 // Only what the database says about the data counts toward a drop.
 func TestRefused(t *testing.T) {
 	for code, want := range map[string]bool{
@@ -791,6 +799,24 @@ func TestRefused(t *testing.T) {
 			t.Errorf("cause = %q", got)
 		}
 	}
+	for code, want := range map[string]bool{
+		"P0001": true, "XX000": true, "42P01": true, "25006": true, "40P01": true, "55P03": true,
+		"08006": false, "53100": false, "53300": false, "57014": false, "57P01": false, "58030": false,
+	} {
+		if got := answered(&pgconn.PgError{Code: code}); got != want {
+			t.Errorf("answered(%s) = %t, want %t", code, got, want)
+		}
+	}
+	if answered(context.DeadlineExceeded) || answered(store.ErrNoPartition) {
+		t.Error("an error that the database did not answer is answered")
+	}
+	wrapped := fmt.Errorf("insert events: %w", &strconv.NumError{Err: errors.New("secret")})
+	if got := cause(fmt.Errorf("x: %w", &unknown{})); got != "other error (*consume.unknown)" {
+		t.Errorf("cause = %q", got)
+	}
+	if got := cause(wrapped); strings.Contains(got, "secret") {
+		t.Errorf("cause = %q", got)
+	}
 	for _, err := range []error{
 		context.DeadlineExceeded, context.Canceled, store.ErrNoPartition, errors.New("conn closed"),
 	} {
@@ -800,5 +826,211 @@ func TestRefused(t *testing.T) {
 	}
 	if !refused(errPanic) {
 		t.Error("a panic is not refused")
+	}
+}
+
+// An error that the database answers, and that does not count toward a drop,
+// leaves its group pending and holds nothing back: not the other groups of the
+// batch, and not what is published after.
+func TestUnlistedErrorHoldsNothingBack(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t, testkit.Postgres(t))
+	d.trigger(t, "stuck", "RAISE EXCEPTION 'no';")
+	state := testkit.RedisState(t)
+	publish(t, state.Client, newEvents(5, nil))
+	// The group of the later day is stored first.
+	publish(t, state.Client, newEvents(1, func(e *store.Event) {
+		e.At, e.Referrer = e.At.AddDate(0, 0, 1), "stuck"
+	}))
+
+	cfg := quick()
+	cfg.ClaimAfter = 30 * time.Second
+	began := time.Now()
+	c := startConsumer(t, state.Addr, cfg, d.events)
+	waitFor(t, "the other group", func() bool { return c.m.read().stored == 5 })
+	publish(t, state.Client, newEvents(7, nil))
+	waitFor(t, "the new events", func() bool { return c.m.read().stored == 12 })
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("stored after %s", took)
+	}
+	if got := c.m.read(); got != (counts{stored: 12}) || pending(state.Client) != 1 || length(t, state.Client) != 1 {
+		t.Errorf("counts = %+v, %d pending", got, pending(state.Client))
+	}
+	if n := state.Client.HLen(t.Context(), failuresKey).Val(); n != 0 {
+		t.Errorf("%d counters of failures", n)
+	}
+	if !strings.Contains(c.logs.String(), "left pending") {
+		t.Errorf("log:\n%s", c.logs.String())
+	}
+}
+
+// proxy stands between a consumer and redis-state. It holds back every reply
+// that carries events for delay, or for ever if delay is zero.
+func proxy(t *testing.T, to string, delay time.Duration) (addr string, held <-chan struct{}) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signal, ended := make(chan struct{}, 1), make(chan struct{})
+	var mu sync.Mutex
+	var open []net.Conn
+	t.Cleanup(func() {
+		close(ended)
+		_ = listener.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, conn := range open {
+			_ = conn.Close()
+		}
+	})
+	go func() {
+		for {
+			client, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", to)
+			if err != nil {
+				_ = client.Close()
+				continue
+			}
+			mu.Lock()
+			open = append(open, client, server)
+			mu.Unlock()
+			go func() {
+				_, _ = io.Copy(server, client)
+				_ = server.Close()
+			}()
+			go func() {
+				defer func() { _ = client.Close() }()
+				buffer := make([]byte, 64<<10)
+				for {
+					n, err := server.Read(buffer)
+					if err != nil {
+						return
+					}
+					if bytes.Contains(buffer[:n], []byte(secretReferrer)) {
+						select {
+						case signal <- struct{}{}:
+						default:
+						}
+						if delay == 0 {
+							<-ended
+							return
+						}
+						time.Sleep(delay)
+					}
+					if _, err := client.Write(buffer[:n]); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return listener.Addr().String(), signal
+}
+
+// A reply that takes longer than the limit of a call is still waited for, so
+// that what it delivered does not wait for ClaimAfter.
+func TestWaitsForASlowDelivery(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t, testkit.Postgres(t))
+	state := testkit.RedisState(t)
+	addr, _ := proxy(t, state.Addr, 1500*time.Millisecond)
+	if err := state.Client.XGroupCreateMkStream(t.Context(), stream.Key, group, "0").Err(); err != nil {
+		t.Fatal(err)
+	}
+	publish(t, state.Client, newEvents(5, nil))
+
+	cfg := quick()
+	cfg.ClaimAfter = 30 * time.Second
+	began := time.Now()
+	c := startConsumer(t, addr, cfg, d.events)
+	drained(t, state.Client)
+	if took := time.Since(began); took > 10*time.Second {
+		t.Errorf("stored after %s", took)
+	}
+	waitFor(t, "the counts", func() bool { return c.m.read() == counts{stored: 5} })
+}
+
+// AC-OPS-07: a read that no reply comes to does not delay a shutdown.
+func TestCloseWhileAReadWaits(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t, testkit.Postgres(t))
+	state := testkit.RedisState(t)
+	addr, held := proxy(t, state.Addr, 0)
+	// The connection of the gauge is not one of those that stop answering.
+	publish(t, state.Client, newEvents(1, nil))
+	if err := state.Client.XGroupCreate(t.Context(), stream.Key, group, "0").Err(); err != nil {
+		t.Fatal(err)
+	}
+	c := prepare(t, addr, quick(), d.events)
+	c.start()
+	<-held
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	began := time.Now()
+	c.Close(ctx)
+	if took := time.Since(began); took > 2*time.Second {
+		t.Errorf("Close took %s", took)
+	}
+}
+
+// AC-EVT-06: two consumers that get the same bad messages count each drop once.
+func TestTwoConsumersCountADropOnce(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t, testkit.Postgres(t))
+	state := testkit.RedisState(t)
+	first, second := prepare(t, state.Addr, quick(), d.events), prepare(t, state.Addr, quick(), d.events)
+	publish(t, state.Client, newEvents(1, func(e *store.Event) { e.At = e.At.AddDate(0, 0, -40) }))
+	if err := state.Client.XAdd(t.Context(), &goredis.XAddArgs{Stream: stream.Key, Values: []any{"v", "9"}}).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.createGroup(); err != nil {
+		t.Fatal(err)
+	}
+	messages, err := first.read()
+	if err != nil || len(messages) != 2 {
+		t.Fatalf("read %d messages: %v", len(messages), err)
+	}
+
+	first.handle(messages, time.Now())
+	second.handle(messages, time.Now())
+	// A failure that comes after the message is gone leaves no counter.
+	second.failed(messages[0].ID, errPanic)
+
+	a, b := first.m.read(), second.m.read()
+	if a != (counts{malformed: 1, noPartition: 1}) || b != (counts{}) {
+		t.Errorf("counts = %+v and %+v", a, b)
+	}
+	drained(t, state.Client)
+}
+
+// A message that failed and then was stored leaves no counter behind.
+func TestFailedThenStored(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t, testkit.Postgres(t))
+	d.trigger(t, "once", "IF nextval('attempts') = 1 THEN RAISE check_violation; END IF;")
+	state := testkit.RedisState(t)
+	publish(t, state.Client, newEvents(1, func(e *store.Event) { e.Referrer = "once" }))
+	c := startConsumer(t, state.Addr, quick(), d.events)
+	waitFor(t, "the event", func() bool { return c.m.read().stored == 1 })
+	drained(t, state.Client)
+}
+
+// A message that makes the storage panic is dropped as any that fails, and the
+// log has where it panicked.
+func TestPanicInTheStorage(t *testing.T) {
+	t.Parallel()
+	state := testkit.RedisState(t)
+	publish(t, state.Client, newEvents(1, nil))
+	// A store without a pool panics.
+	c := startConsumer(t, state.Addr, quick(), store.New(nil))
+	waitFor(t, "the drop", func() bool { return c.m.read().failed == 1 })
+	drained(t, state.Client)
+	if log := c.logs.String(); !strings.Contains(log, `"stack":"goroutine`) {
+		t.Errorf("log:\n%s", log)
 	}
 }

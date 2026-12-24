@@ -3,6 +3,7 @@ package consume
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -22,7 +23,7 @@ const reportEvery = 10 * time.Second
 
 // report writes what goes wrong without a line for each batch: the first time
 // at once, and then at most one every reportEvery for each message, with the
-// number left out since the last.
+// number left out since the last. more are further attributes of the line.
 type report struct {
 	mu   sync.Mutex
 	seen map[string]*reported
@@ -33,7 +34,7 @@ type reported struct {
 	omitted int
 }
 
-func (r *report) log(ctx context.Context, logger *slog.Logger, msg, cause string) {
+func (r *report) log(ctx context.Context, logger *slog.Logger, msg, cause string, more ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.seen == nil {
@@ -49,7 +50,7 @@ func (r *report) log(ctx context.Context, logger *slog.Logger, msg, cause string
 		s.omitted++
 		return
 	}
-	logger.WarnContext(ctx, msg, "cause", cause, "omitted", s.omitted)
+	logger.WarnContext(ctx, msg, append([]any{"cause", cause, "omitted", s.omitted}, more...)...)
 	s.last, s.omitted = now, 0
 }
 
@@ -97,5 +98,9 @@ func cause(err error) string {
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return "connection closed"
 	}
-	return "other error"
+	// The type of the innermost error says what it was, without its text.
+	for errors.Unwrap(err) != nil {
+		err = errors.Unwrap(err)
+	}
+	return fmt.Sprintf("other error (%T)", err)
 }

@@ -2,6 +2,7 @@ package consume
 
 import (
 	"errors"
+	"runtime/debug"
 	"slices"
 	"time"
 
@@ -85,7 +86,9 @@ func (c *Consumer) dropMalformed(ids []string) {
 }
 
 // store inserts what is left of the batch. It returns an error when the
-// database is not available, and keeps in the batch what was not stored.
+// database is not available, and keeps in the batch what was not stored. A
+// group that gets any other error, which may be of that group alone, is left
+// pending for a later delivery, and the other groups are stored.
 //
 // A group that the database refuses is split in halves until the messages at
 // fault are alone, so that they do not take the others with them.
@@ -99,8 +102,10 @@ func (c *Consumer) store(b *batch) error {
 		switch {
 		case err == nil:
 			c.stored(entries, result)
-		case !refused(err):
+		case !refused(err) && !answered(err):
 			return err
+		case !refused(err):
+			c.failures.log(c.work, c.logger, "events not stored, left pending", cause(err))
 		case len(entries) > 1:
 			half := len(entries) / 2
 			b.groups[len(b.groups)-1] = entries[half:]
@@ -121,6 +126,9 @@ func (c *Consumer) insert(entries []entry) (result store.Result, err error) {
 	defer func() {
 		if recover() != nil {
 			err = errPanic
+			// Not the value, which may hold what the event had.
+			c.failures.log(c.work, c.logger, "the storage of events panicked", cause(err),
+				"stack", string(debug.Stack()))
 		}
 	}()
 	events := make([]store.Event, len(entries))
@@ -171,8 +179,8 @@ func (c *Consumer) failed(id string, cameOf error) {
 // refused reports whether err is the database saying that the data of the batch
 // cannot be stored. Only these errors count toward the drop of a message.
 // Anything else, such as a lost connection, a time limit, a pool with no free
-// connection, a shutdown, a missing partition or an error not listed here, is
-// tried again for as long as it takes.
+// connection, a shutdown, a missing partition or an error not listed here,
+// never drops a message.
 func refused(err error) bool {
 	if errors.Is(err, errPanic) {
 		return true
@@ -184,4 +192,16 @@ func refused(err error) bool {
 	// Cardinality violation, data exception, integrity constraint violation and
 	// program limit exceeded.
 	return slices.Contains([]string{"21", "22", "23", "54"}, reply.Code[:2])
+}
+
+// answered reports whether err came from a database that is there to answer:
+// an error of PostgreSQL other than those of a connection, of its resources,
+// of an operator, such as a time limit or a shutdown, or of its system.
+func answered(err error) bool {
+	var connect *pgconn.ConnectError
+	var reply *pgconn.PgError
+	if errors.As(err, &connect) || !errors.As(err, &reply) || len(reply.Code) != 5 {
+		return false
+	}
+	return !slices.Contains([]string{"08", "53", "57", "58"}, reply.Code[:2])
 }

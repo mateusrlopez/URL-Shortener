@@ -55,12 +55,20 @@ const (
 	pendingEvery = time.Second
 )
 
+// readLimit is how long a read or a claim waits for its reply. Redis delivers
+// the messages even when nobody waits for them anymore, and they would then
+// stay pending for ClaimAfter, so it waits out a stall of redis-state.
+const readLimit = 10 * time.Second
+
 // Consumer reads the stream and stores its events.
 type Consumer struct {
 	// client is its own, so that the consumer never takes a connection that the
 	// publisher waits for.
 	client  *goredis.Client
 	timeout time.Duration
+	// reader is for the reads and claims, which wait up to readLimit. A
+	// shutdown closes it, to end such a wait.
+	reader  *goredis.Client
 	cfg     config.Consumer
 	events  *store.Store
 	metrics Metrics
@@ -97,14 +105,19 @@ func newConsumer(ctx context.Context, redisState config.Redis, cfg config.Consum
 ) *Consumer {
 	// One connection for the loop and one for the gauge.
 	redisState.PoolSize = 2
+	reader := redisState
+	reader.PoolSize, reader.Timeout = 1, readLimit
 	c := &Consumer{
 		client: redis.NewClient(redisState), timeout: redisState.Timeout, cfg: cfg,
+		reader: redis.NewClient(reader),
 		events: events, metrics: metrics, logger: logger,
 		name: rand.Text(),
 		stop: make(chan struct{}), done: make(chan struct{}),
 		beforeAck: func() {},
 	}
 	c.work, c.cancelWork = context.WithCancel(context.WithoutCancel(ctx))
+	// A canceled context does not end a read that waits for its reply.
+	context.AfterFunc(c.work, c.closeReader)
 	return c
 }
 
@@ -124,6 +137,9 @@ func (c *Consumer) start() {
 func (c *Consumer) Close(ctx context.Context) {
 	c.close.Do(func() {
 		close(c.stop)
+		// A read in progress has the time of any other call to finish.
+		interrupt := time.AfterFunc(c.timeout, c.closeReader)
+		defer interrupt.Stop()
 		// Some of the time is left to the caller, to close the pools.
 		if deadline, ok := ctx.Deadline(); ok {
 			left := time.Until(deadline)
@@ -136,6 +152,9 @@ func (c *Consumer) Close(ctx context.Context) {
 		_ = c.client.Close()
 	})
 }
+
+// closeReader ends a read that waits for its reply.
+func (c *Consumer) closeReader() { _ = c.reader.Close() }
 
 func (c *Consumer) stopping() bool {
 	select {
@@ -156,7 +175,12 @@ func (c *Consumer) sleep(d time.Duration) bool {
 	}
 }
 
-// call bounds one call to redis-state.
+// readCall bounds one read or claim.
+func (c *Consumer) readCall() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(c.work, readLimit)
+}
+
+// call bounds one other call to redis-state.
 func (c *Consumer) call() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(c.work, c.timeout)
 }
@@ -177,7 +201,7 @@ func (c *Consumer) consume() {
 		// The stream or the group vanished, with a redis-state that was emptied.
 		if strings.HasPrefix(err.Error(), "NOGROUP") {
 			ready, cursor = false, firstID
-		} else {
+		} else if !c.stopping() {
 			c.failures.log(c.work, c.logger, msg, cause(err))
 		}
 		c.sleep(wait)
@@ -255,9 +279,9 @@ func (c *Consumer) createGroup() error {
 // read takes new messages, without blocking: a blocked read would hold up a
 // shutdown, and what it was answering would wait to be taken over.
 func (c *Consumer) read() ([]goredis.XMessage, error) {
-	ctx, cancel := c.call()
+	ctx, cancel := c.readCall()
 	defer cancel()
-	streams, err := c.client.XReadGroup(ctx, &goredis.XReadGroupArgs{
+	streams, err := c.reader.XReadGroup(ctx, &goredis.XReadGroupArgs{
 		Group: group, Consumer: c.name, Streams: []string{stream.Key, ">"},
 		Count: int64(c.cfg.BatchSize), Block: -1,
 	}).Result()
@@ -274,9 +298,9 @@ func (c *Consumer) read() ([]goredis.XMessage, error) {
 // claim takes over messages delivered at least ClaimAfter ago, its own ones
 // included. Redis forgets those that are not in the stream anymore.
 func (c *Consumer) claim(cursor string) ([]goredis.XMessage, string, error) {
-	ctx, cancel := c.call()
+	ctx, cancel := c.readCall()
 	defer cancel()
-	return c.client.XAutoClaim(ctx, &goredis.XAutoClaimArgs{
+	return c.reader.XAutoClaim(ctx, &goredis.XAutoClaimArgs{
 		Stream: stream.Key, Group: group, Consumer: c.name,
 		MinIdle: c.cfg.ClaimAfter, Start: cursor, Count: int64(c.cfg.BatchSize),
 	}).Result()
