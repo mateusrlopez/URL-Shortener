@@ -251,6 +251,42 @@ func TestFailedWritesOpenTheBreaker(t *testing.T) {
 	}
 }
 
+// A request that bypassed Redis and ends its read after the pause does not
+// probe with its write: the lookup of the next request does, and that request
+// then writes as usual.
+func TestWriteIsNeverTheProbe(t *testing.T) {
+	t.Parallel()
+	server := testkit.RedisCache(t)
+	var advance func(time.Duration)
+	var pass atomic.Bool
+	c := newCache(t, resolver(func(context.Context) (links.Target, error) {
+		if pass.Load() {
+			advance(time.Second)
+		}
+		return links.Target{Destination: "https://example.com/"}, nil
+	}), server.Addr, patient)
+	w := watch(c)
+	advance = c.frozen()
+	trip(t, c, w)
+
+	// The pause ends while this request, which bypassed, is reading.
+	pass.Store(true)
+	before := w.total()
+	if _, err := c.ResolveKey(t.Context(), "bypass0"); err != nil {
+		t.Fatal(err)
+	}
+	if n, state := w.total()-before, c.sample(t, stateSample); n != 0 || state != isOpen {
+		t.Errorf("%d calls, state %d: the write probed", n, state)
+	}
+	pass.Store(false)
+	if _, err := c.ResolveKey(t.Context(), "after01"); err != nil {
+		t.Fatal(err)
+	}
+	if gets, state := w.total()-before, c.sample(t, stateSample); gets != 2 || state != isClosed {
+		t.Errorf("%d calls, state %d, want the lookup and the write of the next request", gets, state)
+	}
+}
+
 // The probe is settled whatever happens to its request.
 func TestProbeNeverSticks(t *testing.T) {
 	t.Parallel()

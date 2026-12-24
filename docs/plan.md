@@ -109,7 +109,7 @@ Sequential. Can run in parallel with phase C.
   - Owns: `server/internal/redirect/`, `server/internal/platform/redis/`, the `redis-cache` settings in `server/internal/platform/config/` and `deploy/compose.yaml`, the cache metrics in `server/internal/platform/observability/`, the wiring in `server/cmd/server/`, `server/go.mod` and `server/go.sum` for `golang.org/x/sync`, and `load/` for the cache hit rate and the comparison with the baseline
   - Criteria: AC-RED-07, AC-RED-08, AC-RED-09, AC-OPS-03, AC-OPS-08 (partial), AC-LOD-05 (partial)
   - Verify: a slow database read does not extend the 5 s, and the report compares with the baseline (see [ADR 0003](adr/0003-link-cache.md)).
-- [ ] **13 · Circuit breaker and read limit**
+- [x] **13 · Circuit breaker and read limit**
   - Goal: continue without `redis-cache`, with controlled degradation.
   - Depends on: 12
   - Owns: `server/internal/redirect/`, the breaker and read limit settings in `server/internal/platform/config/` and `deploy/compose.yaml`, their metrics in `server/internal/platform/observability/`, and the wiring in `server/cmd/server/`
