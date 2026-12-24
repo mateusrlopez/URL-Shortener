@@ -135,9 +135,17 @@ func TestShutdownWhileCreatingThePartitions(t *testing.T) {
 	if err := receive(t, s.done); err != nil {
 		t.Errorf("serve = %v, want nil", err)
 	}
-	stacks := make([]byte, 1<<20)
-	if stacks = stacks[:runtime.Stack(stacks, true)]; bytes.Contains(stacks, []byte("internal/metrics/retention.")) {
-		t.Error("the partitions are still being created after the shutdown")
+	// The routine says that it is over as its last step, so its goroutine may
+	// still be there for an instant.
+	working := func() bool {
+		stacks := make([]byte, 1<<20)
+		return bytes.Contains(stacks[:runtime.Stack(stacks, true)], []byte("internal/metrics/retention."))
+	}
+	for deadline := time.Now().Add(time.Second); working(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Error("the partitions are still being created after the shutdown")
+			break
+		}
 	}
 	// Opening a connection is given up after 5 s by itself.
 	if elapsed := time.Since(began); elapsed > 4*time.Second {
