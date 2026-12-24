@@ -154,8 +154,10 @@ async function k6(script, out, env) {
   const summary = readOptional(path.join(out, 'summary.json'));
   // A script that throws still leaves k6 with status 0.
   if (failure || errors || !summary) {
-    const detail = errors || failure?.stderr?.trim() || 'it wrote no summary';
-    throw new Broken(`k6 failed running ${script}: ${detail.split('\n').slice(-5).join('\n')}`);
+    // What Compose says about the container is not the reason.
+    const said = (errors || failure?.stderr || '').split('\n').filter((line) => line.trim() && !/^\s*Container /.test(line));
+    const ended = failure ? `it ended with status ${failure.code ?? failure.signal}` : summary ? 'it logged an error' : 'it wrote no summary';
+    throw new Broken(`k6 failed running ${script}: ${[ended, ...said.slice(-5)].join('\n')}`);
   }
   const usage = /usage_usec (\d+)/.exec(readOptional(path.join(out, 'cpu.stat')) ?? '');
   return { summary: JSON.parse(summary), cpuSeconds: usage ? Number(usage[1]) / 1e6 : null };
@@ -265,7 +267,8 @@ async function measure(scenario, parameters, tmp) {
     machineCpuSeconds: after.machine - before.machine,
     intervalSeconds: (after.at - before.at) / 1000,
     logBytes: await logBytes(summary.started),
-    problems,
+    // An instance that restarted is seen both ways.
+    problems: [...new Set(problems)],
     ...(scenario === 'realistic' ? { misses: judge(summary, parameters.rate) } : {}),
   };
 }
