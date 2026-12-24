@@ -20,6 +20,7 @@ import (
 func serveHost(a *app, method, host, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Host = host
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	a.public.Handler.ServeHTTP(rec, req)
 	return rec
@@ -62,6 +63,29 @@ func TestIdentityRoutesAnswerOnTheApplicationHostOnly(t *testing.T) {
 			if contentType := rec.Header().Get("Content-Type"); rec.Code != want.status || contentType != want.contentType {
 				t.Errorf("GET %s%s = %d %s, want %d %s", host, path, rec.Code, contentType, want.status, want.contentType)
 			}
+		}
+	}
+}
+
+// AC-AUT-12: the instance refuses a request from another origin before any
+// route, and takes the port of the Host into account.
+func TestOtherOriginsAreRefused(t *testing.T) {
+	a := build(t, config.Config{})
+	t.Cleanup(func() { a.accounts.Close(t.Context()) })
+
+	for origin, want := range map[string]int{
+		"http://app.localhost:8080": http.StatusBadRequest,
+		"http://app.localhost:8081": http.StatusForbidden,
+		"http://s.localhost:8080":   http.StatusForbidden,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/signup", strings.NewReader("{"))
+		req.Host = "app.localhost:8080"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		a.public.Handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("Origin %s = %d %s, want %d", origin, rec.Code, rec.Body, want)
 		}
 	}
 }

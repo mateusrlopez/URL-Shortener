@@ -87,7 +87,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 
 	// Each module registers its routes here, in one line, with the pool it
 	// uses: redirectDB or managementDB.
-	accounts := identity.Register(ctx, mux, managementDB, logger, cfg.AppURL, cfg.Mail)
+	accounts := identity.Register(ctx, mux, managementDB, logger, cfg.AppURL, cfg.Mail, cfg.JWTSecret)
 	redisCache := redis.NewClient(cfg.RedisCache)
 	cache := redirect.NewCache(links.NewStore(redirectDB), redisCache, cfg.RedisCache.Timeout, metrics,
 		cfg.Protection, logger)
@@ -105,8 +105,9 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 		managementDB: managementDB,
 		redisCache:   redisCache,
 		accounts:     accounts,
-		public:       httpserver.New(httpserver.Instrument(mux, logger, metrics), logger),
-		internal:     httpserver.New(internalMux, logger),
+		// Requests from another origin are refused before any route.
+		public:   httpserver.New(httpserver.Instrument(identity.RefuseOtherOrigins(mux), logger, metrics), logger),
+		internal: httpserver.New(internalMux, logger),
 
 		eventsDB: eventsDB,
 		events:   store.New(eventsDB),
