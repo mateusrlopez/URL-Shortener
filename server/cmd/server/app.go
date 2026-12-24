@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/identity"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
@@ -17,6 +18,7 @@ import (
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/httpserver"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/observability"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/postgres"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/redis"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/redirect"
 )
 
@@ -32,6 +34,9 @@ type app struct {
 	// The connection pools, closed on shutdown.
 	redirectDB   *pgxpool.Pool
 	managementDB *pgxpool.Pool
+
+	// redisCache is the client of redis-cache, closed on shutdown.
+	redisCache *goredis.Client
 
 	// accounts is the identity module, which sends email in the background.
 	accounts *identity.Module
@@ -67,7 +72,9 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 	// Each module registers its routes here, in one line, with the pool it
 	// uses: redirectDB or managementDB.
 	accounts := identity.Register(ctx, mux, managementDB, logger, cfg.AppURL, cfg.Mail)
-	redirect.New(links.NewStore(redirectDB), logger, time.Now).Register(mux)
+	redisCache := redis.NewClient(cfg.RedisCache)
+	cache := redirect.NewCache(links.NewStore(redirectDB), redisCache, cfg.RedisCache.Timeout, metrics)
+	redirect.New(cache, logger, time.Now).Register(mux)
 
 	internalMux := http.NewServeMux()
 	internalMux.Handle("GET /metrics", metrics.Handler())
@@ -79,6 +86,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 		readiness:    readiness,
 		redirectDB:   redirectDB,
 		managementDB: managementDB,
+		redisCache:   redisCache,
 		accounts:     accounts,
 		public:       httpserver.New(httpserver.Instrument(mux, logger, metrics), logger),
 		internal:     httpserver.New(internalMux, logger),
@@ -150,15 +158,18 @@ func (a *app) shutdown(ctx context.Context) error {
 	// events, goes here, before the database is closed.
 	a.accounts.Close(ctx)
 
-	// 3. Close the database pools, which no request uses anymore. A connection
-	// that is not released is waited for only until the limit of step 2.
+	// 3. Close the Redis client and the database pools, which no request uses
+	// anymore. A read that every request abandoned ends by its own limit, and
+	// a connection that is not released is waited for only until the limit of
+	// step 2.
+	redisErr := a.redisCache.Close()
 	databaseErr := postgres.Close(ctx, a.redirectDB, a.managementDB)
 
 	// 4. Close the internal server last, so that metrics stay readable while
 	// requests drain. Nothing on it is worth waiting for.
 	internalErr := a.internal.Close()
 
-	if err := errors.Join(publicErr, databaseErr, internalErr); err != nil {
+	if err := errors.Join(publicErr, redisErr, databaseErr, internalErr); err != nil {
 		return err
 	}
 	a.logger.Info("shutdown complete")

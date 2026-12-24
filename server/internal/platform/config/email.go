@@ -61,7 +61,7 @@ func isPort(port string) bool {
 	return err == nil && n > 0
 }
 
-func isSMTPAddr(value string) bool {
+func isHostPort(value string) bool {
 	host, port, err := net.SplitHostPort(value)
 	return err == nil && host != "" && !strings.ContainsAny(host, " \r\n") && isPort(port)
 }

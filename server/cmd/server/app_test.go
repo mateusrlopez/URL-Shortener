@@ -20,6 +20,14 @@ import (
 // waitLimit only stops a broken test from hanging. No test waits for it.
 const waitLimit = 10 * time.Second
 
+// downRedis is a Redis that nothing listens for. A client only connects when a
+// command needs it, so most tests never notice.
+const downRedis = "127.0.0.1:1"
+
+func testRedis(addr string) config.Redis {
+	return config.Redis{Addr: addr, PoolSize: 2, Timeout: 500 * time.Millisecond}
+}
+
 type running struct {
 	app       *app
 	publicURL string
@@ -42,6 +50,9 @@ func build(t *testing.T, cfg config.Config) *app {
 	if cfg.Database == (config.Database{}) {
 		cfg.Database = testDatabase(downDatabase)
 	}
+	if cfg.RedisCache == (config.Redis{}) {
+		cfg.RedisCache = testRedis(downRedis)
+	}
 	if cfg.AppURL == "" {
 		cfg.AppURL = "http://app.localhost:8080"
 	}
@@ -55,12 +66,20 @@ func build(t *testing.T, cfg config.Config) *app {
 // startWith is start with a database of the test.
 func startWith(t *testing.T, database config.Database, shutdownTimeout time.Duration, register func(*app)) *running {
 	t.Helper()
-	a := build(t, config.Config{
-		HTTPAddr:        "127.0.0.1:0",
-		MetricsAddr:     "127.0.0.1:0",
-		ShutdownTimeout: shutdownTimeout,
-		Database:        database,
-	})
+	return startConfig(t, config.Config{Database: database, ShutdownTimeout: shutdownTimeout}, register)
+}
+
+// startWithRedis is startWith with a Redis of the test too.
+func startWithRedis(t *testing.T, database config.Database, redis config.Redis) *running {
+	t.Helper()
+	return startConfig(t, config.Config{Database: database, RedisCache: redis, ShutdownTimeout: waitLimit}, nil)
+}
+
+// startConfig runs an instance with cfg on free ports.
+func startConfig(t *testing.T, cfg config.Config, register func(*app)) *running {
+	t.Helper()
+	cfg.HTTPAddr, cfg.MetricsAddr = "127.0.0.1:0", "127.0.0.1:0"
+	a := build(t, cfg)
 	if register != nil {
 		register(a)
 	}
@@ -282,7 +301,7 @@ func TestShutdownGivesUpAfterTimeout(t *testing.T) {
 }
 
 func TestRunRefusesInvalidConfiguration(t *testing.T) {
-	// DATABASE_URL is missing, and is one of the three problems.
+	// DATABASE_URL and REDIS_CACHE_ADDR are missing, two of the four problems.
 	vars := map[string]string{"HTTP_ADDR": "secret-one", "SHUTDOWN_TIMEOUT": "secret-two"}
 	var out bytes.Buffer
 
@@ -301,8 +320,8 @@ func TestRunRefusesInvalidConfiguration(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &record); err != nil {
 		t.Fatalf("log is not one JSON record: %v: %s", err, &out)
 	}
-	if record.Level != "ERROR" || len(record.Problems) != 3 {
-		t.Errorf("record = %+v, want an ERROR with 3 problems", record)
+	if record.Level != "ERROR" || len(record.Problems) != 4 {
+		t.Errorf("record = %+v, want an ERROR with 4 problems", record)
 	}
 	if strings.Contains(out.String(), "secret") {
 		t.Errorf("log prints a value: %s", &out)

@@ -21,6 +21,8 @@ x-app: &app
     # Mailpit. The instances do not depend on it to start.
     SMTP_ADDR: mailpit:1025
     MAIL_FROM: no-reply@app.localhost
+    # The link cache. The instances do not depend on it to start.
+    REDIS_CACHE_ADDR: redis-cache:6379
   # Longer than SHUTDOWN_TIMEOUT (15s by default).
   stop_grace_period: 20s
   depends_on:

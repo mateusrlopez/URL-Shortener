@@ -51,15 +51,13 @@ func TestLoadRequiresHostUserAndDatabase(t *testing.T) {
 		"host=db user=user dbname=name",
 		"host=db port=5432 user=user password='a b' database=name sslmode=disable",
 	}
-	for _, env := range []string{"without PG variables", "with PG variables"} {
-		t.Run(env, func(t *testing.T) {
-			if env == "with PG variables" {
+	for _, mode := range []string{"without PG variables", "with PG variables"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "with PG variables" {
 				setPGVariables(t)
 			}
 			for _, value := range tests {
-				_, err := Load(func(name string) (string, bool) {
-					return value, name == "DATABASE_URL"
-				})
+				_, err := Load(env(map[string]string{"DATABASE_URL": value}))
 				var invalid *Error
 				if !errors.As(err, &invalid) {
 					t.Errorf("%q: error = %v, want *Error", value, err)
@@ -84,15 +82,13 @@ func TestLoadAcceptsDatabaseURL(t *testing.T) {
 		"postgres://user@/name?host=/var/run/postgresql",
 		"postgres:///?host=db&user=user&dbname=name",
 	}
-	for _, env := range []string{"without PG variables", "with PG variables"} {
-		t.Run(env, func(t *testing.T) {
-			if env == "with PG variables" {
+	for _, mode := range []string{"without PG variables", "with PG variables"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "with PG variables" {
 				setPGVariables(t)
 			}
 			for _, value := range tests {
-				cfg, err := Load(func(name string) (string, bool) {
-					return value, name == "DATABASE_URL"
-				})
+				cfg, err := Load(env(map[string]string{"DATABASE_URL": value}))
 				if err != nil {
 					t.Errorf("%q: %v", value, err)
 					continue

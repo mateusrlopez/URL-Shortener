@@ -8,9 +8,16 @@ import (
 	"time"
 )
 
+// redisAddr is the other variable without a default.
+const redisAddr = "redis-cache:6379"
+
+// env gives vars, and a REDIS_CACHE_ADDR when they have none.
 func env(vars map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
 		v, ok := vars[name]
+		if !ok && name == "REDIS_CACHE_ADDR" {
+			return redisAddr, true
+		}
 		return v, ok
 	}
 }
@@ -30,8 +37,9 @@ func TestLoadDefaults(t *testing.T) {
 			Redirect:   Pool{MaxConns: 10, Timeout: 500 * time.Millisecond},
 			Management: Pool{MaxConns: 10, Timeout: 5 * time.Second},
 		},
-		AppURL: "http://app.localhost:8080",
-		Mail:   Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
+		AppURL:     "http://app.localhost:8080",
+		Mail:       Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
+		RedisCache: Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
@@ -61,6 +69,7 @@ func TestLoadValues(t *testing.T) {
 		LogLevel:        slog.LevelDebug,
 		AppURL:          "http://app.localhost:8080",
 		Mail:            Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
+		RedisCache:      Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
