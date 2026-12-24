@@ -40,6 +40,7 @@ func TestLoadDefaults(t *testing.T) {
 		AppURL:     "http://app.localhost:8080",
 		Mail:       Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
 		RedisCache: Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
+		Protection: Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100},
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
@@ -70,6 +71,7 @@ func TestLoadValues(t *testing.T) {
 		AppURL:          "http://app.localhost:8080",
 		Mail:            Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
 		RedisCache:      Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
+		Protection:      Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100},
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)

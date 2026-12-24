@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
 )
 
 // cacheLifetime is how long what was read from the database may be served,
@@ -28,26 +30,46 @@ const (
 	aliasPrefix = "link:v1:alias:"
 )
 
-// CacheMetrics counts what happens to the cache. Every lookup is exactly one of
-// a hit, a miss or an error.
+// CacheMetrics counts what happens to the cache. Every lookup made is exactly
+// one of a hit, a miss or an error. One that the circuit breaker does not let
+// through is a bypass, and not a lookup.
 type CacheMetrics interface {
 	CacheHit()
 	CacheMiss()
 	CacheError()
 	CacheWriteFailed()
+	CacheBypassed()
+	ReadRefused()
+	breakerMetrics
 }
+
+// errReadLimit is why a read that found no free place was not made.
+var errReadLimit = errors.New("too many database reads at once")
+
+// errReadPanicked is in the error of a read that panicked.
+var errReadPanicked = errors.New("the read of a link panicked")
 
 // Cache is a Links that keeps in Redis what it reads from another, and merges
 // the identical reads that run at the same time in this process. Addresses that
 // no link has are not kept.
 //
 // A Redis that fails or is slow only costs its time limit: the link is read
-// from next, and a failed write fails nothing.
+// from next, and a failed write fails nothing. After enough failures in a row
+// the breaker stops the calls to Redis.
+//
+// The reads from next that run at the same time have a limit. A read over it is
+// not made, and does not wait.
 type Cache struct {
 	next    Links
 	client  *redis.Client
 	timeout time.Duration
 	metrics CacheMetrics
+	breaker *breaker
+	logger  *slog.Logger
+	// redisFailures reports why calls to Redis fail, at a bounded rate.
+	redisFailures report
+	// places holds one value for each read of next that is running.
+	places chan struct{}
 
 	reads singleflight.Group
 	// sequence orders the arrival of requests and the start of reads.
@@ -59,11 +81,16 @@ type Cache struct {
 }
 
 // NewCache returns a Cache in front of next. Each call to Redis takes at most
-// timeout.
-func NewCache(next Links, client *redis.Client, timeout time.Duration, metrics CacheMetrics) *Cache {
+// timeout. protection is what guards the database and Redis, see
+// config.Protection.
+func NewCache(next Links, client *redis.Client, timeout time.Duration, metrics CacheMetrics,
+	protection config.Protection, logger *slog.Logger,
+) *Cache {
 	return &Cache{
-		next: next, client: client, timeout: timeout, metrics: metrics,
-		now: time.Now, waiting: func() {},
+		next: next, client: client, timeout: timeout, metrics: metrics, logger: logger,
+		breaker: newBreaker(protection.BreakerFailures, protection.BreakerPause, metrics),
+		places:  make(chan struct{}, protection.ReadLimit),
+		now:     time.Now, waiting: func() {},
 	}
 }
 
@@ -144,11 +171,22 @@ func (c *Cache) resolve(ctx context.Context, name string, load loader) (links.Ta
 // left running.
 func (c *Cache) read(ctx context.Context, load loader) (r *read) {
 	r = &read{sequence: c.sequence.Add(1), started: c.now()}
+	// The place is taken and returned by the read itself, so requests that
+	// wait for it take none, and it is held until the read ends, whether or not
+	// anyone still waits.
+	select {
+	case c.places <- struct{}{}:
+		defer func() { <-c.places }()
+	default:
+		c.metrics.ReadRefused()
+		r.err = errReadLimit
+		return r
+	}
 	// singleflight would end the process on a panic here.
 	defer func() {
 		if recover() != nil {
 			// The panic value is left out: it may hold the address.
-			r.err = fmt.Errorf("the read of a link panicked:\n%s", debug.Stack())
+			r.err = fmt.Errorf("%w:\n%s", errReadPanicked, debug.Stack())
 		}
 	}()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resolveLimit)
@@ -159,19 +197,54 @@ func (c *Cache) read(ctx context.Context, load loader) (r *read) {
 
 // bounded is the context of one call to Redis. It ends at the limit of Redis or
 // at that of the request, whichever comes first, but not when the client
-// leaves, which would cost the connection and count as a failure of Redis.
-func (c *Cache) bounded(ctx context.Context) (context.Context, context.CancelFunc) {
+// leaves, which would cost the connection and count as a failure of Redis. cut
+// reports whether the limit of the request is the one that applies.
+func (c *Cache) bounded(ctx context.Context) (bounded context.Context, cancel context.CancelFunc, cut bool) {
 	deadline := time.Now().Add(c.timeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
+		deadline, cut = d, true
 	}
-	return context.WithDeadline(context.WithoutCancel(ctx), deadline)
+	bounded, cancel = context.WithDeadline(context.WithoutCancel(ctx), deadline)
+	return bounded, cancel, cut
+}
+
+// classify says what the result of a call made with ctx tells about Redis.
+func classify(ctx context.Context, cut bool, err error) outcome {
+	if err == nil || errors.Is(err, redis.Nil) || redis.HasErrorPrefix(err, "WRONGTYPE") {
+		return succeeded
+	}
+	// An error reply is an answer of Redis, however late.
+	var reply redis.Error
+	if deadline, ok := ctx.Deadline(); cut && ok && !errors.As(err, &reply) && !time.Now().Before(deadline) {
+		return unknown
+	}
+	return failed
+}
+
+// failure reports a call that counts as a failure of Redis. The redirect still
+// works, so it is a warning.
+func (c *Cache) failure(ctx context.Context, result outcome, call string, err error) {
+	if result == failed {
+		c.redisFailures.logAt(ctx, c.logger, slog.LevelWarn, "redis-cache call failed",
+			"call", call, "cause", cause(err))
+	}
 }
 
 func (c *Cache) lookup(ctx context.Context, name string) (links.Target, bool) {
-	ctx, cancel := c.bounded(ctx)
+	permit, ok := c.breaker.allow(true)
+	if !ok {
+		c.metrics.CacheBypassed()
+		return links.Target{}, false
+	}
+	// Deferred, so that a probe is settled whatever happens to it.
+	result := failed
+	defer func() { c.breaker.settle(permit, result) }()
+
+	call, cancel, cut := c.bounded(ctx)
 	defer cancel()
-	value, err := c.client.Get(ctx, name).Bytes()
+	value, err := c.client.Get(call, name).Bytes()
+	result = classify(call, cut, err)
+	c.failure(ctx, result, "get", err)
 	switch {
 	case err == nil:
 		// Redis removes an entry at its end by its own clock. This clock is
@@ -193,14 +266,26 @@ func (c *Cache) lookup(ctx context.Context, name string) (links.Target, bool) {
 // Redis late, even after this side gave up, cannot make it last longer. The end
 // comes from the wall clock of this process and Redis judges it by its own, so
 // the two must agree: in the local environment they are the same clock.
+//
+// A write is never the probe of the breaker: the lookup of the next request is.
+// The request whose lookup closed the breaker writes as usual.
 func (c *Cache) store(ctx context.Context, name string, target links.Target, end time.Time) {
 	if !c.now().Before(end) {
 		return
 	}
-	ctx, cancel := c.bounded(ctx)
+	permit, ok := c.breaker.allow(false)
+	if !ok {
+		return
+	}
+	result := failed
+	defer func() { c.breaker.settle(permit, result) }()
+
+	call, cancel, cut := c.bounded(ctx)
 	defer cancel()
 	// UnixMilli rounds down, never past the end.
-	err := c.client.Do(ctx, "SET", name, encodeEntry(target, end), "PXAT", end.UnixMilli()).Err()
+	err := c.client.Do(call, "SET", name, encodeEntry(target, end), "PXAT", end.UnixMilli()).Err()
+	result = classify(call, cut, err)
+	c.failure(ctx, result, "set", err)
 	if err != nil {
 		c.metrics.CacheWriteFailed()
 	}

@@ -53,6 +53,9 @@ func build(t *testing.T, cfg config.Config) *app {
 	if cfg.RedisCache == (config.Redis{}) {
 		cfg.RedisCache = testRedis(downRedis)
 	}
+	if cfg.Protection == (config.Protection{}) {
+		cfg.Protection = config.Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100}
+	}
 	if cfg.AppURL == "" {
 		cfg.AppURL = "http://app.localhost:8080"
 	}

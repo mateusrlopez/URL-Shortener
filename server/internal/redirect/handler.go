@@ -33,6 +33,9 @@ type Handler struct {
 	links  Links
 	logger *slog.Logger
 	now    func() time.Time
+
+	// The causes of failed requests, each reported at a bounded rate.
+	unresolved, panicked, unsendable report
 }
 
 // New returns a Handler that reads links from resolver and the time from now,
@@ -90,8 +93,15 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request,
 		writePage(w, notFoundPage)
 	case err != nil && r.Context().Err() != nil:
 		w.WriteHeader(statusClientClosed)
+	case errors.Is(err, errReadLimit):
+		// Counted in the metrics.
+		writePage(w, unavailablePage)
+	case errors.Is(err, errReadPanicked):
+		// Apart, so that an outage does not hide a defect.
+		h.panicked.log(r.Context(), h.logger, "link not resolved", "error", err)
+		writePage(w, unavailablePage)
 	case err != nil:
-		h.logger.ErrorContext(r.Context(), "link not resolved", "error", err)
+		h.unresolved.log(r.Context(), h.logger, "link not resolved", "error", err)
 		writePage(w, unavailablePage)
 	default:
 		h.answer(w, r, target)
@@ -110,7 +120,7 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, target links.Ta
 	case target.DeactivatedAt != nil:
 		writePage(w, deactivatedPage)
 	case !fitsHeader(target.Destination):
-		h.logger.ErrorContext(r.Context(), "stored destination cannot be sent in a header")
+		h.unsendable.log(r.Context(), h.logger, "stored destination cannot be sent in a header")
 		writePage(w, unavailablePage)
 	default:
 		// Set by hand: http.Redirect rewrites some destinations.

@@ -73,7 +73,8 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 	// uses: redirectDB or managementDB.
 	accounts := identity.Register(ctx, mux, managementDB, logger, cfg.AppURL, cfg.Mail)
 	redisCache := redis.NewClient(cfg.RedisCache)
-	cache := redirect.NewCache(links.NewStore(redirectDB), redisCache, cfg.RedisCache.Timeout, metrics)
+	cache := redirect.NewCache(links.NewStore(redirectDB), redisCache, cfg.RedisCache.Timeout, metrics,
+		cfg.Protection, logger)
 	redirect.New(cache, logger, time.Now).Register(mux)
 
 	internalMux := http.NewServeMux()
