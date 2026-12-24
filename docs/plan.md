@@ -129,8 +129,8 @@ Sequential. Can run in parallel with phase C.
 - [ ] **21 · Buffer and publishing**
   - Goal: capture on redirect, bounded buffer, and capped batch publishing.
   - Depends on: 13
-  - Owns: `server/internal/metrics/ingest/`, capture point in `redirect`
-  - Criteria: AC-EVT-01, AC-EVT-03, AC-EVT-06 (partial), AC-EVT-07, AC-OPS-04, AC-OPS-07
+  - Owns: `server/internal/metrics/ingest/`, `server/internal/metrics/stream/` for the format of a message, both written and read there so that slice 22 uses the same code, the capture point in `server/internal/redirect/`, the `redis-state`, buffer and batch settings in `server/internal/platform/config/` and `deploy/compose.yaml`, the memory limit of `redis-state` in `deploy/compose.yaml`, the event metrics in `server/internal/platform/observability/`, the wiring in `server/cmd/server/`, and the new required setting in the test of `server/cmd/seed/`
+  - Criteria: AC-EVT-01, AC-EVT-03, AC-EVT-06 (partial), AC-EVT-07, AC-OPS-04, AC-OPS-07, AC-OPS-08 (partial)
   - Verify: with the stream full or `redis-state` stopped, redirects stay normal and the drop count is exact.
 - [ ] **22 · Consumers**
   - Goal: consumer group, acknowledgment after commit, recovery of abandoned messages, and dropping of messages that always fail.
@@ -141,7 +141,7 @@ Sequential. Can run in parallel with phase C.
 - [ ] **23 · Partitions and retention**
   - Goal: periodic creation and removal of partitions, guarded by an advisory lock.
   - Depends on: 20
-  - Owns: `server/internal/metrics/retention/`
+  - Owns: `server/internal/metrics/retention/`, the partitions in `server/internal/metrics/store/`, whose lock and names the removal shares, the interval in `server/internal/platform/config/`, the wiring in `server/cmd/server/`, and the package comment of `server/internal/platform/postgres/` on where a module keeps its sqlc configuration
   - Criteria: AC-EVT-09, AC-EVT-10, AC-OPS-09
   - Verify: with a controlled clock and two concurrent runs, only expired partitions go away and totals stay.
 - [ ] **24 · Load with events**
