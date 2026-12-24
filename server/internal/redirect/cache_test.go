@@ -762,3 +762,108 @@ func TestDatabaseDownWithACachedLink(t *testing.T) {
 	db.Start(t)
 	s.recover(t, "/outage1")
 }
+
+// AC-RED-02: an alias has one address, so its spellings share one read and one
+// entry.
+func TestAliasSpellingsShareOneEntry(t *testing.T) {
+	t.Parallel()
+	db, server := testkit.Postgres(t), testkit.RedisCache(t)
+	linkstest.Insert(t, db.Pool, linkstest.Link{Alias: "promo"})
+	r := newReader(links.NewStore(redirectPool(t, db.DSN, 4)))
+	c := newCache(t, r, server.Addr, patient)
+	held, waiting := r.hold(t), c.waiters()
+
+	var results []<-chan result
+	for _, spelling := range []string{"promo", "Promo", "PROMO"} {
+		results = append(results, resolving(t.Context(), c.ResolveAlias, spelling))
+	}
+	await(t, waiting, len(results))
+	held.release()
+	for _, ch := range results {
+		if got := <-ch; got.err != nil {
+			t.Fatal(got.err)
+		}
+	}
+	if n := r.reads.Load(); n != 1 {
+		t.Errorf("%d reads, want 1", n)
+	}
+	if n, err := server.Client.DBSize(t.Context()).Result(); err != nil || n != 1 {
+		t.Errorf("%d entries, %v, want 1", n, err)
+	}
+}
+
+// A client that left still gets what is cached, and its leaving is not counted
+// as a failure of Redis.
+func TestClientThatLeftGetsAHit(t *testing.T) {
+	t.Parallel()
+	db, server := testkit.Postgres(t), testkit.RedisCache(t)
+	linkstest.Insert(t, db.Pool, linkstest.Link{Key: "lefthit"})
+	c := newCache(t, links.NewStore(redirectPool(t, db.DSN, 2)), server.Addr, patient)
+	if _, err := c.ResolveKey(t.Context(), "lefthit"); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, leave := context.WithCancel(t.Context())
+	leave()
+	if _, err := c.ResolveKey(ctx, "lefthit"); err != nil {
+		t.Errorf("resolve: %v", err)
+	}
+	if got := c.counts(t); got.hits != 1 || got.errors != 0 {
+		t.Errorf("counts = %+v, want one hit and no error", got)
+	}
+}
+
+// A call to Redis ends with the request's own limit when that comes before the
+// limit of Redis.
+func TestRedisCallObeysTheRequestDeadline(t *testing.T) {
+	t.Parallel()
+	server := testkit.DedicatedRedisCache(t)
+	// Far above what the test waits for.
+	const redisLimit = 20 * time.Second
+	c := newCache(t, resolver(func(context.Context) (links.Target, error) {
+		return links.Target{}, links.ErrNotFound
+	}), server.Addr, redisLimit)
+	server.Pause(t)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	// The result may be either the read's or the request's deadline.
+	_, _ = c.ResolveKey(ctx, "timeout")
+	if elapsed := time.Since(start); elapsed >= redisLimit/2 {
+		t.Errorf("returned after %s", elapsed)
+	}
+	if got := c.counts(t); got.errors != 1 {
+		t.Errorf("counts = %+v, want the lookup to have failed", got)
+	}
+}
+
+// The requests that waited for one read write its entry once.
+func TestMergedReadIsWrittenOnce(t *testing.T) {
+	t.Parallel()
+	db, server := testkit.Postgres(t), testkit.RedisCache(t)
+	linkstest.Insert(t, db.Pool, linkstest.Link{Key: "written"})
+	r := newReader(links.NewStore(redirectPool(t, db.DSN, 2)))
+	c := newCache(t, r, server.Addr, patient)
+	held, waiting := r.hold(t), c.waiters()
+
+	var results []<-chan result
+	for range 20 {
+		results = append(results, resolving(t.Context(), c.ResolveKey, "written"))
+	}
+	await(t, waiting, len(results))
+	held.release()
+	for _, ch := range results {
+		if got := <-ch; got.err != nil {
+			t.Fatal(got.err)
+		}
+	}
+	// Every request returns after the write.
+	stats, err := server.Client.Info(t.Context(), "commandstats").Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stats, "cmdstat_set:calls=1,") {
+		t.Errorf("want one SET:\n%s", stats)
+	}
+}
