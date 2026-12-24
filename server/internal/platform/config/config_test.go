@@ -59,6 +59,8 @@ func TestLoadDefaults(t *testing.T) {
 		RedisState: Redis{Addr: redisStateAddr, PoolSize: 10, Timeout: 500 * time.Millisecond},
 		Ingest:     Ingest{BufferSize: 10_000, BatchSize: 500, BatchWait: 100 * time.Millisecond, StreamCap: 100_000},
 
+		Consumer: Consumer{BatchSize: 1000, BatchWait: 500 * time.Millisecond, ClaimAfter: 30 * time.Second, MaxDeliveries: 5},
+
 		PartitionInterval: time.Hour,
 
 		RateLimit: RateLimit{AuthRequests: 5, AuthWindow: 15 * time.Minute,
@@ -99,6 +101,8 @@ func TestLoadValues(t *testing.T) {
 		JWTSecret:       NewSecret(jwtSecret),
 		RedisState:      Redis{Addr: redisStateAddr, PoolSize: 10, Timeout: 500 * time.Millisecond},
 		Ingest:          Ingest{BufferSize: 10_000, BatchSize: 500, BatchWait: 100 * time.Millisecond, StreamCap: 100_000},
+
+		Consumer: Consumer{BatchSize: 1000, BatchWait: 500 * time.Millisecond, ClaimAfter: 30 * time.Second, MaxDeliveries: 5},
 
 		PartitionInterval: time.Hour,
 

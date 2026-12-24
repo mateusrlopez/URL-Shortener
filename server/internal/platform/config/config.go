@@ -43,6 +43,9 @@ type Config struct {
 	// Ingest is how events get to the stream.
 	Ingest Ingest
 
+	// Consumer is how events get from the stream to the database.
+	Consumer Consumer
+
 	// PartitionInterval is how long between two runs of the routine that
 	// creates and removes the partitions of the events.
 	PartitionInterval time.Duration
@@ -235,6 +238,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	redis("REDIS_STATE", &cfg.RedisState)
 	cfg.Ingest = loadIngest(lookup, invalid)
 	cfg.PartitionInterval = loadPartitionInterval(lookup, invalid)
+
+	cfg.Consumer = loadConsumer(lookup, invalid)
 
 	cfg.RateLimit = loadRateLimit(lookup, invalid)
 

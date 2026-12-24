@@ -24,7 +24,7 @@ const limit = 500 * time.Millisecond
 
 type counts struct {
 	accepted, bufferFull, bufferClosed, shutdown int
-	published, streamFull, failed, pending       int
+	published, streamFull, failed                int
 }
 
 type metrics struct {
@@ -45,12 +45,6 @@ func (m *metrics) EventsDroppedBufferShutdown(n int) { m.add(&m.c.shutdown, n) }
 func (m *metrics) EventsPublished(n int)             { m.add(&m.c.published, n) }
 func (m *metrics) EventsDroppedStreamFull(n int)     { m.add(&m.c.streamFull, n) }
 func (m *metrics) EventsDroppedStreamFailed(n int)   { m.add(&m.c.failed, n) }
-func (m *metrics) EventsPending(n int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.c.pending = n
-}
-
 func (m *metrics) read() counts {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -160,7 +154,7 @@ func TestPublishes(t *testing.T) {
 	before := time.Now().Truncate(time.Microsecond)
 	p.record(25)
 	c := p.m.settled(t)
-	if c != (counts{accepted: 25, published: 25, pending: 25}) {
+	if c != (counts{accepted: 25, published: 25}) {
 		t.Errorf("counts = %+v", c)
 	}
 	messages, err := server.Client.XRange(t.Context(), stream.Key, "-", "+").Result()
@@ -224,11 +218,11 @@ func TestStreamAtItsCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.record(10)
-	if c := p.m.settled(t); c != (counts{accepted: 20, published: 15, streamFull: 5, pending: 15}) {
+	if c := p.m.settled(t); c != (counts{accepted: 20, published: 15, streamFull: 5}) {
 		t.Errorf("batch in part: counts = %+v", c)
 	}
 	p.record(7)
-	if c := p.m.settled(t); c != (counts{accepted: 27, published: 15, streamFull: 12, pending: 15}) {
+	if c := p.m.settled(t); c != (counts{accepted: 27, published: 15, streamFull: 12}) {
 		t.Errorf("full: counts = %+v", c)
 	}
 	all, err := server.Client.XRange(t.Context(), stream.Key, "-", "+").Result()
@@ -428,7 +422,7 @@ func TestCloseFlushes(t *testing.T) {
 	p := start(t, server.Addr, cfg)
 	p.record(2505)
 	p.Close(t.Context())
-	want := counts{accepted: 2505, published: 2505, pending: 2505}
+	want := counts{accepted: 2505, published: 2505}
 	if c := p.m.read(); c != want || length(t, server.Client) != 2505 {
 		t.Errorf("counts = %+v, want %+v", c, want)
 	}
@@ -455,7 +449,7 @@ func TestPublishesAfterTheStartupContextEnds(t *testing.T) {
 	publisher{Publisher: p}.record(25)
 	p.Close(t.Context())
 
-	if c := m.read(); c != (counts{accepted: 25, published: 25, pending: 25}) || length(t, server.Client) != 25 {
+	if c := m.read(); c != (counts{accepted: 25, published: 25}) || length(t, server.Client) != 25 {
 		t.Errorf("counts = %+v", c)
 	}
 }
