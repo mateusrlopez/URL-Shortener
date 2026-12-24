@@ -42,6 +42,13 @@ x-app: &app
     EVENT_BATCH_SIZE: "500"
     EVENT_BATCH_WAIT: 100ms
     EVENT_STREAM_CAP: "100000"
+    # The consumer of each instance: the size and the age at which a batch is
+    # read, how long after its delivery an unacknowledged message is delivered
+    # again, and the failed deliveries that drop it.
+    EVENT_CONSUMER_BATCH_SIZE: "1000"
+    EVENT_CONSUMER_BATCH_WAIT: 500ms
+    EVENT_CONSUMER_CLAIM_AFTER: 30s
+    EVENT_CONSUMER_MAX_DELIVERIES: "5"
   # Longer than SHUTDOWN_TIMEOUT (15s by default).
   stop_grace_period: 20s
   depends_on:
