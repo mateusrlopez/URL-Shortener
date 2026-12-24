@@ -240,7 +240,7 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Owns: `web/src/ui/`, the provisional values in `docs/design.md`, `web/src/index.css`, the font and its license in `web/`, `web/index.html`, and `web/src/app/` for the look of the layout and of the existing pages
   - Criteria: AC-WEB-06 (partial)
   - Verify: each component works by keyboard and at 360 px, and the existing pages follow every quality rule of the design.
-- [ ] **60 · Accounts**
+- [x] **60 · Accounts**
   - Goal: every account screen and automatic session refresh, with the setup of the end-to-end tests and the first one or two, of the main account flow.
   - Depends on: 32, 59
   - Owns: `web/src/features/account/`, `web/src/app/` for what the header shows by session and for leading to the login without one, and for the end-to-end tests: `web/e2e/`, Playwright in `web/package.json` and `web/package-lock.json`, its configuration and what the other web tools need to know about it in `web/`, the `e2e` target of the `Makefile` with its line in `AGENTS.md`, and their job in `.github/`
