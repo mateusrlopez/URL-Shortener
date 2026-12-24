@@ -36,6 +36,10 @@ type Config struct {
 
 	// JWTSecret signs the access tokens.
 	JWTSecret Secret
+
+	// PartitionInterval is how long between two runs of the routine that
+	// creates and removes the partitions of the events.
+	PartitionInterval time.Duration
 }
 
 // Database holds the PostgreSQL settings.
@@ -216,6 +220,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Protection = loadProtection(lookup, invalid)
 
 	cfg.JWTSecret = loadJWTSecret(lookup, invalid)
+
+	cfg.PartitionInterval = loadPartitionInterval(lookup, invalid)
 
 	if len(problems) > 0 {
 		return Config{}, &Error{Problems: problems}
