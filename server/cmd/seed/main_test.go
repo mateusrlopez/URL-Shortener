@@ -42,7 +42,8 @@ func TestRule(t *testing.T) {
 func TestSeedTwice(t *testing.T) {
 	db := testkit.Postgres(t)
 	env := map[string]string{"DATABASE_URL": db.DSN, "REDIS_CACHE_ADDR": "redis-cache:6379",
-		"JWT_SECRET": "a fictitious secret of at least 32 bytes"}
+		"REDIS_STATE_ADDR": "redis-state:6379",
+		"JWT_SECRET":       "a fictitious secret of at least 32 bytes"}
 	lookup := func(name string) (string, bool) {
 		value, ok := env[name]
 		return value, ok

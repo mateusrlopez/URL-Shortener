@@ -36,6 +36,12 @@ type Config struct {
 
 	// JWTSecret signs the access tokens.
 	JWTSecret Secret
+
+	// RedisState is how to reach redis-state, which holds the event stream.
+	// Its Timeout is the one of a publishing call.
+	RedisState Redis
+	// Ingest is how events get to the stream.
+	Ingest Ingest
 }
 
 // Database holds the PostgreSQL settings.
@@ -97,6 +103,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		Mail:   Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
 		// The address has no default.
 		RedisCache: Redis{PoolSize: 20, Timeout: 50 * time.Millisecond},
+
+		RedisState: Redis{PoolSize: 10, Timeout: 500 * time.Millisecond},
 	}
 	var problems []string
 	invalid := func(name, rule string) {
@@ -216,6 +224,9 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Protection = loadProtection(lookup, invalid)
 
 	cfg.JWTSecret = loadJWTSecret(lookup, invalid)
+
+	redis("REDIS_STATE", &cfg.RedisState)
+	cfg.Ingest = loadIngest(lookup, invalid)
 
 	if len(problems) > 0 {
 		return Config{}, &Error{Problems: problems}
