@@ -132,7 +132,7 @@ Sequential. Can run in parallel with phase C.
   - Owns: `server/internal/metrics/ingest/`, `server/internal/metrics/stream/` for the format of a message, both written and read there so that slice 22 uses the same code, the capture point in `server/internal/redirect/`, the `redis-state`, buffer and batch settings in `server/internal/platform/config/` and `deploy/compose.yaml`, the memory limit of `redis-state` in `deploy/compose.yaml`, the event metrics in `server/internal/platform/observability/`, the wiring in `server/cmd/server/`, and the new required setting in the test of `server/cmd/seed/`
   - Criteria: AC-EVT-01, AC-EVT-03, AC-EVT-06 (partial), AC-EVT-07, AC-OPS-04, AC-OPS-07, AC-OPS-08 (partial)
   - Verify: with the stream full or `redis-state` stopped, redirects stay normal and the drop count is exact.
-- [ ] **22 · Consumers**
+- [x] **22 · Consumers**
   - Goal: consumer group, acknowledgment after commit, recovery of abandoned messages, and dropping of messages that always fail.
   - Depends on: 20, 21
   - Owns: `server/internal/metrics/consume/`, the pending events in `server/internal/metrics/ingest/`, whose count moves to the consumers, the consumer settings in `server/internal/platform/config/` and `deploy/compose.yaml`, the event metrics in `server/internal/platform/observability/`, and the wiring in `server/cmd/server/`
