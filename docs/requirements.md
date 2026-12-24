@@ -140,7 +140,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 
 Measured at the load generator, through NGINX, with a constant arrival rate, two instances, 100,000 links, 30 s of warm-up and 5 min of measurement. Reference machine: Intel i7-1165G7 (4 cores, 8 threads), 15 GB of RAM.
 
-- **AC-LOD-01**: In the realistic scenario (Zipf 1.0), the system sustains 5,000 redirects/s with p99 < 20 ms.
+- **AC-LOD-01**: In the realistic scenario (Zipf 1.0), the system sustains 5,000 redirects/s with p99 < 20 ms. Sustained means at least 4,995 correct redirects per second: the rate, less the 0.1% that AC-LOD-02 tolerates.
 - **AC-LOD-02**: In the realistic scenario, fewer than 0.1% of requests fail. Requests the generator could not start count as failures.
 - **AC-LOD-03**: In the realistic scenario, at most 1% of events are dropped, comparing `302` responses received with events stored.
 - **AC-LOD-04**: The single-link and no-repetition scenarios produce a report but never fail the run.

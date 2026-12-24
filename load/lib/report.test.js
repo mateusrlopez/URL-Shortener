@@ -66,6 +66,16 @@ test('only a full run on a clean tree, plugged in, is a baseline', () => {
   assert.throws(() => options({ SCENARIOS: 'all' }));
 });
 
+// AC-LOD-01: sustained is at least 4,995 correct redirects per second.
+test('sustained at 5,000/s means 4,995 correct redirects per second', () => {
+  // Over 300 s, with no failure and no latency to miss by.
+  const judged = (redirects) => judge(fromK6(k6Summary({ started: redirects, redirected: redirects }), 5000, 300), 5000);
+  assert.deepEqual(judged(4995 * 300), []);
+  const below = judged(4995 * 300 - 1);
+  assert.equal(below.length, 1);
+  assert.match(below[0], /redirects\/s, below 4995/);
+});
+
 // AC-LOD-05: what does not exist yet is not available, never zero.
 test('the report says whether it is a baseline', () => {
   const scenario = {
