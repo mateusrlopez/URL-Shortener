@@ -1,0 +1,196 @@
+package main
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mateusrlopez/URL-Shortener/server/internal/links/linkstest"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/stream"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/testkit"
+)
+
+// eventSamples are all the series of the events.
+var eventSamples = []string{
+	"events_accepted_total", "events_published_total", "events_pending",
+	`events_dropped_total{location="buffer",reason="full"}`,
+	`events_dropped_total{location="buffer",reason="closed"}`,
+	`events_dropped_total{location="buffer",reason="shutdown"}`,
+	`events_dropped_total{location="stream",reason="full"}`,
+	`events_dropped_total{location="stream",reason="failed"}`,
+}
+
+// events reads the event metrics of an instance, each of which must be there.
+func events(t *testing.T, s *running) map[string]int {
+	t.Helper()
+	_, body := get(t, s.client, s.metricURL+"/metrics")
+	values := map[string]int{}
+	for line := range strings.Lines(body) {
+		name, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if n, err := strconv.ParseFloat(value, 64); err == nil && strings.HasPrefix(name, "events_") {
+			values[name] = int(n)
+		}
+	}
+	for _, name := range eventSamples {
+		if _, ok := values[name]; !ok {
+			t.Fatalf("/metrics misses %s", name)
+		}
+	}
+	if len(values) != len(eventSamples) {
+		t.Fatalf("event series = %v", values)
+	}
+	return values
+}
+
+const (
+	accepted     = "events_accepted_total"
+	published    = "events_published_total"
+	bufferFull   = `events_dropped_total{location="buffer",reason="full"}`
+	streamFull   = `events_dropped_total{location="stream",reason="full"}`
+	streamFailed = `events_dropped_total{location="stream",reason="failed"}`
+)
+
+// settledEvents waits until every accepted event is published or dropped.
+func settledEvents(t *testing.T, s *running) map[string]int {
+	t.Helper()
+	for deadline := time.Now().Add(waitLimit); ; time.Sleep(10 * time.Millisecond) {
+		v := events(t, s)
+		if v[published]+v[streamFull]+v[streamFailed] == v[accepted] {
+			return v
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("events not settled: %v", v)
+		}
+	}
+}
+
+// visit sends n GET and n HEAD for each address, and checks every status. It
+// returns how long the slowest request took.
+func visit(t *testing.T, s *running, n int) (slowest time.Duration) {
+	t.Helper()
+	for range n {
+		for path, want := range map[string]int{"/events1": 302, "/a/events": 302, "/nothing": 404} {
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				req, err := http.NewRequestWithContext(t.Context(), method, s.publicURL+path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				began := time.Now()
+				res, err := s.client.Do(req)
+				if err != nil {
+					t.Fatalf("%s %s: %v", method, path, err)
+				}
+				slowest = max(slowest, time.Since(began))
+				_ = res.Body.Close()
+				if res.StatusCode != want {
+					t.Errorf("%s %s = %d, want %d", method, path, res.StatusCode, want)
+				}
+			}
+		}
+	}
+	return slowest
+}
+
+// publishing runs an instance with two links, a redis-state and ingest settings.
+func publishing(t *testing.T, state string, ingest config.Ingest) *running {
+	t.Helper()
+	db, cache := testkit.Postgres(t), testkit.RedisCache(t)
+	linkstest.Insert(t, db.Pool, linkstest.Link{Key: "events1"})
+	linkstest.Insert(t, db.Pool, linkstest.Link{Alias: "events"})
+	s := startConfig(t, config.Config{
+		Database: testDatabase(db.DSN), RedisCache: testRedis(cache.Addr), RedisState: testRedis(state),
+		Ingest: ingest, ShutdownTimeout: waitLimit,
+	}, nil)
+	s.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return s
+}
+
+var fastIngest = config.Ingest{BufferSize: 1000, BatchSize: 10, BatchWait: 10 * time.Millisecond, StreamCap: 1000}
+
+// AC-EVT-01, AC-EVT-06, AC-OPS-08 (partial): the instance publishes one event
+// for each GET answered with 302, and counts them, from zero.
+func TestEventsArePublished(t *testing.T) {
+	state := testkit.RedisState(t)
+	s := publishing(t, state.Addr, fastIngest)
+	for name, value := range events(t, s) {
+		if value != 0 {
+			t.Errorf("%s = %d before any visit", name, value)
+		}
+	}
+	visit(t, s, 20)
+
+	v := settledEvents(t, s)
+	if v[accepted] != 40 || v[published] != 40 || v[bufferFull] != 0 || v["events_pending"] != 40 {
+		t.Errorf("metrics = %v, want 40 published", v)
+	}
+	if n := state.Client.XLen(t.Context(), stream.Key).Val(); n != 40 {
+		t.Errorf("length = %d, want 40", n)
+	}
+}
+
+// AC-OPS-04, AC-EVT-07: with redis-state stopped, paused, at the cap of the
+// stream or out of memory, redirects answer as ever and without waiting for
+// it, and every event is counted.
+func TestRedirectsWithoutRedisState(t *testing.T) {
+	small := fastIngest
+	small.StreamCap, small.BufferSize = 15, 20
+	for name, test := range map[string]struct {
+		breakIt func(*testing.T, testkit.DedicatedRedis)
+		dropped string
+	}{
+		"stopped": {func(t *testing.T, r testkit.DedicatedRedis) { r.Stop(t) }, streamFailed},
+		"paused":  {func(t *testing.T, r testkit.DedicatedRedis) { r.Pause(t) }, streamFailed},
+		"full":    {func(*testing.T, testkit.DedicatedRedis) {}, streamFull},
+		"out of memory": {func(t *testing.T, r testkit.DedicatedRedis) {
+			if err := r.Client.ConfigSet(t.Context(), "maxmemory", "1").Err(); err != nil {
+				t.Fatal(err)
+			}
+		}, streamFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := testkit.DedicatedRedisState(t)
+			s := publishing(t, state.Addr, small)
+			test.breakIt(t, state)
+
+			// A publishing call may take 500 ms, and no request waits for one.
+			if slowest := visit(t, s, 100); slowest > 400*time.Millisecond {
+				t.Errorf("the slowest request took %s", slowest)
+			}
+
+			v := settledEvents(t, s)
+			if v[accepted]+v[bufferFull] != 200 || v[test.dropped] == 0 || v[published]+v[test.dropped] != v[accepted] {
+				t.Errorf("metrics = %v, want 200 events, all published or %s", v, test.dropped)
+			}
+			if name == "full" && v[published] != 15 {
+				t.Errorf("published = %d, want the cap, 15", v[published])
+			}
+		})
+	}
+}
+
+// AC-OPS-07: a shutdown publishes what is buffered, after the requests end and
+// before the client of redis-state closes.
+func TestShutdownPublishesTheBuffer(t *testing.T) {
+	state := testkit.RedisState(t)
+	// Nothing is published before the shutdown.
+	s := publishing(t, state.Addr, config.Ingest{BufferSize: 1000, BatchSize: 1000, BatchWait: 30 * time.Second, StreamCap: 1000})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() { visit(t, s, 10) })
+	}
+	wg.Wait()
+	if n := state.Client.XLen(t.Context(), stream.Key).Val(); n != 0 {
+		t.Fatalf("length = %d before the shutdown", n)
+	}
+	s.stop()
+	if err := receive(t, s.done); err != nil {
+		t.Errorf("serve = %v", err)
+	}
+	if n := state.Client.XLen(t.Context(), stream.Key).Val(); n != 80 {
+		t.Errorf("length = %d, want 80", n)
+	}
+}

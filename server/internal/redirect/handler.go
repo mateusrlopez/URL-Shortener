@@ -20,6 +20,14 @@ type Links interface {
 	ResolveAlias(ctx context.Context, alias string) (links.Target, error)
 }
 
+// Visits records the visits that resulted in a redirect.
+type Visits interface {
+	// Record takes one visit, with the raw headers, empty when absent. It
+	// never waits and never fails: the redirect is answered whatever becomes of
+	// the record.
+	Record(link links.ID, referrer, userAgent, realIP string)
+}
+
 // resolveLimit bounds a whole resolution, which is several steps that the pool
 // limits one by one, so that the 503 arrives before NGINX gives up (2 s).
 const resolveLimit = 1500 * time.Millisecond
@@ -31,6 +39,7 @@ const statusClientClosed = 499
 // Handler answers the short addresses.
 type Handler struct {
 	links  Links
+	visits Visits
 	logger *slog.Logger
 	now    func() time.Time
 
@@ -38,10 +47,10 @@ type Handler struct {
 	unresolved, panicked, unsendable report
 }
 
-// New returns a Handler that reads links from resolver and the time from now,
-// which is time.Now outside tests.
-func New(resolver Links, logger *slog.Logger, now func() time.Time) *Handler {
-	return &Handler{links: resolver, logger: logger, now: now}
+// New returns a Handler that reads links from resolver, records visits in
+// visits and reads the time from now, which is time.Now outside tests.
+func New(resolver Links, visits Visits, logger *slog.Logger, now func() time.Time) *Handler {
+	return &Handler{links: resolver, visits: visits, logger: logger, now: now}
 }
 
 // reserved are paths with the shape of a key that must keep answering as if the
@@ -123,6 +132,12 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, target links.Ta
 		h.unsendable.log(r.Context(), h.logger, "stored destination cannot be sent in a header")
 		writePage(w, unavailablePage)
 	default:
+		// Every GET answered with 302 is a visit, and nothing else (AC-EVT-01,
+		// AC-RED-10). X-Real-IP is set by NGINX, over whatever the client sent
+		// (AC-EVT-03).
+		if r.Method == http.MethodGet {
+			h.visits.Record(target.LinkID, r.Referer(), r.UserAgent(), r.Header.Get("X-Real-IP"))
+		}
 		// Set by hand: http.Redirect rewrites some destinations.
 		w.Header().Set("Location", target.Destination)
 		w.Header().Set("Cache-Control", "no-store")

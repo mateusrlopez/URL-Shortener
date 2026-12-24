@@ -14,6 +14,7 @@ import (
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/identity"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/ingest"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/store"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/httpserver"
@@ -45,6 +46,11 @@ type app struct {
 
 	// redisCache is the client of redis-cache, closed on shutdown.
 	redisCache *goredis.Client
+
+	// redisState is the client of redis-state, closed on shutdown after
+	// publisher, which publishes the events of the redirects to it.
+	redisState *goredis.Client
+	publisher  *ingest.Publisher
 
 	// accounts is the identity module, which sends email in the background.
 	accounts *identity.Module
@@ -91,7 +97,9 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 	redisCache := redis.NewClient(cfg.RedisCache)
 	cache := redirect.NewCache(links.NewStore(redirectDB), redisCache, cfg.RedisCache.Timeout, metrics,
 		cfg.Protection, logger)
-	redirect.New(cache, logger, time.Now).Register(mux)
+	redisState := redis.NewClient(cfg.RedisState)
+	publisher := ingest.New(ctx, redisState, cfg.RedisState.Timeout, cfg.Ingest, metrics, logger)
+	redirect.New(cache, publisher, logger, time.Now).Register(mux)
 
 	internalMux := http.NewServeMux()
 	internalMux.Handle("GET /metrics", metrics.Handler())
@@ -111,6 +119,10 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 
 		eventsDB: eventsDB,
 		events:   store.New(eventsDB),
+
+		redisState: redisState,
+		publisher:  publisher,
+
 		// Replaced by serve, which starts what it stops.
 		stopPartitions: func() {},
 	}, nil
@@ -182,6 +194,8 @@ func (a *app) shutdown(ctx context.Context) error {
 
 	// Work that depends on requests being over, such as publishing buffered
 	// events, goes here, before the database is closed.
+	// First, so that other work does not take from its time.
+	a.publisher.Close(ctx)
 	a.accounts.Close(ctx)
 	a.stopPartitions()
 
@@ -189,7 +203,7 @@ func (a *app) shutdown(ctx context.Context) error {
 	// anymore. A read that every request abandoned ends by its own limit, and
 	// a connection that is not released is waited for only until the limit of
 	// step 2.
-	redisErr := a.redisCache.Close()
+	redisErr := errors.Join(a.redisCache.Close(), a.redisState.Close())
 	databaseErr := postgres.Close(ctx, a.redirectDB, a.managementDB, a.eventsDB)
 
 	// 4. Close the internal server last, so that metrics stay readable while
