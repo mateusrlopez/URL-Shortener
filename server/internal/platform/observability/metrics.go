@@ -18,6 +18,8 @@ type Metrics struct {
 
 	cacheLookups       *prometheus.CounterVec
 	cacheWriteFailures prometheus.Counter
+
+	protection protectionMetrics
 }
 
 // NewMetrics returns a registry with the runtime and HTTP metrics.
@@ -55,6 +57,7 @@ func NewMetrics() *Metrics {
 		m.requests,
 		m.duration,
 	)
+	m.registerProtection()
 	return m
 }
 
