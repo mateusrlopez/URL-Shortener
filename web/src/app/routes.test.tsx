@@ -1,6 +1,7 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
+import { StrictMode, type ReactNode } from 'react'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,6 +14,13 @@ function openApp(path: string) {
   window.history.pushState(null, '', path)
   render(<App />)
 }
+
+// The header asks for the session, which these tests leave unanswered.
+beforeEach(() => vi.stubGlobal('fetch', () => new Promise<Response>(() => {})))
+
+const withQueries = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+)
 
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent
 
@@ -99,7 +107,7 @@ describe('the layout', () => {
     }
     const router = createMemoryRouter(createRoutes([{ routes: [], navigation: [broken] }]))
 
-    render(<RouterProvider router={router} />)
+    render(<RouterProvider router={router} />, { wrapper: withQueries })
 
     expect(screen.getByRole('alert').textContent).toContain('Something unexpected happened.')
     expect(screen.getByRole('main')).toBeDefined()
@@ -129,7 +137,7 @@ describe('features', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const router = createMemoryRouter(createRoutes([feature(thrown)]), { initialEntries: ['/broken'] })
 
-    render(<RouterProvider router={router} />)
+    render(<RouterProvider router={router} />, { wrapper: withQueries })
 
     expect(screen.getByRole('alert').textContent).toContain(message)
     expect(screen.getByRole('link', { name: 'Broken' })).toBeDefined()

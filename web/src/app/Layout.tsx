@@ -1,11 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router'
+import { useSessionSync } from '../features/account/session'
 import type { Feature } from './feature'
+import { SessionNav } from './SessionNav'
 
 export function Layout({ navigation }: { navigation: Feature['navigation'] }) {
   const main = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
   const shownPath = useRef(pathname)
+  useSessionSync()
 
   // Moving to another page without a new load leaves the focus on a link that
   // may be gone. The first page, and a jump within a page, keep it where it is.
@@ -32,6 +35,7 @@ export function Layout({ navigation }: { navigation: Feature['navigation'] }) {
               {label}
             </Link>
           ))}
+          <SessionNav />
         </nav>
       </header>
       <main ref={main} id="content" tabIndex={-1} className="mx-auto max-w-page px-4 py-6 wrap-anywhere -outline-offset-2 sm:py-9">

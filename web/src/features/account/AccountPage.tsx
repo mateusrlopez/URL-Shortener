@@ -1,0 +1,112 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { api } from '../../api/client'
+import { errorMessage } from '../../api/messages'
+import { usePageTitle } from '../../app/usePageTitle'
+import { Button, Card, Field, Notice } from '../../ui'
+import { existingPassword, newPassword } from './fields'
+import { endSession, useSession } from './session'
+import { useAction } from './useAction'
+import { useForm } from './useForm'
+
+export function AccountPage() {
+  usePageTitle('Account')
+  const account = useSession().data?.account
+  // The route requires a session.
+  if (!account) {
+    return null
+  }
+
+  return (
+    <div className="mx-auto flex max-w-card flex-col gap-4">
+      <h1 className="mb-0!">Account</h1>
+      <Card className="flex flex-col gap-3">
+        <dl className="flex flex-col gap-3">
+          <div>
+            <dt className="text-sm text-muted">Email</dt>
+            <dd>{account.email}</dd>
+          </div>
+          <div>
+            <dt className="text-sm text-muted">Verification</dt>
+            <dd>
+              <span aria-hidden="true" className="mr-2 font-bold">
+                {account.emailVerified ? '✓' : '!'}
+              </span>
+              {account.emailVerified ? 'Verified' : 'Not verified'}
+            </dd>
+          </div>
+        </dl>
+        {!account.emailVerified && <Resend email={account.email} />}
+      </Card>
+      <ChangePassword email={account.email} />
+    </div>
+  )
+}
+
+function Resend({ email }: { email: string }) {
+  const resend = useAction()
+  const [sent, setSent] = useState(false)
+
+  return (
+    <>
+      <p className="text-muted">Open the link we sent you. It expires 24 hours after it was sent.</p>
+      {sent && <Notice variant="success">A new link is on its way to your email.</Notice>}
+      {resend.error !== null && <Notice variant="error">{errorMessage(resend.error)}</Notice>}
+      <Button
+        variant="secondary"
+        pending={resend.pending}
+        onClick={() =>
+          void resend.run(async () => {
+            setSent(false)
+            await api.POST('/auth/resend-verification', { body: { email } })
+            setSent(true)
+          })
+        }
+      >
+        Resend email
+      </Button>
+    </>
+  )
+}
+
+function ChangePassword({ email }: { email: string }) {
+  const client = useQueryClient()
+  const form = useForm(
+    { currentPassword: existingPassword('Enter your current password.'), newPassword },
+    async (values) => {
+      await api.PUT('/account/password', { body: values })
+      // Every session ended, this one included: the route leads to the login.
+      await endSession(client, 'password-changed')
+    },
+  )
+
+  return (
+    <Card className="flex flex-col gap-4">
+      <h2>Change password</h2>
+      <p className="text-muted">Every session ends, this one included, and you log in again.</p>
+      {form.failure && <Notice variant="error">{form.failure}</Notice>}
+      <form {...form.props} className="flex flex-col gap-4">
+        {/* Tells a password manager whose password this is. */}
+        <input type="text" name="username" autoComplete="username" value={email} readOnly hidden />
+        <Field
+          label="Current password"
+          name="currentPassword"
+          type="password"
+          autoComplete="current-password"
+          error={form.errors.currentPassword}
+        />
+        <Field
+          label="New password"
+          name="newPassword"
+          type="password"
+          autoComplete="new-password"
+          hint="12 to 128 characters."
+          error={form.errors.newPassword}
+        />
+        <Button type="submit" pending={form.pending}>
+          Change password
+        </Button>
+      </form>
+    </Card>
+  )
+}
