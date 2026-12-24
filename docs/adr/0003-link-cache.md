@@ -32,3 +32,5 @@ A deactivated link must stop within 5 s, and cached links must survive short dat
 ## When to revisit
 
 When comparing slices 11 and 12. If the Redis cache improves neither latency nor database load, an in-memory cache should be reconsidered.
+
+Compared on 2026-12-24: in the realistic scenario, Redis cut database reads by 68% and left p99 unchanged within the variation between runs. Mateus decided to keep it.
