@@ -121,7 +121,7 @@ flowchart LR
 3. The consumer extracts referrer domain, browser, operating system and device. Browser and operating system are stored without their version. What the library reports as a bot has no device, because bot detection is out of scope.
 4. In one transaction, it inserts the events, ignoring duplicates, and adds **only the inserted rows** to the totals. Totals are updated in link ID order to avoid deadlocks between consumers.
 5. After the commit, it acknowledges and deletes the messages. Stream size therefore equals pending events.
-6. Another consumer takes over the messages of one that crashed. After 5 † failed deliveries with the database available, a message is dropped and counted.
+6. Another consumer takes over the messages of one that crashed. After 5 † failed deliveries with the database available, a message is dropped and counted. An event of a day that has no partition and will not get one, too old or more than 7 days ahead, is dropped and counted at once. If the missing partition should exist, the batch is retried, and those deliveries do not count toward the limit.
 
 Referrer and user agent are truncated to 2,048 and 512 † characters.
 

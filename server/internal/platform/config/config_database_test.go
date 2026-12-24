@@ -108,6 +108,9 @@ func TestLoadDatabaseValues(t *testing.T) {
 		"DATABASE_REDIRECT_TIMEOUT":     "1ms",
 		"DATABASE_MANAGEMENT_MAX_CONNS": "7",
 		"DATABASE_MANAGEMENT_TIMEOUT":   "24h",
+
+		"DATABASE_EVENTS_MAX_CONNS": "5",
+		"DATABASE_EVENTS_TIMEOUT":   "2s",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -116,6 +119,8 @@ func TestLoadDatabaseValues(t *testing.T) {
 		URL:        NewSecret(databaseURL),
 		Redirect:   Pool{MaxConns: 3, Timeout: time.Millisecond},
 		Management: Pool{MaxConns: 7, Timeout: 24 * time.Hour},
+
+		Events: Pool{MaxConns: 5, Timeout: 2 * time.Second},
 	}
 	if cfg.Database != want {
 		t.Errorf("Database = %+v, want %+v", cfg.Database, want)
@@ -172,7 +177,7 @@ func TestLoadRejectsPoolSettings(t *testing.T) {
 		"_MAX_CONNS": {"", "0", "-1", "1.5", "2147483648", value},
 		"_TIMEOUT":   {"", "0", "-1s", "999us", "25h", "500", value},
 	}
-	for _, prefix := range []string{"DATABASE_REDIRECT", "DATABASE_MANAGEMENT"} {
+	for _, prefix := range []string{"DATABASE_REDIRECT", "DATABASE_MANAGEMENT", "DATABASE_EVENTS"} {
 		for suffix, values := range tests {
 			for _, v := range values {
 				name := prefix + suffix
