@@ -161,7 +161,7 @@ Sequential. Can run in parallel with phases A and B.
   - Owns: `server/internal/identity/`, its migration in `server/migrations/`, the email and public address settings in `server/internal/platform/config/` and `deploy/compose.yaml`, the validation of `DATABASE_URL`, reduced to the URL form, `server/go.mod` and `server/go.sum` for Argon2id, and one sentence in [ADR 0006](adr/0006-authentication.md) naming the library
   - Criteria: AC-AUT-01, AC-AUT-02, AC-AUT-03 (partial), AC-AUT-13 (partial)
   - Verify: the link arrives in Mailpit, works once and expires.
-- [ ] **31 · Login and sessions**
+- [x] **31 · Login and sessions**
   - Goal: login, refresh with rotation, logout, authentication middleware and CSRF protection.
   - Depends on: 30
   - Owns: `server/internal/identity/`, its migration in `server/migrations/`, the JWT secret in `server/internal/platform/config/` and `deploy/compose.yaml`, the wiring in `server/cmd/server/`, the new required setting in the test of `server/cmd/seed/`, and `server/go.mod` and `server/go.sum` for `golang-jwt/jwt`

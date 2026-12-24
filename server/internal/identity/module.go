@@ -20,6 +20,8 @@ const basePath = "/api/v1"
 
 // Module is the identity module of one instance.
 type Module struct {
+	// pool is for the transactions.
+	pool    *pgxpool.Pool
 	queries *db.Queries
 	logger  *slog.Logger
 	// appURL is the public address of the web application, without a trailing
@@ -30,6 +32,11 @@ type Module struct {
 	hasher *hasher
 	mailer *mailer
 	outbox *outbox
+
+	// jwtSecret signs the access tokens.
+	jwtSecret config.Secret
+	// dummyHash is checked when there is no password to check.
+	dummyHash string
 }
 
 var _ ServerInterface = (*Module)(nil)
@@ -37,18 +44,22 @@ var _ ServerInterface = (*Module)(nil)
 // Register adds the identity routes of the API to mux, on the host name of
 // appURL only, and starts the workers that send email. Close stops them.
 //
-// pool is the management pool. appURL and mail are already validated by the
-// configuration.
+// pool is the management pool. appURL, mail and jwtSecret are already validated
+// by the configuration.
 func Register(ctx context.Context, mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger,
-	appURL string, mail config.Mail,
+	appURL string, mail config.Mail, jwtSecret config.Secret,
 ) *Module {
 	m := &Module{
+		pool:    pool,
 		queries: db.New(pool),
 		logger:  logger,
 		appURL:  appURL,
 		now:     time.Now,
 		hasher:  newHasher(),
 		mailer:  newMailer(mail),
+
+		jwtSecret: jwtSecret,
+		dummyHash: newDummyHash(),
 	}
 	m.outbox = newOutbox(ctx, m.deliver)
 

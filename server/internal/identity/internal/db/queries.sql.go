@@ -12,6 +12,73 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addRefreshToken = `-- name: AddRefreshToken :exec
+INSERT INTO refresh_tokens (hash, session_id) VALUES ($1, $2)
+`
+
+type AddRefreshTokenParams struct {
+	Hash      []byte
+	SessionID pgtype.UUID
+}
+
+func (q *Queries) AddRefreshToken(ctx context.Context, arg AddRefreshTokenParams) error {
+	_, err := q.db.Exec(ctx, addRefreshToken, arg.Hash, arg.SessionID)
+	return err
+}
+
+const createSession = `-- name: CreateSession :one
+WITH session AS (
+    INSERT INTO sessions (user_id, created_at, last_used_at)
+    VALUES ($1, $2::timestamptz, $2::timestamptz)
+    RETURNING id
+), token AS (
+    INSERT INTO refresh_tokens (hash, session_id)
+    SELECT $3, id FROM session
+)
+SELECT id FROM session
+`
+
+type CreateSessionParams struct {
+	UserID pgtype.UUID
+	Now    time.Time
+	Hash   []byte
+}
+
+// Creates the session and its first refresh token in one atomic statement.
+func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, createSession, arg.UserID, arg.Now, arg.Hash)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getAccount = `-- name: GetAccount :one
+SELECT email, verified_at FROM users WHERE id = $1
+`
+
+type GetAccountRow struct {
+	Email      string
+	VerifiedAt *time.Time
+}
+
+func (q *Queries) GetAccount(ctx context.Context, id pgtype.UUID) (GetAccountRow, error) {
+	row := q.db.QueryRow(ctx, getAccount, id)
+	var i GetAccountRow
+	err := row.Scan(&i.Email, &i.VerifiedAt)
+	return i, err
+}
+
+const getRefreshTokenUse = `-- name: GetRefreshTokenUse :one
+SELECT used_at FROM refresh_tokens WHERE hash = $1
+`
+
+func (q *Queries) GetRefreshTokenUse(ctx context.Context, hash []byte) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, getRefreshTokenUse, hash)
+	var used_at *time.Time
+	err := row.Scan(&used_at)
+	return used_at, err
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
 SELECT id, verified_at FROM users WHERE email = $1
 `
@@ -26,6 +93,62 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (GetUserByEm
 	var i GetUserByEmailRow
 	err := row.Scan(&i.ID, &i.VerifiedAt)
 	return i, err
+}
+
+const getUserForLogin = `-- name: GetUserForLogin :one
+SELECT id, password_hash FROM users WHERE email = $1
+`
+
+type GetUserForLoginRow struct {
+	ID           pgtype.UUID
+	PasswordHash string
+}
+
+func (q *Queries) GetUserForLogin(ctx context.Context, email string) (GetUserForLoginRow, error) {
+	row := q.db.QueryRow(ctx, getUserForLogin, email)
+	var i GetUserForLoginRow
+	err := row.Scan(&i.ID, &i.PasswordHash)
+	return i, err
+}
+
+const lockSessionOfToken = `-- name: LockSessionOfToken :one
+SELECT sessions.id, sessions.user_id, sessions.created_at, sessions.last_used_at, sessions.revoked_at
+FROM sessions
+WHERE sessions.id = (SELECT session_id FROM refresh_tokens WHERE hash = $1)
+FOR NO KEY UPDATE
+`
+
+// Locks the session of a refresh token until the transaction ends, so that
+// what is done to one session happens one at a time, on every instance. The
+// lock is the one of an update of no key: it does not block inserting tokens.
+// The session is returned as it is once the lock is held. The token is not
+// read here: this statement would not see what the previous holder wrote to it.
+func (q *Queries) LockSessionOfToken(ctx context.Context, hash []byte) (Session, error) {
+	row := q.db.QueryRow(ctx, lockSessionOfToken, hash)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+		&i.RevokedAt,
+	)
+	return i, err
+}
+
+const markRefreshTokenUsed = `-- name: MarkRefreshTokenUsed :exec
+UPDATE refresh_tokens SET used_at = $1::timestamptz WHERE hash = $2 AND used_at IS NULL
+`
+
+type MarkRefreshTokenUsedParams struct {
+	Now  time.Time
+	Hash []byte
+}
+
+// Keeps the first time, which the tolerance counts from.
+func (q *Queries) MarkRefreshTokenUsed(ctx context.Context, arg MarkRefreshTokenUsedParams) error {
+	_, err := q.db.Exec(ctx, markRefreshTokenUsed, arg.Now, arg.Hash)
+	return err
 }
 
 const replaceEmailToken = `-- name: ReplaceEmailToken :execrows
@@ -60,6 +183,51 @@ func (q *Queries) ReplaceEmailToken(ctx context.Context, arg ReplaceEmailTokenPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeSession = `-- name: RevokeSession :exec
+UPDATE sessions SET revoked_at = $1::timestamptz WHERE id = $2 AND revoked_at IS NULL
+`
+
+type RevokeSessionParams struct {
+	Now time.Time
+	ID  pgtype.UUID
+}
+
+func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) error {
+	_, err := q.db.Exec(ctx, revokeSession, arg.Now, arg.ID)
+	return err
+}
+
+const revokeSessionOfToken = `-- name: RevokeSessionOfToken :exec
+UPDATE sessions SET revoked_at = $1::timestamptz
+WHERE id = (SELECT session_id FROM refresh_tokens WHERE hash = $2)
+    AND revoked_at IS NULL
+`
+
+type RevokeSessionOfTokenParams struct {
+	Now  time.Time
+	Hash []byte
+}
+
+func (q *Queries) RevokeSessionOfToken(ctx context.Context, arg RevokeSessionOfTokenParams) error {
+	_, err := q.db.Exec(ctx, revokeSessionOfToken, arg.Now, arg.Hash)
+	return err
+}
+
+const touchSession = `-- name: TouchSession :exec
+UPDATE sessions SET last_used_at = greatest(last_used_at, $1::timestamptz) WHERE id = $2
+`
+
+type TouchSessionParams struct {
+	Now time.Time
+	ID  pgtype.UUID
+}
+
+// The last use never goes back, whatever the clock of another instance says.
+func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
+	_, err := q.db.Exec(ctx, touchSession, arg.Now, arg.ID)
+	return err
 }
 
 const upsertUser = `-- name: UpsertUser :one

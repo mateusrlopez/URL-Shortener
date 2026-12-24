@@ -7,8 +7,10 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	_ "github.com/jackc/pgx/v5/stdlib" // the "pgx" driver for database/sql
 	"github.com/pressly/goose/v3"
 
@@ -27,8 +29,30 @@ func TestDatabaseDownAndNoSecretsInTheLog(t *testing.T) {
 	wantStatus(t, in.signUp(t, email, password), http.StatusAccepted)
 	token := in.smtp.nextToken(t, email)
 
+	// Every flow of a session, those that succeed and those that are refused.
+	first := sessionOf(t, in.logIn(t, email, password))
+	wantStatus(t, in.account(t, first.access), http.StatusOK)
+	second := sessionOf(t, in.refresh(t, first.refresh))
+	in.clock.Set(issued.Add(time.Minute))
+	wantStatus(t, in.refresh(t, first.refresh), http.StatusUnauthorized)
+	wantStatus(t, in.refresh(t, second.refresh), http.StatusUnauthorized)
+	wantStatus(t, in.logIn(t, email, password+"?"), http.StatusUnauthorized)
+	wantStatus(t, in.logIn(t, "unknown-person@example.com", password), http.StatusUnauthorized)
+	wantStatus(t, in.send(t, http.MethodPost, loginPath, `{"password":"`+password), http.StatusBadRequest)
+	wantStatus(t, in.do(t, http.MethodPost, refreshPath, "",
+		map[string]string{"Origin": "http://evil.example"}, second.refresh), http.StatusForbidden)
+	forged := &http.Cookie{Name: accessCookie, Value: first.access.Value + "x"}
+	wantStatus(t, in.account(t, forged), http.StatusUnauthorized)
+	wantStatus(t, in.logOut(t, second.refresh), http.StatusNoContent)
+	in.clock.Set(issued)
+	third := sessionOf(t, in.logIn(t, email, password))
+
 	db.Stop(t)
 	down := map[string]response{
+		"login":   in.logIn(t, email, password),
+		"refresh": in.refresh(t, third.refresh),
+		"logout":  in.logOut(t, third.refresh),
+		"account": in.account(t, third.access),
 		"sign-up": in.signUp(t, email, password),
 		"resend":  in.resend(t, email),
 		"verify":  in.verify(t, token),
@@ -36,7 +60,15 @@ func TestDatabaseDownAndNoSecretsInTheLog(t *testing.T) {
 	for name, got := range down {
 		t.Run(name, func(t *testing.T) {
 			wantProblem(t, got, http.StatusInternalServerError, problem.ProblemCodeInternalError)
+			// A logout that failed keeps the cookies, to be tried again.
+			if cookies := got.header.Values("Set-Cookie"); len(cookies) != 0 {
+				t.Errorf("Set-Cookie = %q", cookies)
+			}
 		})
+	}
+	// Not "not verified": the caller cannot know.
+	if _, err := in.module.EmailVerified(t.Context(), pgtype.UUID{Valid: true}); err == nil {
+		t.Error("EmailVerified with the database down returned no error")
 	}
 	// The answer does not depend on the account either.
 	if got := in.resend(t, "unknown@example.com"); visible(got) != visible(down["resend"]) {
@@ -50,6 +82,9 @@ func TestDatabaseDownAndNoSecretsInTheLog(t *testing.T) {
 		}
 	}
 
+	// The session that was there is still good.
+	sessionOf(t, in.refresh(t, third.refresh))
+
 	wantStatus(t, in.verify(t, token), http.StatusNoContent)
 	wantProblem(t, in.verify(t, token), http.StatusUnprocessableEntity, problem.ProblemCodeInvalidToken)
 	wantStatus(t, in.signUp(t, email, password), http.StatusAccepted)
@@ -61,12 +96,16 @@ func TestDatabaseDownAndNoSecretsInTheLog(t *testing.T) {
 	in.module.Close(t.Context())
 
 	logs := in.logs.String()
-	for _, want := range []string{`"msg":"sign-up failed"`, `"msg":"resend failed"`, `"msg":"email verification failed"`, `"msg":"email sent"`} {
+	for _, want := range []string{`"msg":"sign-up failed"`, `"msg":"resend failed"`, `"msg":"email verification failed"`, `"msg":"email sent"`,
+		`"msg":"login failed"`, `"msg":"refresh failed"`, `"msg":"logout failed"`, `"msg":"account failed"`,
+		`"msg":"session revoked"`} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("log lacks %s: %s", want, logs)
 		}
 	}
-	noSecrets(t, logs, email, token, "short-secre")
+	noSecrets(t, logs, email, token, "short-secre", "unknown-person@example.com", testJWTSecret,
+		first.access.Value, first.refresh.Value, second.access.Value, second.refresh.Value,
+		third.access.Value, third.refresh.Value, accessCookie+"=", refreshCookie+"=")
 }
 
 func TestMigrationUpDownAndUp(t *testing.T) {
@@ -83,7 +122,7 @@ func TestMigrationUpDownAndUp(t *testing.T) {
 	tables := func() int {
 		var n int
 		err := db.Pool.QueryRow(t.Context(),
-			"SELECT count(*) FROM pg_tables WHERE tablename IN ('users', 'email_tokens')").Scan(&n)
+			"SELECT count(*) FROM pg_tables WHERE tablename IN ('users', 'email_tokens', 'sessions', 'refresh_tokens')").Scan(&n)
 		if err != nil {
 			t.Fatalf("count the tables: %v", err)
 		}
@@ -100,8 +139,8 @@ func TestMigrationUpDownAndUp(t *testing.T) {
 	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
-	if n := tables(); n != 2 {
-		t.Errorf("tables after up = %d, want 2", n)
+	if n := tables(); n != 4 {
+		t.Errorf("tables after up = %d, want 4", n)
 	}
 }
 
@@ -149,4 +188,15 @@ func TestConstraints(t *testing.T) {
 		SELECT '\x00', id, 'verification', now() FROM users`)
 	refused("email_tokens_user_id_fkey", `INSERT INTO email_tokens (hash, user_id, purpose, expires_at)
 		VALUES (decode(repeat('06', 32), 'hex'), uuidv7(), 'verification', now())`)
+
+	refused("sessions_user_id_fkey",
+		"INSERT INTO sessions (user_id, created_at, last_used_at) VALUES (uuidv7(), now(), now())")
+	accepted("INSERT INTO sessions (user_id, created_at, last_used_at) SELECT id, now(), now() FROM users")
+	const addRefresh = `INSERT INTO refresh_tokens (hash, session_id)
+		SELECT decode(repeat($1, $2), 'hex'), id FROM sessions`
+	accepted(addRefresh, "01", 32)
+	refused("refresh_tokens_pkey", addRefresh, "01", 32)
+	refused("refresh_tokens_hash_length", addRefresh, "02", 31)
+	refused("refresh_tokens_session_id_fkey",
+		"INSERT INTO refresh_tokens (hash, session_id) VALUES (decode(repeat('03', 32), 'hex'), uuidv7())")
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -29,10 +30,17 @@ const (
 	maxPasswordLength = 128
 )
 
-// decode reads a JSON object into dst. On failure it has answered the request.
+// decode reads a JSON object into dst, from a body whose Content-Type is
+// application/json. On failure it has answered the request.
 // The generated types are not used: their email type rejects a bad address
 // while decoding, which would be a 400 instead of a 422.
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
+	// A form of another origin cannot send this type without asking first.
+	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil ||
+		mediaType != "application/json" {
+		writeInvalidRequest(w)
+		return false
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	// Invalid UTF-8 would be replaced while decoding, and so change a
 	// password without anyone knowing.
@@ -119,6 +127,17 @@ func (m *Module) fail(w http.ResponseWriter, r *http.Request, operation, step st
 	}
 	m.logger.ErrorContext(r.Context(), operation+" failed", "step", step, "reason", reason(err))
 	writeProblem(w, status, problem.ProblemCodeInternalError, nil)
+}
+
+// writeAccountBody answers GET /account. The generated type is not used: its
+// email type would refuse to encode an address that sign-up accepted.
+func writeAccountBody(w http.ResponseWriter, email string, verified bool) {
+	w.Header().Set("Content-Type", "application/json")
+	// A failed write means the client is gone, and there is no one to tell.
+	_ = json.NewEncoder(w).Encode(struct {
+		Email         string `json:"email"`
+		EmailVerified bool   `json:"emailVerified"`
+	}{email, verified})
 }
 
 func writeInvalidRequest(w http.ResponseWriter) {
