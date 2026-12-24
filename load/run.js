@@ -12,8 +12,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { acquire, lockFile } from './lib/lock.js';
 import { notBaseline, options } from './lib/options.js';
 import { comparison, markdown, titles } from './lib/report.js';
+import { dirty, exitCode, powerReasons, reportName, serviceProblems } from './lib/run-state.js';
 import { fromK6, instance, serverLatencyMs } from './lib/summary.js';
 import { judge } from './lib/verdict.js';
 
@@ -142,7 +144,9 @@ function machine() {
 
 async function commit() {
   const git = async (...args) => (await exec('git', ['-C', root, ...args])).stdout.trim();
-  return { sha: await git('rev-parse', 'HEAD'), dirty: (await git('status', '--porcelain')) !== '' };
+  // Not trimmed: the first column of a status line may be a space.
+  const { stdout } = await exec('git', ['-C', root, 'status', '--porcelain', '--untracked-files=all']);
+  return { sha: await git('rev-parse', 'HEAD'), dirty: dirty(stdout) };
 }
 
 // k6 runs a script in a container and returns what it wrote.
@@ -248,6 +252,7 @@ async function measure(scenario, parameters, tmp) {
     await sampling;
   }
   const after = await read();
+  const plugged = pluggedIn();
 
   if (after.scrapes.every((text) => text === null)) {
     throw new Broken(`neither instance could be read after ${titles[scenario]}: the environment is down`);
@@ -260,13 +265,10 @@ async function measure(scenario, parameters, tmp) {
   }
   const compared = instances.map((name, i) => instance(name, before.scrapes[i], after.scrapes[i], samples[i]));
 
-  const problems = compared.flatMap((i) => (i.problem ? [i.problem] : []));
-  for (const service of services) {
-    const first = before.state[service];
-    const last = after.state[service];
-    if (last?.status !== 'running') problems.push(`${service} was not running after the window`);
-    else if (first?.startedAt !== last.startedAt) problems.push(`${service} restarted during the window`);
-  }
+  const problems = [
+    ...compared.flatMap((i) => (i.problem ? [i.problem] : [])),
+    ...serviceProblems(services, before.state, after.state),
+  ];
 
   const cpu = Object.fromEntries(
     services.map((service) => {
@@ -278,6 +280,7 @@ async function measure(scenario, parameters, tmp) {
   const daemons = before.docker === null || after.docker === null ? null : after.docker - before.docker;
   cpu['Docker daemon and shims'] = daemons;
   return {
+    pluggedAfter: plugged,
     load: summary,
     instances: compared,
     serverLatencyMs: serverLatencyMs(compared),
@@ -291,6 +294,20 @@ async function measure(scenario, parameters, tmp) {
   };
 }
 
+// lock holds the project until the process ends, however it ends short of a
+// kill, and refuses to start over a k6 container that a killed run left.
+async function lock() {
+  try {
+    process.on('exit', acquire(lockFile(project)));
+  } catch (error) {
+    throw new Broken(error.message);
+  }
+  const left = await docker(['ps', '--all', '--quiet', '--filter', `name=^/${k6Container()}$`]);
+  if (left.trim()) {
+    throw new Broken(`a k6 container of an earlier run is left, remove it with: docker rm --force ${k6Container()}`);
+  }
+}
+
 async function run(tmp) {
   let chosen;
   try {
@@ -300,6 +317,7 @@ async function run(tmp) {
   }
   const { parameters, scenarios } = chosen;
   project = JSON.parse(await docker([...deploy, 'config', '--format', 'json'])).name;
+  await lock();
   const started = new Date();
   const report = {
     date: started.toISOString().slice(0, 19) + 'Z',
@@ -321,21 +339,25 @@ async function run(tmp) {
   say(`project ${project}, logs may take up to ${gib(needed)} GiB of ${gib(bavail * bsize)} GiB free`);
   for (const reason of report.notBaseline) say(`not a baseline: ${reason}`);
 
+  const pluggedAfter = {};
   await preflight(tmp);
   for (const [n, scenario] of scenarios.entries()) {
     if (n > 0) await sleep(pauseSeconds * 1000);
-    const result = await measure(scenario, parameters, tmp);
+    const { pluggedAfter: plugged, ...result } = await measure(scenario, parameters, tmp);
+    pluggedAfter[titles[scenario]] = plugged;
     report.scenarios[scenario] = result;
     report.invalid.push(...result.problems.map((problem) => `${titles[scenario]}: ${problem}`));
     say(`${titles[scenario]}: ${result.load.redirectsPerSecond.toFixed(1)} redirects/s, p99 ${result.load.latencyMs.p99.toFixed(2)} ms, ${result.load.failed} failed, ${result.load.notStarted} not started`);
   }
 
+  // A run that started unplugged already says so.
+  if (report.machine.pluggedIn === true) report.notBaseline.push(...powerReasons(pluggedAfter));
+
   // Only a full, valid run lands where it can be committed.
   const keep = report.invalid.length === 0 && report.notBaseline.length === 0;
   const results = path.join(load, 'results', keep ? '' : 'dev');
   mkdirSync(results, { recursive: true });
-  const stamp = keep ? report.date.slice(0, 10) : report.date.replace(/[-:]/g, '');
-  const base = path.join(results, `${stamp}-${report.commit.sha.slice(0, 7)}`);
+  const base = path.join(results, reportName(report.date, report.commit.sha));
   for (const [extension, text] of [['md', markdown(report)], ['json', comparison(report)]]) {
     if (existsSync(`${base}.${extension}`)) throw new Broken(`${path.relative(root, base)}.${extension} already exists: move it first`);
     writeFileSync(`${base}.${extension}.tmp`, text);
@@ -343,16 +365,10 @@ async function run(tmp) {
   for (const extension of ['md', 'json']) renameSync(`${base}.${extension}.tmp`, `${base}.${extension}`);
   say(`report: ${path.relative(root, base)}.md and .json`);
 
-  if (report.invalid.length) {
-    console.error(`load: the run is INVALID: ${report.invalid.join('; ')}`);
-    return 3;
-  }
-  const misses = report.scenarios.realistic?.misses ?? [];
-  if (misses.length) {
-    console.error(`load: the realistic scenario missed the target: ${misses.join('; ')}`);
-    return 1;
-  }
-  return 0;
+  const code = exitCode(report);
+  if (code === 3) console.error(`load: the run is INVALID: ${report.invalid.join('; ')}`);
+  if (code === 1) console.error(`load: the realistic scenario missed the target: ${report.scenarios.realistic.misses.join('; ')}`);
+  return code;
 }
 
 // Under load/results/dev, which Git ignores, and removed at the end.

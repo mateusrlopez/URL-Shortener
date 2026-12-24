@@ -53,7 +53,8 @@ export default function () {
   else failures[kind].add(1);
   // The timings are empty after a network error, so the clock stands in.
   const t = response.timings;
-  latency.add(response.status === 0 ? Date.now() - before : t.blocked + t.connecting + t.duration);
+  // blocked already holds the time to connect.
+  latency.add(response.status === 0 ? Date.now() - before : t.blocked + t.duration);
 }
 
 export function handleSummary(data) {
