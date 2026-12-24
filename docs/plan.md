@@ -167,7 +167,7 @@ Sequential. Can run in parallel with phases A and B.
   - Owns: `server/internal/identity/`, its migration in `server/migrations/`, the JWT secret in `server/internal/platform/config/` and `deploy/compose.yaml`, the wiring in `server/cmd/server/`, the new required setting in the test of `server/cmd/seed/`, and `server/go.mod` and `server/go.sum` for `golang-jwt/jwt`
   - Criteria: AC-AUT-04 to AC-AUT-08, AC-AUT-12, AC-AUT-14, AC-AUT-15
   - Verify: two concurrent refreshes work, late reuse ends the session, and the session works on both instances.
-- [ ] **32 · Password recovery and change**
+- [x] **32 · Password recovery and change**
   - Goal: recovery by email, change with the current password, and revocation of every session.
   - Depends on: 31
   - Owns: `server/internal/identity/`
