@@ -26,8 +26,12 @@ import (
 //
 // A refresh and a logout lock one session and then nothing that a holder of
 // the others could have. Only the holder of the row of users locks several
-// sessions. The verification of an email locks its token before the row of
-// users, but nothing that holds that row locks a verification token.
+// sessions. A sign-up locks the row of users, for an account that exists, and
+// nothing else. The verification of an email locks its token before the row of
+// users, but nothing that holds that row locks a verification token. That is
+// why ReplaceRecoveryToken is not merged with ReplaceEmailToken: one query for
+// both would hold the row of users before a verification token, the reverse of
+// VerifyEmail, and the two could deadlock.
 
 // RequestPasswordRecovery sends a recovery link to the account of the email,
 // verified or not (AC-AUT-09). The answer and the work of the request are the
@@ -202,7 +206,10 @@ func (m *Module) changePassword(w http.ResponseWriter, r *http.Request) {
 		if replaced == 0 {
 			return errPasswordChanged
 		}
-		// A link sent before this change must not set the password again.
+		// A link already sent must not set the password again after this
+		// change. One asked for before it and still waiting to be sent has no
+		// token yet: it is created later and works, which gives nothing away,
+		// since it only reaches the owner of the mailbox.
 		return queries.CancelRecoveryTokens(ctx, db.CancelRecoveryTokensParams{Now: now, UserID: account})
 	})
 	switch {

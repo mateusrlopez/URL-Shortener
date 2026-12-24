@@ -478,6 +478,44 @@ func TestChangeNeedsOneTurnAtATime(t *testing.T) {
 	wantCleared(t, in.change(t, s.access, password, newPassword))
 }
 
+// AC-AUT-10: a current password over 128 characters is answered without taking
+// a turn to compute Argon2id: with every turn taken, it is still answered.
+func TestNoComputationForACurrentPasswordThatIsTooLong(t *testing.T) {
+	in := newInstance(t, nil)
+	in.signedUp(t, person)
+	s := sessionOf(t, in.logIn(t, person, password))
+	for range maxHashing {
+		in.module.hasher.slots <- struct{}{}
+	}
+	in.module.hasher.wait = 50 * time.Millisecond
+
+	wantIncorrect(t, in.change(t, s.access, strings.Repeat("a", maxPasswordLength+1), newPassword))
+	// One of the longest length there can be does take a turn.
+	got := in.change(t, s.access, strings.Repeat("a", maxPasswordLength), newPassword)
+	wantStatus(t, got, http.StatusServiceUnavailable)
+}
+
+// AC-AUT-11: a change revokes the sessions that are not revoked yet, and keeps
+// the time at which another one was.
+func TestChangeKeepsTheTimeOfAnEarlierRevocation(t *testing.T) {
+	in := newInstance(t, nil)
+	in.signedUp(t, person)
+	ended := sessionOf(t, in.logIn(t, person, password))
+	live := sessionOf(t, in.logIn(t, person, password))
+	wantStatus(t, in.logOut(t, ended.refresh), http.StatusNoContent)
+
+	in.clock.Set(issued.Add(time.Minute))
+	wantCleared(t, in.change(t, live.access, password, newPassword))
+
+	const revokedAt = "SELECT count(*) FROM sessions WHERE revoked_at = $1"
+	if n := in.count(t, revokedAt, issued); n != 1 {
+		t.Errorf("sessions revoked at the logout = %d, want 1", n)
+	}
+	if n := in.count(t, revokedAt, issued.Add(time.Minute)); n != 1 {
+		t.Errorf("sessions revoked at the change = %d, want 1", n)
+	}
+}
+
 // wantUnchanged checks that a change or a reset that failed left everything as
 // it was.
 func wantUnchanged(t *testing.T, in *instance, hashes string, s session, link string) {
