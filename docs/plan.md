@@ -112,8 +112,8 @@ Sequential. Can run in parallel with phase C.
 - [ ] **13 · Circuit breaker and read limit**
   - Goal: continue without `redis-cache`, with controlled degradation.
   - Depends on: 12
-  - Owns: `server/internal/redirect/`
-  - Criteria: AC-OPS-01, AC-OPS-02
+  - Owns: `server/internal/redirect/`, the breaker and read limit settings in `server/internal/platform/config/` and `deploy/compose.yaml`, their metrics in `server/internal/platform/observability/`, and the wiring in `server/cmd/server/`
+  - Criteria: AC-OPS-01, AC-OPS-02, AC-OPS-08 (partial)
   - Verify: stop and restart Redis under load, with no restart of the server.
 
 ## Phase B: Events
@@ -123,8 +123,8 @@ Sequential. Can run in parallel with phase C.
 - [ ] **20 · Idempotent event storage**
   - Goal: partitioned table, totals, attribute extraction and batch insertion. Startup creates the partitions it needs.
   - Depends on: 10
-  - Owns: `server/internal/metrics/store/`
-  - Criteria: AC-EVT-02, AC-EVT-05
+  - Owns: `server/internal/metrics/store/`, its migration in `server/migrations/`, the sqlc configuration of the module and the `generate` target of the `Makefile` for it, the events pool in `server/internal/platform/config/` and `deploy/compose.yaml`, the wiring in `server/cmd/server/`, and `server/go.mod` and `server/go.sum` for `medama-io/go-useragent`
+  - Criteria: AC-EVT-02, AC-EVT-05 (partial), AC-OPS-09 (partial)
   - Verify: the same batch, inserted twice and concurrently, adds to the total once and causes no deadlock.
 - [ ] **21 · Buffer and publishing**
   - Goal: capture on redirect, bounded buffer, and capped batch publishing.
@@ -164,7 +164,7 @@ Sequential. Can run in parallel with phases A and B.
 - [ ] **31 · Login and sessions**
   - Goal: login, refresh with rotation, logout, authentication middleware and CSRF protection.
   - Depends on: 30
-  - Owns: `server/internal/identity/`
+  - Owns: `server/internal/identity/`, its migration in `server/migrations/`, the JWT secret in `server/internal/platform/config/` and `deploy/compose.yaml`, the wiring in `server/cmd/server/`, the new required setting in the test of `server/cmd/seed/`, and `server/go.mod` and `server/go.sum` for `golang-jwt/jwt`
   - Criteria: AC-AUT-04 to AC-AUT-08, AC-AUT-12, AC-AUT-14, AC-AUT-15
   - Verify: two concurrent refreshes work, late reuse ends the session, and the session works on both instances.
 - [ ] **32 · Password recovery and change**

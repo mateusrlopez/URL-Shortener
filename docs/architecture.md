@@ -99,7 +99,8 @@ sequenceDiagram
 - **Cache keys:** separate prefixes for keys and aliases. Each link has a single address, so it takes a single entry.
 - **Unknown addresses** are not cached.
 - **Identical concurrent reads** within an instance are merged, so a popular link expiring from the cache does not cause a burst on the database.
-- **Circuit breaker:** opens after consecutive `redis-cache` failures and probes again after a pause.
+- **Circuit breaker:** opens after 10 † consecutive `redis-cache` failures, of lookups or writes. After 1 s †, a single request probes it.
+- **Concurrent read limit:** each instance runs at most 100 † database reads for redirects at a time, with or without the cache. The excess gets `503` at once. The limit is above the size of the pool, so that short waits for a connection do not become errors.
 
 ### Events
 
@@ -117,7 +118,7 @@ flowchart LR
 
 1. The redirect creates the event with a UUID and timestamp and tries to buffer it. If the buffer is full, the event is dropped and counted.
 2. A script in `redis-state` checks the stream size and publishes the batch atomically. Anything over the cap is rejected and counted. Native trimming (`MAXLEN`) is not used, because it would hide drops.
-3. The consumer extracts referrer domain, browser, operating system and device.
+3. The consumer extracts referrer domain, browser, operating system and device. Browser and operating system are stored without their version. What the library reports as a bot has no device, because bot detection is out of scope.
 4. In one transaction, it inserts the events, ignoring duplicates, and adds **only the inserted rows** to the totals. Totals are updated in link ID order to avoid deadlocks between consumers.
 5. After the commit, it acknowledges and deletes the messages. Stream size therefore equals pending events.
 6. Another consumer takes over the messages of one that crashed. After 5 † failed deliveries with the database available, a message is dropped and counted.
@@ -126,10 +127,11 @@ Referrer and user agent are truncated to 2,048 and 512 † characters.
 
 ### Authentication
 
-- **Access token:** 15-minute JWT signed with HS256, carrying account and session. Validated without a database read.
+- **Access token:** 15-minute JWT signed with HS256, carrying account and session. Validated without a database read. The secret is a required setting of at least 32 bytes.
 - **Refresh token:** random value, stored as a hash and sent only to the authentication routes.
 - **Refresh:** issues a new token and marks the previous one as used. If presented again within 10 s, the previous one yields another token for the same session. After that, the session is revoked.
 - **Cookies:** `HttpOnly`, `Secure`, `SameSite=Lax`, host-only on `app.localhost` (no `Domain` attribute). They never reach `s.localhost`.
+- **Requests from another origin:** refused by `http.CrossOriginProtection`, of the Go standard library. A request with neither `Origin` nor `Sec-Fetch-Site` does not come from a current browser, and passes.
 - **Verified account:** read from the database when creating a link, never taken from the JWT.
 - **Argon2id:** concurrent computations are limited, so logins do not take the redirect's CPU.
 - **Sign-up with an existing email:** the response is the same and the password never changes. An unverified account gets a new verification link, and a verified one gets a notice that the account exists.
