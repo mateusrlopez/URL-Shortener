@@ -61,6 +61,12 @@ func build(t *testing.T, cfg config.Config) *app {
 	if cfg.JWTSecret == (config.Secret{}) {
 		cfg.JWTSecret = config.NewSecret(testJWTSecret)
 	}
+	if cfg.RedisState == (config.Redis{}) {
+		cfg.RedisState = testRedis(downRedis)
+	}
+	if cfg.Ingest == (config.Ingest{}) {
+		cfg.Ingest = config.Ingest{BufferSize: 100, BatchSize: 10, BatchWait: 10 * time.Millisecond, StreamCap: 1000}
+	}
 	if cfg.PartitionInterval == 0 {
 		cfg.PartitionInterval = time.Hour
 	}
@@ -332,8 +338,8 @@ func TestRunRefusesInvalidConfiguration(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &record); err != nil {
 		t.Fatalf("log is not one JSON record: %v: %s", err, &out)
 	}
-	if record.Level != "ERROR" || len(record.Problems) != 5 {
-		t.Errorf("record = %+v, want an ERROR with 5 problems", record)
+	if record.Level != "ERROR" || len(record.Problems) != 6 {
+		t.Errorf("record = %+v, want an ERROR with 6 problems", record)
 	}
 	if strings.Contains(out.String(), "secret") {
 		t.Errorf("log prints a value: %s", &out)

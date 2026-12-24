@@ -126,7 +126,7 @@ Sequential. Can run in parallel with phase C.
   - Owns: `server/internal/metrics/store/`, its migration in `server/migrations/`, the sqlc configuration of the module and the `generate` target of the `Makefile` for it, the events pool in `server/internal/platform/config/` and `deploy/compose.yaml`, the wiring in `server/cmd/server/`, and `server/go.mod` and `server/go.sum` for `medama-io/go-useragent`
   - Criteria: AC-EVT-02, AC-EVT-05 (partial), AC-OPS-09 (partial)
   - Verify: the same batch, inserted twice and concurrently, adds to the total once and causes no deadlock.
-- [ ] **21 · Buffer and publishing**
+- [x] **21 · Buffer and publishing**
   - Goal: capture on redirect, bounded buffer, and capped batch publishing.
   - Depends on: 13
   - Owns: `server/internal/metrics/ingest/`, `server/internal/metrics/stream/` for the format of a message, both written and read there so that slice 22 uses the same code, the capture point in `server/internal/redirect/`, the `redis-state`, buffer and batch settings in `server/internal/platform/config/` and `deploy/compose.yaml`, the memory limit of `redis-state` in `deploy/compose.yaml`, the event metrics in `server/internal/platform/observability/`, the wiring in `server/cmd/server/`, and the new required setting in the test of `server/cmd/seed/`

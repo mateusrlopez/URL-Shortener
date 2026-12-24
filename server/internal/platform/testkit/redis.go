@@ -70,6 +70,7 @@ var (
 	}}
 	stateRole = &redisRole{command: []string{
 		"redis-server",
+		"--maxmemory", "512mb",
 		"--maxmemory-policy", "noeviction",
 		"--appendonly", "yes",
 		"--appendfsync", "everysec",

@@ -50,6 +50,7 @@ func startProcess(t *testing.T, shutdownTimeout string) (*process, string) {
 		"SHUTDOWN_TIMEOUT=" + shutdownTimeout,
 		"DATABASE_URL=" + downDatabase,
 		"REDIS_CACHE_ADDR=" + downRedis,
+		"REDIS_STATE_ADDR=" + downRedis,
 		"JWT_SECRET=" + testJWTSecret,
 		// The race detector otherwise waits 1 s before every exit.
 		"GORACE=atexit_sleep_ms=0",

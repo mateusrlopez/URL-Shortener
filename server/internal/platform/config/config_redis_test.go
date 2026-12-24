@@ -25,6 +25,9 @@ func TestLoadRedisValues(t *testing.T) {
 // The address is required, as DATABASE_URL is.
 func TestLoadRequiresRedisAddress(t *testing.T) {
 	_, err := Load(func(name string) (string, bool) {
+		if name == "REDIS_STATE_ADDR" {
+			return redisStateAddr, true
+		}
 		return databaseURL, name == "DATABASE_URL"
 	})
 	var invalid *Error
