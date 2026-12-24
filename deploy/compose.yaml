@@ -23,6 +23,12 @@ x-app: &app
     MAIL_FROM: no-reply@app.localhost
     # The link cache. The instances do not depend on it to start.
     REDIS_CACHE_ADDR: redis-cache:6379
+    # What keeps the redirect working without the cache: the failures in a row
+    # that stop the calls to it, the pause before one request tries again, and
+    # the database reads each instance runs at once for redirects.
+    REDIS_CACHE_BREAKER_FAILURES: "10"
+    REDIS_CACHE_BREAKER_PAUSE: 1s
+    REDIRECT_READ_LIMIT: "100"
   # Longer than SHUTDOWN_TIMEOUT (15s by default).
   stop_grace_period: 20s
   depends_on:

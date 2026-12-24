@@ -31,6 +31,8 @@ type Config struct {
 	Mail Mail
 	// RedisCache is how to reach redis-cache, which holds the link cache.
 	RedisCache Redis
+	// Protection is what keeps the redirect working when redis-cache fails.
+	Protection Protection
 }
 
 // Database holds the PostgreSQL settings.
@@ -200,6 +202,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 	redis("REDIS_CACHE", &cfg.RedisCache)
+
+	cfg.Protection = loadProtection(lookup, invalid)
 
 	if len(problems) > 0 {
 		return Config{}, &Error{Problems: problems}
