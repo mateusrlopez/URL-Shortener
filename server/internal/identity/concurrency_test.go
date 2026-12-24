@@ -106,7 +106,7 @@ func TestChangeWaitsForALogInInProgress(t *testing.T) {
 	}
 }
 
-// A recovery link being created when the password changes does not outlive the
+// AC-AUT-09: a recovery link being created when the password changes does not outlive the
 // change: one of the two waits for the other.
 func TestRecoveryLinkDuringAChange(t *testing.T) {
 	in := newInstance(t, nil)
