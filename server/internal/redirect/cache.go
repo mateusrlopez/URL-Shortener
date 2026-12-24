@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -64,6 +65,9 @@ type Cache struct {
 	timeout time.Duration
 	metrics CacheMetrics
 	breaker *breaker
+	logger  *slog.Logger
+	// redisFailures reports why calls to Redis fail, at a bounded rate.
+	redisFailures report
 	// places holds one value for each read of next that is running.
 	places chan struct{}
 
@@ -80,10 +84,10 @@ type Cache struct {
 // timeout. protection is what guards the database and Redis, see
 // config.Protection.
 func NewCache(next Links, client *redis.Client, timeout time.Duration, metrics CacheMetrics,
-	protection config.Protection,
+	protection config.Protection, logger *slog.Logger,
 ) *Cache {
 	return &Cache{
-		next: next, client: client, timeout: timeout, metrics: metrics,
+		next: next, client: client, timeout: timeout, metrics: metrics, logger: logger,
 		breaker: newBreaker(protection.BreakerFailures, protection.BreakerPause, metrics),
 		places:  make(chan struct{}, protection.ReadLimit),
 		now:     time.Now, waiting: func() {},
@@ -217,6 +221,15 @@ func classify(ctx context.Context, cut bool, err error) outcome {
 	return failed
 }
 
+// failure reports a call that counts as a failure of Redis. The redirect still
+// works, so it is a warning.
+func (c *Cache) failure(ctx context.Context, result outcome, call string, err error) {
+	if result == failed {
+		c.redisFailures.logAt(ctx, c.logger, slog.LevelWarn, "redis-cache call failed",
+			"call", call, "cause", cause(err))
+	}
+}
+
 func (c *Cache) lookup(ctx context.Context, name string) (links.Target, bool) {
 	permit, ok := c.breaker.allow(true)
 	if !ok {
@@ -227,10 +240,11 @@ func (c *Cache) lookup(ctx context.Context, name string) (links.Target, bool) {
 	result := failed
 	defer func() { c.breaker.settle(permit, result) }()
 
-	ctx, cancel, cut := c.bounded(ctx)
+	call, cancel, cut := c.bounded(ctx)
 	defer cancel()
-	value, err := c.client.Get(ctx, name).Bytes()
-	result = classify(ctx, cut, err)
+	value, err := c.client.Get(call, name).Bytes()
+	result = classify(call, cut, err)
+	c.failure(ctx, result, "get", err)
 	switch {
 	case err == nil:
 		// Redis removes an entry at its end by its own clock. This clock is
@@ -266,11 +280,12 @@ func (c *Cache) store(ctx context.Context, name string, target links.Target, end
 	result := failed
 	defer func() { c.breaker.settle(permit, result) }()
 
-	ctx, cancel, cut := c.bounded(ctx)
+	call, cancel, cut := c.bounded(ctx)
 	defer cancel()
 	// UnixMilli rounds down, never past the end.
-	err := c.client.Do(ctx, "SET", name, encodeEntry(target, end), "PXAT", end.UnixMilli()).Err()
-	result = classify(ctx, cut, err)
+	err := c.client.Do(call, "SET", name, encodeEntry(target, end), "PXAT", end.UnixMilli()).Err()
+	result = classify(call, cut, err)
+	c.failure(ctx, result, "set", err)
 	if err != nil {
 		c.metrics.CacheWriteFailed()
 	}

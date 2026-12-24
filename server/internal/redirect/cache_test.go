@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -40,6 +41,8 @@ type cached struct {
 	*redirect.Cache
 	metrics *observability.Metrics
 	client  *goredis.Client
+	// logs is what the cache logs.
+	logs *logBuffer
 }
 
 // defaults is the protection of a server without settings of its own.
@@ -56,8 +59,10 @@ func newProtected(t *testing.T, next redirect.Links, addr string, timeout time.D
 	t.Helper()
 	client := redis.NewClient(config.Redis{Addr: addr, PoolSize: 20, Timeout: timeout})
 	t.Cleanup(func() { _ = client.Close() })
-	metrics := observability.NewMetrics()
-	return cached{redirect.NewCache(next, client, timeout, metrics, protection), metrics, client}
+	metrics, logs := observability.NewMetrics(), &logBuffer{}
+	cache := redirect.NewCache(next, client, timeout, metrics, protection,
+		observability.NewLogger(logs, slog.LevelDebug))
+	return cached{cache, metrics, client, logs}
 }
 
 type counts struct{ hits, misses, errors, writeFailures int }
@@ -685,6 +690,7 @@ func TestRedisDownAndBack(t *testing.T) {
 	c := newProtected(t, links.NewStore(redirectPool(t, db.DSN, 4)), server.Addr, standard, unbroken)
 	s := serve(t, c, time.Now)
 
+	began := time.Now()
 	asked := 0
 	redirects := func() {
 		t.Helper()
@@ -733,6 +739,13 @@ func TestRedisDownAndBack(t *testing.T) {
 
 	if got := c.counts(t); got.lookups() != asked {
 		t.Errorf("counts = %+v for %d requests", got, asked)
+	}
+	// Of the cache, only the cause at a bounded rate, and not a line for each of
+	// the failed calls.
+	causes := strings.Count(c.logs.String(), "\n")
+	if most := 1 + int(time.Since(began)/(10*time.Second)); causes < 1 || causes > most ||
+		causes != strings.Count(c.logs.String(), `"level":"WARN","msg":"redis-cache call failed"`) {
+		t.Errorf("want 1 to %d lines with the cause of the Redis failures:\n%s", most, c.logs)
 	}
 	// Only the line of each request.
 	for line := range strings.Lines(s.logs.String()) {

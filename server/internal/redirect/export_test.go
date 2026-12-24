@@ -21,3 +21,10 @@ func (c *Cache) TakePlace() { c.places <- struct{}{} }
 
 // Errors that only the package sees otherwise.
 var ErrReadLimit = errReadLimit
+
+// AgeRedisReport makes the last line about Redis old enough for another.
+func (c *Cache) AgeRedisReport() {
+	c.redisFailures.mu.Lock()
+	defer c.redisFailures.mu.Unlock()
+	c.redisFailures.last = c.redisFailures.last.Add(-reportEvery)
+}

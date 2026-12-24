@@ -23,7 +23,7 @@ func TestLoadProtectionValues(t *testing.T) {
 	}
 }
 
-// AC-OPS-07: a value that would turn a protection off is refused, and the
+// A value that would turn a protection off is refused, and the
 // message names the variable and not the value.
 func TestLoadRejectsProtectionSettings(t *testing.T) {
 	const value = "s3cr3t-value"

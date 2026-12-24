@@ -251,6 +251,138 @@ func TestFailedWritesOpenTheBreaker(t *testing.T) {
 	}
 }
 
+// The configured pause is the one that applies.
+func TestBreakerPauseIsConfigured(t *testing.T) {
+	t.Parallel()
+	protection := defaults
+	protection.BreakerPause = time.Minute
+	c := newProtected(t, found, testkit.RedisCache(t).Addr, patient, protection)
+	w, advance := watch(c), c.frozen()
+	trip(t, c, w)
+
+	advance(time.Minute - time.Nanosecond)
+	if _, err := c.ResolveKey(t.Context(), "waiting"); err != nil {
+		t.Fatal(err)
+	}
+	if n := c.sample(t, probedSample); n != 0 {
+		t.Fatalf("probed %d times before the pause ended", n)
+	}
+	advance(time.Nanosecond)
+	if _, err := c.ResolveKey(t.Context(), "probing"); err != nil {
+		t.Fatal(err)
+	}
+	if n := c.sample(t, probedSample); n != 1 {
+		t.Errorf("%d probes after the pause, want 1", n)
+	}
+}
+
+// Many failed calls write one line, and the next one, 10 s later, says how many
+// were left out.
+func TestRedisFailuresAreReportedAtABoundedRate(t *testing.T) {
+	t.Parallel()
+	unbroken := defaults
+	unbroken.BreakerFailures = 1000
+	c := newProtected(t, found, "127.0.0.1:1", patient, unbroken)
+
+	// Each request makes a lookup and a write.
+	const requests = 100
+	atOnce(t, c, requests, "downkey")
+	calls := c.counts(t).errors + c.counts(t).writeFailures
+	first := c.logs.String()
+	if strings.Count(first, "\n") != 1 || !strings.Contains(first, `"level":"WARN","msg":"redis-cache call failed"`) ||
+		!strings.Contains(first, `"cause":"dial: connect: connection refused"`) || !strings.Contains(first, `"omitted":0`) {
+		t.Fatalf("after %d failed calls:\n%s", calls, first)
+	}
+	c.AgeRedisReport()
+	if _, err := c.ResolveKey(t.Context(), "downkey"); err != nil {
+		t.Fatal(err)
+	}
+	second := strings.TrimPrefix(c.logs.String(), first)
+	if strings.Count(second, "\n") != 1 || !strings.Contains(second, `"omitted":`+strconv.Itoa(calls-1)) {
+		t.Errorf("10 s later, after %d failed calls:\n%s", calls, second)
+	}
+}
+
+// redisReply is an error reply of Redis.
+type redisReply string
+
+func (r redisReply) Error() string { return string(r) }
+func (redisReply) RedisError()     {}
+
+// The line about a failed lookup or write never carries the key, the alias, the
+// destination or an address, whatever the error says.
+func TestRedisFailureLineCarriesNoData(t *testing.T) {
+	t.Parallel()
+	const quoted = "'link:v1:key:secret1' 'https://example.com/secret' 10.1.2.3"
+	for name, test := range map[string]struct {
+		err   error
+		cause string
+	}{
+		"error reply":      {redisReply("ERR unknown command, with args beginning with: " + quoted), "error reply ERR"},
+		"reply code":       {redisReply("NOAUTH Authentication required."), "error reply NOAUTH"},
+		"reply of no code": {redisReply(quoted), "error reply"},
+		"unreadable reply": {errors.New("redis: can't parse reply=" + quoted), "other error (*errors.errorString)"},
+		"network": {&net.OpError{
+			Op: "read", Net: "tcp", Source: &net.TCPAddr{IP: net.IPv4(10, 1, 2, 3), Port: 5},
+			Err: errors.New(quoted),
+		}, "read failed"},
+		"name server": {&net.DNSError{Err: quoted, Name: "secret1", Server: "10.1.2.3:53"}, "DNS lookup failed"},
+	} {
+		for _, call := range []string{"get", "set"} {
+			c := newCache(t, found, testkit.RedisCache(t).Addr, patient)
+			watch(c).then(func(command string) error {
+				if command == call {
+					return test.err
+				}
+				return nil
+			})
+			if _, err := c.ResolveKey(t.Context(), "secret1"); err != nil {
+				t.Fatal(err)
+			}
+			line := c.logs.String()
+			if strings.Count(line, "\n") != 1 || !strings.Contains(line, `"call":"`+call+`","cause":"`+test.cause+`"`) {
+				t.Errorf("%s, %s: log = %q", name, call, line)
+			}
+			for _, secret := range []string{"secret", "example.com", "link:v1", "10.1.2.3"} {
+				if strings.Contains(line, secret) {
+					t.Errorf("%s, %s: the line has %q: %s", name, call, secret, line)
+				}
+			}
+		}
+	}
+}
+
+// What is not a failure of Redis is not reported: its answers, and a call that
+// the deadline of its own request cut short.
+func TestWhatIsNotAFailureIsNotReported(t *testing.T) {
+	t.Parallel()
+	server := testkit.DedicatedRedisCache(t)
+	c := newCache(t, found, server.Addr, 20*time.Second)
+	// A miss, a write and a hit, and then a key of the wrong type.
+	for range 2 {
+		if _, err := c.ResolveKey(t.Context(), "healthy"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := server.Client.HSet(t.Context(), "link:v1:key:wrongly", "a", "b").Err(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ResolveKey(t.Context(), "wrongly"); err != nil {
+		t.Fatal(err)
+	}
+
+	server.Pause(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, _ = c.ResolveKey(ctx, "cutshrt")
+	if got := c.counts(t); got.errors != 1 {
+		t.Fatalf("counts = %+v, want the cut lookup", got)
+	}
+	if logs := c.logs.String(); logs != "" {
+		t.Errorf("log:\n%s", logs)
+	}
+}
+
 // A request that bypassed Redis and ends its read after the pause does not
 // probe with its write: the lookup of the next request does, and that request
 // then writes as usual.
@@ -680,6 +812,11 @@ func TestReadLimitWithDatabaseSilent(t *testing.T) {
 	refused := c.sample(t, refusedSample)
 	if refused != requests-limit || slow != limit {
 		t.Errorf("%d refused and %d waited, want %d and %d", refused, slow, requests-limit, limit)
+	}
+
+	// Redis is down too, and its cause does not hide that of the database.
+	if got := c.logs.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, `"msg":"redis-cache call failed"`) {
+		t.Errorf("want one line about Redis:\n%s", got)
 	}
 
 	logs := s.logs.String()

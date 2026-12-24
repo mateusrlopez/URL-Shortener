@@ -20,6 +20,11 @@ type report struct {
 }
 
 func (r *report) log(ctx context.Context, logger *slog.Logger, message string, args ...any) {
+	r.logAt(ctx, logger, slog.LevelError, message, args...)
+}
+
+// logAt is log at a level other than error.
+func (r *report) logAt(ctx context.Context, logger *slog.Logger, level slog.Level, message string, args ...any) {
 	r.mu.Lock()
 	now := time.Now()
 	if !r.last.IsZero() && now.Sub(r.last) < reportEvery {
@@ -30,5 +35,5 @@ func (r *report) log(ctx context.Context, logger *slog.Logger, message string, a
 	omitted := r.omitted
 	r.last, r.omitted = now, 0
 	r.mu.Unlock()
-	logger.ErrorContext(ctx, message, append(args, "omitted", omitted)...)
+	logger.Log(ctx, level, message, append(args, "omitted", omitted)...)
 }
