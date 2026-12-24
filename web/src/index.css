@@ -1,18 +1,107 @@
-@import 'tailwindcss';
+/* Classes are looked for in src/ only, so that nothing else in web/ adds CSS to
+   the build. */
+@import 'tailwindcss' source('./');
+@source not './**/*.test.{ts,tsx}';
+
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 300 900;
+  /* Text shows in the fallback font while this one loads. */
+  font-display: swap;
+  src: url('./ui/fonts/figtree-variable.woff2') format('woff2');
+}
+
+/* The theme of docs/design.md. Each `initial` removes the default scale of
+   Tailwind, so that a value outside this list does not exist. */
+@theme {
+  --color-*: initial;
+  --color-background: #1b161a;
+  --color-surface: #252024;
+  --color-line: #3d343b;
+  --color-field: #85767f;
+  --color-text: #f0e9ee;
+  --color-muted: #aea0aa;
+  --color-accent: #d65f90;
+  --color-on-accent: #25101a;
+  --color-accent-strong: #ec8fb3;
+  --color-danger: #ff8a7a;
+
+  --font-*: initial;
+  --font-sans: 'Figtree', ui-sans-serif, system-ui, sans-serif;
+
+  --text-*: initial;
+  /* 13px, the smallest size there is. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.4;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.4;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 1.3;
+  --text-3xl: 1.75rem;
+  --text-3xl--line-height: 1.25;
+
+  --radius-*: initial;
+  --radius-box: 0.75rem;
+
+  --shadow-*: initial;
+
+  --container-page: 43.75rem;
+  --container-card: 26rem;
+}
 
 @layer base {
+  :root {
+    /* Native controls, scrollbars and the date picker follow. */
+    color-scheme: dark;
+    accent-color: var(--color-accent);
+    background-color: var(--color-background);
+    color: var(--color-text);
+  }
+
   :focus-visible {
-    outline: 2px solid var(--color-blue-600);
+    outline: 2px solid var(--color-accent-strong);
     outline-offset: 2px;
+  }
+
+  /* The button that opens the date picker takes the focus on its own, inside
+     the field. A selector of its own: other engines would drop the whole rule. */
+  input::-webkit-calendar-picker-indicator:focus-visible {
+    outline: 2px solid var(--color-accent-strong);
   }
 
   h1 {
     font-size: var(--text-2xl);
+    line-height: var(--text-2xl--line-height);
     font-weight: 600;
     margin-bottom: 1rem;
+    text-wrap: balance;
+  }
+
+  h2 {
+    font-size: var(--text-lg);
+    line-height: var(--text-lg--line-height);
+    font-weight: 600;
   }
 
   a {
     text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
+
+  @media (width >= 40rem) {
+    h1 {
+      font-size: var(--text-3xl);
+      line-height: var(--text-3xl--line-height);
+    }
   }
 }
