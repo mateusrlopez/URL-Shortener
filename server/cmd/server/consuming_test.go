@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links/linkstest"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/stream"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/testkit"
 )
@@ -49,5 +50,30 @@ func TestVisitsAreStored(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("metrics = %v", v)
 		}
+	}
+}
+
+// AC-OPS-07: a shutdown ends the consumer, which leaves the group, before the
+// client of redis-state and the pools close.
+func TestShutdownStopsTheConsumer(t *testing.T) {
+	db, state := testkit.Postgres(t), testkit.RedisState(t)
+	s := startConfig(t, config.Config{
+		Database: testDatabase(db.DSN), RedisState: testRedis(state.Addr), ShutdownTimeout: waitLimit,
+	}, nil)
+	consumers := func() int {
+		return len(state.Client.XInfoConsumers(t.Context(), stream.Key, "consumers").Val())
+	}
+	for deadline := time.Now().Add(waitLimit); consumers() != 1; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d consumers, want 1", consumers())
+		}
+	}
+
+	s.stop()
+	if err := receive(t, s.done); err != nil {
+		t.Errorf("serve = %v, want nil", err)
+	}
+	if n := consumers(); n != 0 {
+		t.Errorf("%d consumers after the shutdown, want none", n)
 	}
 }
