@@ -152,22 +152,28 @@ func (m *Module) RefreshSession(w http.ResponseWriter, r *http.Request) {
 // transaction that holds the session, so that concurrent refreshes, on any
 // instance, take turns. A token used longer than reuseTolerance ago revokes the
 // session, which is committed before rotate returns errSessionEnded.
+//
+// A client that leaves does not stop a revocation: the session must end all the
+// same. It does stop a rotation, which would use up a token whose successor
+// nobody receives. So the transaction starts and reads without the client's
+// cancellation, within the time limits of the pool, and only a rotation heeds it.
 func (m *Module) rotate(ctx context.Context, token string, now time.Time) (rotation, error) {
 	if token == "" {
 		return rotation{}, errSessionEnded
 	}
 	hash := hashToken(token)
 
+	detached := context.WithoutCancel(ctx)
 	// Each statement must see what was committed before it started.
-	tx, err := m.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	tx, err := m.pool.BeginTx(detached, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return rotation{}, fmt.Errorf("begin: %w", err)
 	}
 	// Does nothing after a commit.
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer func() { _ = tx.Rollback(detached) }()
 	queries := m.queries.WithTx(tx)
 
-	session, err := queries.LockSessionOfToken(ctx, hash)
+	session, err := queries.LockSessionOfToken(detached, hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return rotation{}, errSessionEnded
 	}
@@ -178,21 +184,24 @@ func (m *Module) rotate(ctx context.Context, token string, now time.Time) (rotat
 		return rotation{}, errSessionEnded
 	}
 
-	usedAt, err := queries.GetRefreshTokenUse(ctx, hash)
+	usedAt, err := queries.GetRefreshTokenUse(detached, hash)
 	if err != nil {
 		return rotation{}, err
 	}
 	if usedAt != nil && now.Sub(*usedAt) > reuseTolerance {
-		if err := queries.RevokeSession(ctx, db.RevokeSessionParams{Now: now, ID: session.ID}); err != nil {
+		if err := queries.RevokeSession(detached, db.RevokeSessionParams{Now: now, ID: session.ID}); err != nil {
 			return rotation{}, err
 		}
-		if err := tx.Commit(ctx); err != nil {
+		if err := tx.Commit(detached); err != nil {
 			return rotation{}, err
 		}
-		m.logger.WarnContext(ctx, "session revoked", "reason", "a used refresh token was presented again")
+		m.logger.WarnContext(detached, "session revoked", "reason", "a used refresh token was presented again")
 		return rotation{}, errSessionEnded
 	}
 
+	if err := ctx.Err(); err != nil {
+		return rotation{}, err
+	}
 	if err := queries.MarkRefreshTokenUsed(ctx, db.MarkRefreshTokenUsedParams{Now: now, Hash: hash}); err != nil {
 		return rotation{}, err
 	}
@@ -217,9 +226,10 @@ func (m *Module) rotate(ctx context.Context, token string, now time.Time) (rotat
 // (AC-AUT-08). A used token ends its session too, since whoever holds one could
 // end it by refreshing with it later. Without a known token there is nothing to
 // revoke. A failure keeps the cookies, so that logging out can be tried again.
+// The revocation goes on if the client leaves, as when a tab is closed.
 func (m *Module) LogOut(w http.ResponseWriter, r *http.Request) {
 	if token := cookieValue(r, refreshCookie); token != "" {
-		err := m.queries.RevokeSessionOfToken(r.Context(),
+		err := m.queries.RevokeSessionOfToken(context.WithoutCancel(r.Context()),
 			db.RevokeSessionOfTokenParams{Now: m.clock(), Hash: hashToken(token)})
 		if err != nil {
 			m.fail(w, r, "logout", "revoke the session", err)

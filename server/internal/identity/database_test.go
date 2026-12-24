@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	_ "github.com/jackc/pgx/v5/stdlib" // the "pgx" driver for database/sql
 	"github.com/pressly/goose/v3"
 
@@ -64,6 +65,10 @@ func TestDatabaseDownAndNoSecretsInTheLog(t *testing.T) {
 				t.Errorf("Set-Cookie = %q", cookies)
 			}
 		})
+	}
+	// Not "not verified": the caller cannot know.
+	if _, err := in.module.EmailVerified(t.Context(), pgtype.UUID{Valid: true}); err == nil {
+		t.Error("EmailVerified with the database down returned no error")
 	}
 	// The answer does not depend on the account either.
 	if got := in.resend(t, "unknown@example.com"); visible(got) != visible(down["resend"]) {

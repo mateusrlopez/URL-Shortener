@@ -314,6 +314,8 @@ func TestSessionEndsAfter30Days(t *testing.T) {
 	refreshAt(23*day, week)
 	refreshAt(24*day, 6*24*3600)
 	refreshAt(30*day-90*time.Second, 90)
+	// Rounded down.
+	refreshAt(30*day-10*time.Second-500*time.Millisecond, 10)
 	// Under a second left: the cookie expires at once, which Go reads as -1.
 	refreshAt(30*day-500*time.Millisecond, -1)
 	refreshAt(30*day-time.Microsecond, -1)
@@ -460,6 +462,155 @@ func TestRevocationRacingWithRefreshes(t *testing.T) {
 			}
 			wantProblem(t, a.refresh(t, newest.refresh), http.StatusUnauthorized, problem.ProblemCodeSessionEnded)
 		}
+	}
+}
+
+// holdSessions locks every session, as a refresh in progress does, and returns
+// what releases them.
+func (in *instance) holdSessions(t *testing.T) (release func()) {
+	t.Helper()
+	tx, err := in.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) })
+	if _, err := tx.Exec(t.Context(), "SELECT id FROM sessions FOR NO KEY UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// waitForLock waits until a statement of the database waits for a lock, or,
+// with false, until none does.
+func (in *instance) waitForLock(t *testing.T, want bool) {
+	t.Helper()
+	const waiting = "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()"
+	for deadline := time.Now().Add(waitLimit); (in.count(t, waiting) > 0) != want; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("a statement waiting for a lock: want %v", want)
+		}
+	}
+}
+
+// leaveWhileWaiting calls handler with token while the session is held, takes
+// the client away, releases the session and returns what the handler answered.
+func (in *instance) leaveWhileWaiting(t *testing.T, handler http.HandlerFunc, token *http.Cookie) int {
+	t.Helper()
+	release := in.holdSessions(t)
+	gone, leave := context.WithCancel(t.Context())
+	defer leave()
+	req := newRequest(t, http.MethodPost, "/", "").WithContext(gone)
+	req.AddCookie(&http.Cookie{Name: token.Name, Value: token.Value})
+
+	var code int
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		code = record(handler, req).Code
+	}()
+	in.waitForLock(t, true)
+	leave()
+	// Time for a handler that gives up with its client to do so. PostgreSQL
+	// hears of it a little later, and until then would still run the statement
+	// once the session is released.
+	select {
+	case <-done:
+		in.waitForLock(t, false)
+	case <-time.After(200 * time.Millisecond):
+	}
+	release()
+	<-done
+	return code
+}
+
+const revokedSessions = "SELECT count(*) FROM sessions WHERE revoked_at IS NOT NULL"
+
+// AC-AUT-07: a late reuse ends the session even if its client leaves before the
+// revocation is committed.
+func TestLateReuseIsNotLostWithItsClient(t *testing.T) {
+	in := newInstance(t, nil)
+	in.signedUp(t, person)
+	first := sessionOf(t, in.logIn(t, person, password))
+	sessionOf(t, in.refresh(t, first.refresh))
+	in.clock.Set(issued.Add(time.Minute))
+
+	in.leaveWhileWaiting(t, in.module.RefreshSession, first.refresh)
+
+	if n := in.count(t, revokedSessions); n != 1 {
+		t.Errorf("revoked sessions = %d, want 1", n)
+	}
+}
+
+// AC-AUT-08: a logout revokes the session even if its client leaves, as when the
+// tab is closed at once.
+func TestLogOutIsNotLostWithItsClient(t *testing.T) {
+	in := newInstance(t, nil)
+	in.signedUp(t, person)
+	s := sessionOf(t, in.logIn(t, person, password))
+
+	in.leaveWhileWaiting(t, in.module.LogOut, s.refresh)
+
+	if n := in.count(t, revokedSessions); n != 1 {
+		t.Errorf("revoked sessions = %d, want 1", n)
+	}
+}
+
+// AC-AUT-07: a rotation whose client left is not committed. It would use up the
+// token, and presenting it again later would end the session.
+func TestRotationIsRolledBackWithoutItsClient(t *testing.T) {
+	in := newInstance(t, nil)
+	in.signedUp(t, person)
+	s := sessionOf(t, in.logIn(t, person, password))
+
+	if code := in.leaveWhileWaiting(t, in.module.RefreshSession, s.refresh); code != statusClientClosedRequest {
+		t.Errorf("status = %d, want %d", code, statusClientClosedRequest)
+	}
+
+	if n := in.count(t, "SELECT count(*) FROM refresh_tokens WHERE used_at IS NULL"); n != 1 {
+		t.Errorf("unused tokens = %d, want 1", n)
+	}
+	if n := in.count(t, "SELECT count(*) FROM refresh_tokens"); n != 1 {
+		t.Errorf("tokens = %d, want 1", n)
+	}
+	in.clock.Set(issued.Add(time.Minute))
+	sessionOf(t, in.refresh(t, s.refresh))
+}
+
+// AC-AUT-06: the 10 s are counted to when the request arrived, so waiting for
+// the session does not count against them.
+func TestWaitingForTheSessionIsNotReuse(t *testing.T) {
+	in := newInstance(t, nil)
+	in.signedUp(t, person)
+	first := sessionOf(t, in.logIn(t, person, password))
+	sessionOf(t, in.refresh(t, first.refresh))
+
+	release := in.holdSessions(t)
+	in.clock.Set(issued.Add(5 * time.Second))
+	answer := make(chan response, 1)
+	go func() { answer <- in.refresh(t, first.refresh) }()
+	in.waitForLock(t, true)
+	in.clock.Set(issued.Add(20 * time.Second))
+	release()
+
+	sessionOf(t, <-answer)
+}
+
+// AC-AUT-05: an instance whose clock is behind does not move the last use back,
+// which would end the session early.
+func TestLastUseNeverGoesBack(t *testing.T) {
+	a, b := twoInstances(t)
+	a.signedUp(t, person)
+	s := sessionOf(t, a.logIn(t, person, password))
+	b.clock.Set(issued.Add(-time.Hour))
+
+	sessionOf(t, b.refresh(t, s.refresh))
+
+	if n := a.count(t, "SELECT count(*) FROM sessions WHERE last_used_at = $1", issued); n != 1 {
+		t.Errorf("sessions last used at login = %d, want 1", n)
 	}
 }
 
