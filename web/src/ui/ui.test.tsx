@@ -119,6 +119,19 @@ describe('AC-WEB-06 (partial): Field', () => {
     expect(input.labels?.[0].textContent).toBe('Value')
   })
 
+  it('gives each field its own id, so that each label names its input', () => {
+    render(
+      <>
+        <Field label="Destination" name="destination" />
+        <Field label="Alias" name="alias" />
+      </>,
+    )
+
+    const destination = screen.getByRole('textbox', { name: 'Destination' })
+    const alias = screen.getByRole('textbox', { name: 'Alias' })
+    expect(destination.id).not.toBe(alias.id)
+  })
+
   it('is reached and filled by keyboard', async () => {
     render(<Field label="Email" name="email" type="email" />)
 
@@ -149,6 +162,22 @@ describe('Card and Status', () => {
 
     expect(screen.getByText(name)).toBeDefined()
     expect(container.querySelector(`[data-shape="${status}"]`)?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('gives no two statuses the same shape, whatever their color', () => {
+    const { container } = render(
+      <>
+        <Status status="active" />
+        <Status status="expired" />
+        <Status status="deactivated" />
+      </>,
+    )
+
+    // Without the color names, which leaves a fill, a border or the size.
+    const shapes = [...container.querySelectorAll('[data-shape]')].map((shape) =>
+      shape.className.replace(/-(accent-strong|muted)\b/g, ''),
+    )
+    expect(new Set(shapes).size).toBe(3)
   })
 })
 
@@ -313,6 +342,32 @@ describe('AC-WEB-06 (partial): CopyButton', () => {
     expect(screen.getByRole('status').textContent).toBe('')
   })
 
+  it('says "Copied" for the whole time again after a second click', async () => {
+    vi.useFakeTimers()
+    setup({ writeText: vi.fn().mockResolvedValue(undefined) })
+
+    await act(async () => void fireEvent.click(button('Copy address')))
+    act(() => void vi.advanceTimersByTime(1500))
+    await act(async () => void fireEvent.click(button('Copied')))
+    act(() => void vi.advanceTimersByTime(1500))
+
+    expect(button('Copied')).toBeDefined()
+    act(() => void vi.advanceTimersByTime(500))
+    expect(button('Copy address')).toBeDefined()
+  })
+
+  it('leaves no timer behind when it goes away', async () => {
+    vi.useFakeTimers()
+    const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) }
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard })
+    const { unmount } = render(<CopyButton value={address} />)
+
+    await act(async () => void fireEvent.click(button('Copy')))
+    unmount()
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it.each([
     ['copying fails', { writeText: vi.fn().mockRejectedValue(new Error('denied')) }],
     ['there is no clipboard', undefined],
@@ -327,8 +382,13 @@ describe('AC-WEB-06 (partial): CopyButton', () => {
 })
 
 describe('AC-WEB-06 (partial): the states of what shows data', () => {
-  it('says that it is loading', () => {
+  it('announces that it is loading by filling a status that is already there', () => {
+    vi.useFakeTimers()
     render(<Loading label="Loading links…" />)
+
+    expect(screen.getByRole('status').textContent).toBe('')
+
+    act(() => void vi.runAllTimers())
 
     expect(screen.getByRole('status').textContent).toBe('Loading links…')
   })

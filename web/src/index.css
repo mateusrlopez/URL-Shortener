@@ -69,9 +69,11 @@
   }
 
   /* The button that opens the date picker takes the focus on its own, inside
-     the field. A selector of its own: other engines would drop the whole rule. */
-  input::-webkit-calendar-picker-indicator:focus-visible {
-    outline: 2px solid var(--color-accent-strong);
+     the field. Only the color of the browser's ring can be set: a pseudo-class
+     never matches here. A selector of its own, since other engines would drop
+     the whole rule. */
+  input::-webkit-calendar-picker-indicator {
+    outline-color: var(--color-accent-strong);
   }
 
   h1 {

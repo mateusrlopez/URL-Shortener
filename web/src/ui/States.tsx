@@ -1,14 +1,23 @@
 import type { ReactNode } from 'react'
 import { Button } from './Button'
 import { Spinner } from './Spinner'
+import { useFilled } from './useFilled'
 
 // The three states of what shows data.
 
 export function Loading({ label = 'Loading…' }: { label?: string }) {
+  const filled = useFilled()
+
+  // The height of one line and its padding is taken before the text arrives, so
+  // that nothing below moves.
   return (
-    <p role="status" className="flex items-center justify-center gap-3 py-8 text-muted">
-      <Spinner />
-      {label}
+    <p role="status" className="flex min-h-22 items-center justify-center gap-3 py-8 text-muted">
+      {filled && (
+        <>
+          <Spinner />
+          {label}
+        </>
+      )}
     </p>
   )
 }

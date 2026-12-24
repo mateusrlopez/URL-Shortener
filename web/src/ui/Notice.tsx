@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cx } from './cx'
+import { useFilled } from './useFilled'
 
 const variants = {
   info: { border: 'border-field', icon: 'text-muted', symbol: 'i' },
@@ -15,15 +16,9 @@ export interface NoticeProps {
 }
 
 export function Notice({ variant = 'info', children, action }: NoticeProps) {
-  // Screen readers announce an alert that appears with its text, but often not
-  // a status: that one has to be on the page before the text arrives.
+  // An alert is announced even when it appears with its text; a status is not.
   const urgent = variant === 'error'
-  const [filled, setFilled] = useState(urgent)
-
-  useEffect(() => {
-    const timer = setTimeout(() => setFilled(true), 100)
-    return () => clearTimeout(timer)
-  }, [])
+  const filled = useFilled()
 
   const { border, icon, symbol } = variants[variant]
 
