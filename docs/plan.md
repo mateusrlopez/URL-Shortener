@@ -234,7 +234,7 @@ The three slices can run in parallel, each in its own files.
 
 Can start from the contract, using simulated responses. Merging requires the real API.
 
-- [ ] **59 · Visual base**
+- [x] **59 · Visual base**
   - Goal: the theme, the font, the shared components and the layout defined in [design.md](design.md), with its provisional values settled by Mateus.
   - Depends on: 05
   - Owns: `web/src/ui/`, the provisional values in `docs/design.md`, `web/src/index.css`, the font and its license in `web/`, `web/index.html`, and `web/src/app/` for the look of the layout and of the existing pages
