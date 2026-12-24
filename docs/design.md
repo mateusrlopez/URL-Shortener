@@ -64,7 +64,7 @@ Built in slice 59, in `web/src/ui/`. A feature uses them instead of creating its
 | Card | Groups a form or a list |
 | Status | Shape and name: filled dot for active, ring for expired, dash for deactivated |
 | Notice | Information, success or error, announced to screen readers |
-| Dialog | Native `<dialog>`. Starts with the focus on the safe option, and Esc cancels |
+| Dialog | Native `<dialog>`. Starts with the focus on the safe option, and Esc cancels. While the action runs, neither Esc nor the safe option closes it, because the request was already sent |
 | Copy button | Confirms on the button itself. If copying fails, it says so |
 | Loading, empty and error states | The empty state says what to do next, and the error offers a retry |
 
