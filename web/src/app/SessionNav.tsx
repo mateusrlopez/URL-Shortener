@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { errorMessage } from '../api/messages'
 import { logOut, useSession } from '../features/account/session'
 import { useAction } from '../features/account/useAction'
-import { Button, Notice } from '../ui'
+import { buttonClass, Icon, IconButton, Toast, Tooltip } from '../ui'
 
 // The part of the header that depends on the session. Nothing until it is known.
 export function SessionNav() {
@@ -16,15 +16,20 @@ export function SessionNav() {
   // Where the last logout was asked for: its failure does not follow to other
   // pages.
   const [askedOn, setAskedOn] = useState<string>()
+  const logoutButton = useRef<HTMLButtonElement>(null)
 
   if (!session) {
     return null
   }
   if (!session.account) {
     return (
-      <Link to="/login" className="ml-auto inline-flex min-h-10 items-center">
-        Log in
-      </Link>
+      <div className="ml-auto">
+        <Tooltip text="Log in">
+          <Link to="/login" aria-label="Log in" className={buttonClass({ variant: 'secondary', iconOnly: true })}>
+            <Icon name="log-in" />
+          </Link>
+        </Tooltip>
+      </div>
     )
   }
 
@@ -34,9 +39,11 @@ export function SessionNav() {
         <Link to="/account" className="min-w-0 truncate py-2">
           {session.account.email}
         </Link>
-        <Button
-          variant="secondary"
-          className="shrink-0"
+        <IconButton
+          ref={logoutButton}
+          icon="log-out"
+          label="Log out"
+          tooltip="Log out"
           pending={leaving.pending}
           onClick={() => {
             setAskedOn(page)
@@ -45,14 +52,18 @@ export function SessionNav() {
               navigate('/login')
             })
           }}
-        >
-          Log out
-        </Button>
+        />
       </div>
       {leaving.error !== null && askedOn === page && (
-        <div className="mt-2 w-full">
-          <Notice variant="error">{errorMessage(leaving.error)}</Notice>
-        </div>
+        <Toast
+          onClose={() => {
+            setAskedOn(undefined)
+            // The close button leaves with the toast.
+            logoutButton.current?.focus()
+          }}
+        >
+          {errorMessage(leaving.error)}
+        </Toast>
       )}
     </>
   )

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import { Button } from './Button'
 import { Field, type FieldProps } from './Field'
+import { IconButton } from './IconButton'
 
 export type PasswordFieldProps = Omit<FieldProps, 'type' | 'action' | 'ref'>
 
@@ -38,18 +38,16 @@ export function PasswordField({ label, ...props }: PasswordFieldProps) {
       autoCorrect="off"
       action={
         <>
-          <Button
-            variant="secondary"
-            className="shrink-0"
-            aria-label={`${shown ? 'Hide' : 'Show'} ${name}`}
+          <IconButton
+            icon={shown ? 'hide' : 'show'}
+            label={`${shown ? 'Hide' : 'Show'} ${name}`}
+            tooltip={shown ? 'Hide' : 'Show'}
             onMouseDown={keepFocus}
             onClick={() => {
               setShown(!shown)
               setAnnounced(true)
             }}
-          >
-            {shown ? 'Hide' : 'Show'}
-          </Button>
+          />
           <span role="status" className="sr-only">
             {announced && `The ${name} is ${shown ? 'shown' : 'hidden'}.`}
           </span>

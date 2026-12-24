@@ -13,7 +13,7 @@ export function createRoutes(features: Feature[]): RouteObject[] {
       element: <Layout navigation={features.flatMap((feature) => feature.navigation)} />,
       // Only for a failure of the layout itself.
       errorElement: (
-        <main className="mx-auto max-w-page px-4 py-6 wrap-anywhere sm:py-9">
+        <main className="flex min-h-dvh flex-col px-4 py-6 sm:py-9">
           <RouteError />
         </main>
       ),

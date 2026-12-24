@@ -46,15 +46,20 @@ export function Field({ label, type = 'text', hint, error, action, id, className
       ) : (
         input
       )}
-      {hint && (
-        <p id={hintId} className="text-sm text-muted">
-          {hint}
-        </p>
-      )}
-      {error && (
-        <p id={errorId} className="text-sm text-danger">
-          {error}
-        </p>
+      {/* Set apart from the input a little more than the label is. */}
+      {(hint || error) && (
+        <div className="mt-1 flex flex-col gap-1">
+          {hint && (
+            <p id={hintId} className="text-sm text-muted">
+              {hint}
+            </p>
+          )}
+          {error && (
+            <p id={errorId} className="text-sm text-danger">
+              {error}
+            </p>
+          )}
+        </div>
       )}
     </div>
   )

@@ -225,6 +225,141 @@ describe('AC-WEB-01: logout', () => {
   })
 })
 
+describe('AC-WEB-06 (partial): the toast of a failed logout', () => {
+  async function fail() {
+    const server = fakeApi({ session: 'valid' })
+    server.on('POST /auth/logout', () => problem(500, 'internal_error'))
+    const app = openApp('/')
+    await screen.findByRole('link', { name: 'ana@example.com' })
+    await userEvent.click(button('Log out'))
+    await screen.findByRole('alert')
+    return { server, ...app }
+  }
+  const toast = () => document.querySelector('[data-toast]')
+
+  it('is announced over the page, and the focus stays on the logout', async () => {
+    await fail()
+
+    expect(toast()?.contains(screen.getByRole('alert'))).toBe(true)
+    expect(screen.getByRole('alert').textContent).toContain('Something failed on the server.')
+    expect(document.activeElement).toBe(button('Log out'))
+    // Next in the order of the keyboard.
+    await userEvent.tab()
+    expect(document.activeElement).toBe(button('Close'))
+  })
+
+  it('leaves by keyboard with its button, which gives the focus back to the logout', async () => {
+    await fail()
+    await userEvent.tab()
+
+    await userEvent.keyboard('{Enter}')
+
+    expect(toast()).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.activeElement).toBe(button('Log out'))
+  })
+
+  it('does not leave by itself', async () => {
+    // From before it appears, to reach any timer that it sets.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await fail()
+
+    await act(() => vi.advanceTimersByTimeAsync(10 * 60_000))
+
+    expect(toast()).not.toBeNull()
+    vi.useRealTimers()
+  })
+
+  it('leaves when a new attempt starts', async () => {
+    const { server } = await fail()
+    const slow = held()
+    server.on('POST /auth/logout', slow.handler)
+
+    await userEvent.click(button('Log out'))
+
+    expect(toast()).toBeNull()
+    slow.answer(problem(500, 'internal_error'))
+    expect((await screen.findByRole('alert')).textContent).toContain('Something failed on the server.')
+  })
+
+  it('leaves when the page changes', async () => {
+    await fail()
+
+    await userEvent.click(screen.getByRole('link', { name: 'ana@example.com' }))
+
+    await heading('Account')
+    expect(toast()).toBeNull()
+  })
+})
+
+describe('AC-WEB-01: the header', () => {
+  it('has a link to the login named by its icon', async () => {
+    fakeApi()
+    openApp('/')
+
+    const link = await screen.findByRole('link', { name: 'Log in' })
+
+    expect(link.querySelector('[data-icon="log-in"]')).not.toBeNull()
+    expect(link.textContent).toBe('')
+    expect(link.parentElement?.querySelector('[data-tooltip]')?.textContent).toBe('Log in')
+  })
+
+  it('has a logout named by its icon, with the spinner in its place while it runs', async () => {
+    const server = fakeApi({ session: 'valid' })
+    const slow = held()
+    server.on('POST /auth/logout', slow.handler)
+    openApp('/')
+    await screen.findByRole('link', { name: 'ana@example.com' })
+    expect(button('Log out').querySelector('[data-icon="log-out"]')).not.toBeNull()
+    expect(button('Log out').parentElement?.querySelector('[data-tooltip]')?.textContent).toBe('Log out')
+
+    await userEvent.click(button('Log out'))
+
+    expect(button('Log out').getAttribute('aria-busy')).toBe('true')
+    slow.answer(empty())
+    await heading('Log in')
+  })
+})
+
+describe('AC-WEB-06 (partial): the states that fill a page', () => {
+  const page = () => document.querySelector('#content > [data-page-state]')
+
+  it('centers the loading of a protected page, and then its error with a warning icon', async () => {
+    const server = fakeApi({ session: 'valid' })
+    const slow = held()
+    server.on('GET /account', slow.handler)
+    openApp('/account')
+    await screen.findByText('Loading…')
+    expect(page()?.querySelector('[role="status"]')?.textContent).toBe('Loading…')
+
+    slow.answer(problem(503, 'internal_error'))
+
+    await screen.findByRole('alert')
+    expect(page()?.querySelector('[data-icon="warning"]')).not.toBeNull()
+    expect(page()?.contains(button('Try again'))).toBe(true)
+  })
+
+  it('keeps the loading of the verification inside its card', async () => {
+    const server = fakeApi()
+    server.on('POST /auth/verify-email', held().handler)
+    openApp('/verify-email#token=the-token')
+
+    await screen.findByText('Verifying your email…')
+
+    expect(page()).toBeNull()
+  })
+
+  it('gives the page that does not exist the same look', async () => {
+    fakeApi()
+    openApp('/nothing-here')
+
+    await heading('Page not found')
+
+    expect(page()?.querySelector('[data-icon="warning"]')).not.toBeNull()
+    expect(screen.getByRole('link', { name: 'Go to the home page' }).getAttribute('href')).toBe('/')
+  })
+})
+
 describe('AC-WEB-01: what another tab does', () => {
   // The other tab is another object on the same channel.
   const otherTab = () => new BroadcastChannel('session').postMessage('changed')

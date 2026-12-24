@@ -42,6 +42,7 @@ export function RequireSession() {
     }
     return (
       <ErrorState
+        page
         // Emptied while retrying, so that the same failure is announced again.
         // The space keeps the line.
         message={session.isFetching ? '\u00a0' : errorMessage(failure)}
@@ -50,5 +51,5 @@ export function RequireSession() {
       />
     )
   }
-  return <Loading />
+  return <Loading page />
 }

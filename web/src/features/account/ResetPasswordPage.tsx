@@ -58,7 +58,7 @@ function Reset({ token }: { token: string }) {
           error={form.errors.password}
         />
         <PasswordField
-          label="Confirm password"
+          label="Confirm new password"
           name="confirmPassword"
           autoComplete="new-password"
           error={form.errors.confirmPassword}

@@ -50,8 +50,10 @@
 
   --shadow-*: initial;
 
-  --container-page: 43.75rem;
-  --container-card: 26rem;
+  /* 960px of content, and the 16px of margin on each side. */
+  --container-page: 62rem;
+  /* 480px. */
+  --container-card: 30rem;
 }
 
 @layer base {

@@ -21,12 +21,12 @@ export function Layout({ navigation }: { navigation: Feature['navigation'] }) {
   }, [pathname])
 
   return (
-    <div className="min-h-dvh">
+    <div className="flex min-h-dvh flex-col">
       <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-box focus:bg-surface focus:px-4 focus:py-2">
         Skip to content
       </a>
       <header className="border-b border-line">
-        <nav aria-label="Main" className="mx-auto flex max-w-page flex-wrap items-center gap-x-5 px-4 py-2">
+        <nav aria-label="Main" className="flex flex-wrap items-center gap-x-5 px-4 py-2">
           <Link to="/" className="inline-flex min-h-10 items-center font-bold no-underline">
             URL Shortener
           </Link>
@@ -38,7 +38,13 @@ export function Layout({ navigation }: { navigation: Feature['navigation'] }) {
           <SessionNav />
         </nav>
       </header>
-      <main ref={main} id="content" tabIndex={-1} className="mx-auto max-w-page px-4 py-6 wrap-anywhere -outline-offset-2 sm:py-9">
+      {/* A page state takes the whole height left, to be centered in it. */}
+      <main
+        ref={main}
+        id="content"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-page flex-1 px-4 py-6 wrap-anywhere -outline-offset-2 has-data-page-state:flex has-data-page-state:flex-col sm:py-9"
+      >
         <Outlet />
       </main>
       <ScrollRestoration />

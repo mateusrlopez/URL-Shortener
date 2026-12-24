@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type FormEvent } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Button, Card, CopyButton, Dialog, EmptyState, ErrorState, Field, Loading, Notice, Status } from '.'
+import { Button, Card, CopyButton, Dialog, EmptyState, ErrorState, Field, IconButton, Loading, Notice, Status, Toast } from '.'
 
 const button = (name: string) => screen.getByRole('button', { name })
 
@@ -410,5 +410,45 @@ describe('AC-WEB-06 (partial): the states of what shows data', () => {
     await userEvent.keyboard('{Enter}')
 
     expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AC-WEB-06 (partial): icons, buttons with only an icon and the toast', () => {
+  it('names the button by its label, with the short name in a tooltip', async () => {
+    const onClick = vi.fn()
+    render(<IconButton icon="show" label="Show new password" tooltip="Show" onClick={onClick} />)
+    const button = screen.getByRole('button', { name: 'Show new password' })
+
+    await userEvent.tab()
+    await userEvent.keyboard('{Enter}')
+
+    expect(onClick).toHaveBeenCalledTimes(1)
+    expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    const tooltip = button.parentElement?.querySelector('[data-tooltip]')
+    expect(tooltip?.textContent).toBe('Show')
+    expect(tooltip?.getAttribute('aria-hidden')).toBe('true')
+    // jsdom has no layout: the classes that show it, on hover and keyboard focus.
+    expect(tooltip?.className).toContain('group-hover:block')
+    expect(tooltip?.className).toContain('group-has-[:focus-visible]:block')
+  })
+
+  it.each([
+    ['info', 'info'],
+    ['success', 'check'],
+    ['error', 'warning'],
+  ] as const)('draws the icon of a %s message', (variant, icon) => {
+    const { container } = render(<Notice variant={variant}>A message</Notice>)
+
+    expect(container.querySelector(`[data-icon="${icon}"]`)).not.toBeNull()
+  })
+
+  it('announces the toast as an alert, with a button to close it', async () => {
+    const onClose = vi.fn()
+    render(<Toast onClose={onClose}>It failed.</Toast>)
+
+    expect(screen.getByRole('alert').textContent).toBe('It failed.')
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { api } from '../../api/client'
 import { errorMessage } from '../../api/messages'
 import { usePageTitle } from '../../app/usePageTitle'
-import { Button, Card, Notice, PasswordField } from '../../ui'
+import { Button, Card, Icon, Notice, PasswordField } from '../../ui'
 import { confirmation, existingPassword, newPassword } from './fields'
 import { endSession, useSession } from './session'
 import { useAction } from './useAction'
@@ -18,7 +18,7 @@ export function AccountPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-card flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <h1 className="mb-0!">Account</h1>
       <Card className="flex flex-col gap-3">
         <dl className="flex flex-col gap-3">
@@ -28,10 +28,8 @@ export function AccountPage() {
           </div>
           <div>
             <dt className="text-sm text-muted">Verification</dt>
-            <dd>
-              <span aria-hidden="true" className="mr-2 font-bold">
-                {account.emailVerified ? '✓' : '!'}
-              </span>
+            <dd className="flex items-center gap-2">
+              <Icon name={account.emailVerified ? 'check' : 'warning'} />
               {account.emailVerified ? 'Verified' : 'Not verified'}
             </dd>
           </div>
@@ -106,7 +104,7 @@ function ChangePassword({ email }: { email: string }) {
           error={form.errors.newPassword}
         />
         <PasswordField
-          label="Confirm password"
+          label="Confirm new password"
           name="confirmPassword"
           autoComplete="new-password"
           error={form.errors.confirmPassword}

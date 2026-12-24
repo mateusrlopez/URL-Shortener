@@ -11,6 +11,7 @@ interface Screen {
   title: string
   session: 'none' | 'valid'
   first: string
+  second: string
   others: Record<string, string>
   passwords: string[]
   submit: string
@@ -25,6 +26,7 @@ const screens: Screen[] = [
     title: 'Sign up',
     session: 'none',
     first: 'Password',
+    second: 'Confirm password',
     others: { Email: 'ana@example.com' },
     passwords: ['Password', 'Confirm password'],
     submit: 'Create account',
@@ -36,8 +38,9 @@ const screens: Screen[] = [
     title: 'Choose a new password',
     session: 'none',
     first: 'New password',
+    second: 'Confirm new password',
     others: {},
-    passwords: ['New password', 'Confirm password'],
+    passwords: ['New password', 'Confirm new password'],
     submit: 'Change password',
     route: 'POST /auth/password-reset',
     body: { token: 'the-token', password },
@@ -47,8 +50,9 @@ const screens: Screen[] = [
     title: 'Account',
     session: 'valid',
     first: 'New password',
+    second: 'Confirm new password',
     others: { 'Current password': 'the-current-one' },
-    passwords: ['Current password', 'New password', 'Confirm password'],
+    passwords: ['Current password', 'New password', 'Confirm new password'],
     submit: 'Change password',
     route: 'PUT /account/password',
     body: { currentPassword: 'the-current-one', newPassword: password },
@@ -123,20 +127,20 @@ describe.each(screens)('AC-WEB-01: the passwords of $path', (page) => {
 
   it('must be the same: the difference is next to the second one and nothing is sent', async () => {
     const api = await open()
-    await type({ [page.first]: password, 'Confirm password': `${password}x` })
+    await type({ [page.first]: password, [page.second]: `${password}x` })
 
     await userEvent.click(button(page.submit))
 
-    expect(field('Confirm password').getAttribute('aria-invalid')).toBe('true')
+    expect(field(page.second).getAttribute('aria-invalid')).toBe('true')
     expect(field(page.first).getAttribute('aria-invalid')).toBeNull()
     expect(screen.getByText(difference)).toBeDefined()
-    expect(document.activeElement).toBe(field('Confirm password'))
+    expect(document.activeElement).toBe(field(page.second))
     expect(api.sent(page.route)).toEqual([])
 
     // The message leaves once corrected, and the focus stays where it is.
-    await userEvent.type(field('Confirm password'), '{Backspace}')
+    await userEvent.type(field(page.second), '{Backspace}')
     expect(screen.queryByText(difference)).toBeNull()
-    expect(document.activeElement).toBe(field('Confirm password'))
+    expect(document.activeElement).toBe(field(page.second))
 
     api.on(page.route, () => empty(page.path === '/signup' ? 202 : 204))
     await userEvent.click(button(page.submit))
@@ -145,7 +149,7 @@ describe.each(screens)('AC-WEB-01: the passwords of $path', (page) => {
 
   it('reports an error of the first one before a difference', async () => {
     const api = await open()
-    await type({ [page.first]: 'short', 'Confirm password': 'another' })
+    await type({ [page.first]: 'short', [page.second]: 'another' })
 
     await userEvent.click(button(page.submit))
 
@@ -174,7 +178,7 @@ describe('AC-WEB-01: the login', () => {
 
     expect(field('Password').type).toBe('password')
     expect(screen.queryByRole('button', { name: /^(Show|Hide)/ })).toBeNull()
-    expect(screen.queryByLabelText('Confirm password')).toBeNull()
+    expect(screen.queryByLabelText(/^Confirm/)).toBeNull()
   })
 })
 

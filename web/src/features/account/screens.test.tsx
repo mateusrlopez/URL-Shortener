@@ -51,7 +51,7 @@ const forms: Form[] = [
     path: '/reset-password#token=the-token',
     title: 'Choose a new password',
     route: 'POST /auth/password-reset',
-    values: { 'New password': password, 'Confirm password': password },
+    values: { 'New password': password, 'Confirm new password': password },
     submit: 'Change password',
     body: { token: 'the-token', password },
   },
@@ -59,7 +59,7 @@ const forms: Form[] = [
     path: '/account',
     title: 'Account',
     route: 'PUT /account/password',
-    values: { 'Current password': 'the-current-one', 'New password': password, 'Confirm password': password },
+    values: { 'Current password': 'the-current-one', 'New password': password, 'Confirm new password': password },
     submit: 'Change password',
     body: { currentPassword: 'the-current-one', newPassword: password },
     session: 'valid',
@@ -117,7 +117,7 @@ describe.each(forms)('AC-WEB-01, AC-WEB-06 (partial): $path', ({ path, title, ro
     await userEvent.click(button(submit))
 
     // The second password waits for the first one to be right.
-    for (const label of Object.keys(values).filter((name) => name !== 'Confirm password')) {
+    for (const label of Object.keys(values).filter((name) => !name.startsWith('Confirm'))) {
       expect(field(label).getAttribute('aria-invalid')).toBe('true')
       expect(document.getElementById(field(label).getAttribute('aria-describedby')!.split(' ').at(-1)!)?.textContent).toMatch(
         /^(Enter|Choose) /,
@@ -179,8 +179,8 @@ describe('AC-WEB-01: fields that password managers understand', () => {
     ['/login', { Email: 'username', Password: 'current-password' }],
     ['/signup', { Email: 'username', Password: 'new-password', 'Confirm password': 'new-password' }],
     ['/forgot-password', { Email: 'email' }],
-    ['/reset-password#token=t', { 'New password': 'new-password', 'Confirm password': 'new-password' }],
-    ['/account', { 'Current password': 'current-password', 'New password': 'new-password', 'Confirm password': 'new-password' }],
+    ['/reset-password#token=t', { 'New password': 'new-password', 'Confirm new password': 'new-password' }],
+    ['/account', { 'Current password': 'current-password', 'New password': 'new-password', 'Confirm new password': 'new-password' }],
   ])('%s', async (path, expected) => {
     fakeApi({ session: path === '/account' ? 'valid' : 'none' })
     openApp(path)
@@ -360,7 +360,7 @@ describe('AC-WEB-01: a new password with the link', () => {
     await screen.findByRole('link', { name: 'ana@example.com' })
     expect(address()).toBe('/reset-password')
     client.setQueryData(['links'], ['of ana'])
-    await fill({ 'New password': password, 'Confirm password': password })
+    await fill({ 'New password': password, 'Confirm new password': password })
 
     await userEvent.click(button('Change password'))
 
@@ -374,7 +374,7 @@ describe('AC-WEB-01: a new password with the link', () => {
     const api = fakeApi()
     api.on('POST /auth/password-reset', () => problem(422, 'invalid_token'))
     openApp('/reset-password#token=expired')
-    await fill({ 'New password': password, 'Confirm password': password })
+    await fill({ 'New password': password, 'Confirm new password': password })
 
     await userEvent.click(button('Change password'))
 
@@ -440,7 +440,7 @@ describe('AC-WEB-01: the account', () => {
     api.on('PUT /account/password', () => problem(422, 'current_password_incorrect'))
     openApp('/account')
     await heading('Account')
-    await fill({ 'Current password': 'wrong', 'New password': password, 'Confirm password': password })
+    await fill({ 'Current password': 'wrong', 'New password': password, 'Confirm new password': password })
 
     await userEvent.click(button('Change password'))
 
@@ -458,7 +458,7 @@ describe('AC-WEB-01: the account', () => {
     const { client, address } = openApp('/account')
     await heading('Account')
     client.setQueryData(['links'], ['of ana'])
-    await fill({ 'Current password': 'the-current-one', 'New password': password, 'Confirm password': password })
+    await fill({ 'Current password': 'the-current-one', 'New password': password, 'Confirm new password': password })
 
     await userEvent.click(button('Change password'))
 
