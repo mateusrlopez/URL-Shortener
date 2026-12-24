@@ -242,6 +242,19 @@ func TestLateReuseEndsTheSession(t *testing.T) {
 	}
 }
 
+// AC-AUT-06 and AC-AUT-07: using a token within the tolerance does not start
+// it again. It counts from the first use.
+func TestToleranceCountsFromTheFirstUse(t *testing.T) {
+	in := newInstance(t, nil)
+	in.signedUp(t, person)
+	first := sessionOf(t, in.logIn(t, person, password))
+	sessionOf(t, in.refresh(t, first.refresh))
+	in.clock.Set(issued.Add(9 * time.Second))
+	sessionOf(t, in.refresh(t, first.refresh))
+	in.clock.Set(issued.Add(reuseTolerance + time.Microsecond))
+	wantProblem(t, in.refresh(t, first.refresh), http.StatusUnauthorized, problem.ProblemCodeSessionEnded)
+}
+
 func TestRefreshWithoutASession(t *testing.T) {
 	in := newInstance(t, nil)
 	for name, got := range map[string]response{
