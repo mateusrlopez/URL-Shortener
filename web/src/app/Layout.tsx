@@ -18,23 +18,23 @@ export function Layout({ navigation }: { navigation: Feature['navigation'] }) {
   }, [pathname])
 
   return (
-    <div className="min-h-screen text-slate-900">
-      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:bg-white focus:p-2">
+    <div className="min-h-dvh">
+      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-box focus:bg-surface focus:px-4 focus:py-2">
         Skip to content
       </a>
-      <header className="border-b border-slate-200">
-        <nav aria-label="Main" className="mx-auto flex max-w-3xl flex-wrap items-center gap-4 p-4">
-          <Link to="/" className="font-semibold">
+      <header className="border-b border-line">
+        <nav aria-label="Main" className="mx-auto flex max-w-page flex-wrap items-center gap-x-5 px-4 py-2">
+          <Link to="/" className="inline-flex min-h-10 items-center font-bold no-underline">
             URL Shortener
           </Link>
           {navigation.map(({ to, label }) => (
-            <Link key={to} to={to}>
+            <Link key={to} to={to} className="inline-flex min-h-10 items-center">
               {label}
             </Link>
           ))}
         </nav>
       </header>
-      <main ref={main} id="content" tabIndex={-1} className="mx-auto max-w-3xl p-4 break-words">
+      <main ref={main} id="content" tabIndex={-1} className="mx-auto max-w-page px-4 py-6 wrap-anywhere -outline-offset-2 sm:py-9">
         <Outlet />
       </main>
       <ScrollRestoration />
