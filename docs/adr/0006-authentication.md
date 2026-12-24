@@ -8,7 +8,7 @@ The system has password accounts, several instances, and an SPA on the same doma
 
 ## Decision
 
-- 15-minute access JWT, validated without a database read.
+- 15-minute access JWT, validated without a database read. It is signed and validated with **golang-jwt/jwt**.
 - Rotating refresh token, stored as a hash in PostgreSQL: 7 days without use, 30 at most.
 - 10 s reuse tolerance for concurrent tabs. After that, the session ends.
 - Both in `HttpOnly` cookies, with `SameSite=Lax` and origin checks against CSRF.

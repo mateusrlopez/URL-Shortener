@@ -95,7 +95,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 ### Events (`EVT`)
 
 - **AC-EVT-01**: Every `GET` that results in `302` produces an event, including from bots. `404`, `410` and `503` responses do not.
-- **AC-EVT-02**: An event stores the time and the raw referrer, user agent and IP, plus the referrer domain, browser, operating system and device.
+- **AC-EVT-02**: An event stores the time and the raw referrer, user agent and IP, plus the referrer domain, browser, operating system and device. The referrer domain is the host in lowercase, without port or leading `www.`. A referrer that is not `http` or `https` has no domain.
 - **AC-EVT-03**: The recorded IP is the one NGINX sees. A header sent by the client cannot change it.
 - **AC-EVT-04**: In normal operation, an event shows up in the metrics within 2 s.
 - **AC-EVT-05**: An event delivered more than once is counted once.
@@ -169,3 +169,4 @@ Nothing on this list may be implemented, not even partially. Adding an item requ
 - Signing up and then logging in with the same password reveals whether the email already had an account, because unverified accounts can log in. The rate limit only slows this down.
 - A new email link cancels the earlier ones just before it is sent. If sending fails, no link works until another one is requested. If two are requested almost at once, the last email to arrive may carry the canceled one.
 - Someone can sign up with another person's email and a password of their own. If the owner later verifies that account, that person can log in to it until the owner recovers the password.
+- Ended sessions and their refresh tokens, kept only as hashes, are never removed from the database.

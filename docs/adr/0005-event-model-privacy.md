@@ -9,7 +9,7 @@ The dashboard shows a time series, referrers, agents and individual events. At t
 ## Decision
 
 - One record per redirected `GET`, with raw referrer, user agent and IP.
-- Referrer domain, browser, operating system and device are extracted on write and stored next to the raw data.
+- Referrer domain, browser, operating system and device are extracted on write and stored next to the raw data. Browser, operating system and device come from **medama-io/go-useragent**, which is maintained and returns a closed set of names. It reports the browser inside some apps, such as Instagram, as Safari.
 - Daily UTC partitions, dropped whole after 30 days.
 - Total and last visit live in their own permanent table, updated in the same transaction as the events.
 - The API only returns masked IPs: last octet hidden for IPv4, first 48 bits for IPv6.
