@@ -72,7 +72,10 @@ function scenarioSection(name, s, report) {
   );
   if (served.length === s.instances.length) {
     out.push(
-      `The instances counted ${int(requests)} redirect requests and k6 started ${int(k.started)}: a difference of ${int(requests - k.started)}.`,
+      `The instances counted ${int(requests)} redirect requests and k6 started ${int(k.started)}: a difference of ${int(requests - k.started)}.` +
+        (requests === k.started
+          ? ''
+          : ' Fewer: requests that never reached an instance (no connection, or NGINX answering by itself). More: requests NGINX sent to the second instance after the first one failed.'),
       '',
     );
   }
@@ -109,7 +112,7 @@ function scenarioSection(name, s, report) {
       ],
     ),
     '',
-    `Averages over the ${num(s.intervalSeconds, 0)} s between the two readings, which hold the ${window} s window and the start and end of k6. The CPU of k6 includes creating its virtual users. What the machine used and no row accounts for went to the Docker daemon (request logs included), the kernel and other processes.`,
+    `Averages over the ${num(s.intervalSeconds, 0)} s between the two readings, which hold the ${window} s window and the start and end of k6. The CPU of k6 includes creating its virtual users. The Docker daemon and shims carry the request logs to disk, and also serve the readings of this script. What the machine used and no row accounts for went to the kernel and other processes.`,
     '',
     `Request logs, estimated from a sample of lines of the instances and NGINX: ${num(s.logBytes === null ? null : s.logBytes / 2 ** 30)} GiB written by Docker in the window.`,
     '',

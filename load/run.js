@@ -89,6 +89,21 @@ function machineCpuSeconds() {
   return (user + nice + system + irq + softirq + steal) / 100;
 }
 
+// dockerCpuSeconds is what the Docker daemon, containerd and its shims have
+// used: they carry the logs of the containers to disk. Null when unreadable.
+function dockerCpuSeconds() {
+  let ticks = null;
+  for (const pid of readdirSync('/proc').filter((name) => /^[0-9]+$/.test(name))) {
+    const stat = readOptional(`/proc/${pid}/stat`);
+    // "pid (name) state ...": utime and stime are the 14th and 15th fields.
+    const match = /\((dockerd|containerd[^)]*)\) (.*)$/.exec(stat ?? '');
+    if (!match) continue;
+    const fields = match[2].split(' ');
+    ticks = (ticks ?? 0) + Number(fields[11]) + Number(fields[12]);
+  }
+  return ticks === null ? null : ticks / 100;
+}
+
 const readOptional = (file) => {
   try {
     return readFileSync(file, 'utf8').trim();
@@ -207,6 +222,7 @@ async function measure(scenario, parameters, tmp) {
     scrapes: await Promise.all(instances.map(scrape)),
     cpu: await cpuSeconds(),
     machine: machineCpuSeconds(),
+    docker: dockerCpuSeconds(),
     at: performance.now(),
   });
   const before = await read();
@@ -259,6 +275,8 @@ async function measure(scenario, parameters, tmp) {
     }),
   );
   cpu.k6 = measured.cpuSeconds;
+  const daemons = before.docker === null || after.docker === null ? null : after.docker - before.docker;
+  cpu['Docker daemon and shims'] = daemons;
   return {
     load: summary,
     instances: compared,
