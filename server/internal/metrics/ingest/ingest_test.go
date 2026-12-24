@@ -431,6 +431,27 @@ func TestCloseFlushes(t *testing.T) {
 	}
 }
 
+// AC-OPS-07: the publisher goes on after the end of the context given to New,
+// which in the server is the one that a signal cancels to start the shutdown.
+func TestPublishesAfterTheStartupContextEnds(t *testing.T) {
+	server := testkit.RedisState(t)
+	client := redis.NewClient(config.Redis{Addr: server.Addr, PoolSize: 4, Timeout: limit})
+	t.Cleanup(func() { _ = client.Close() })
+	m := &metrics{}
+	cfg := settings()
+	cfg.BatchWait, cfg.BatchSize = time.Second, 10
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	p := ingest.New(ctx, client, limit, cfg, m, slog.New(slog.DiscardHandler))
+	cancel()
+	publisher{Publisher: p}.record(25)
+	p.Close(t.Context())
+
+	if c := m.read(); c != (counts{accepted: 25, published: 25, pending: 25}) || length(t, server.Client) != 25 {
+		t.Errorf("counts = %+v", c)
+	}
+}
+
 // AC-EVT-06: captures that race with Close are each published or counted.
 func TestRecordDuringClose(t *testing.T) {
 	server := testkit.RedisState(t)

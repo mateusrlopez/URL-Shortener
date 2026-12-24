@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -55,6 +56,12 @@ func cause(err error) string {
 	case errors.Is(err, errAbandoned):
 		return "shutdown time limit exceeded"
 	case errors.As(err, &lookup):
+		switch {
+		case lookup.IsNotFound:
+			return "DNS lookup: no such host"
+		case lookup.IsTimeout:
+			return "DNS lookup: timeout"
+		}
 		return "DNS lookup failed"
 	case errors.As(err, &op):
 		var call *os.SyscallError
@@ -73,5 +80,5 @@ func cause(err error) string {
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return "connection closed"
 	}
-	return "other error"
+	return fmt.Sprintf("other error (%T)", err)
 }

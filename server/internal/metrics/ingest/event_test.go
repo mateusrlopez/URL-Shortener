@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
 )
@@ -59,6 +60,17 @@ func TestHeadersAreCut(t *testing.T) {
 		if utf8.ValidString(test.header) && (!utf8.ValidString(event.Referrer) || !utf8.ValidString(event.UserAgent)) {
 			t.Errorf("%s: a character was split", name)
 		}
+	}
+}
+
+// A cut header is a copy: a piece of the original would keep all of it in the
+// buffer, which holds thousands of events.
+func TestCutHeadersDoNotKeepTheOriginal(t *testing.T) {
+	long := strings.Repeat("a", 1<<20)
+	event := newEvent(time.Now(), links.ID{}, long, long, "")
+	if unsafe.StringData(event.Referrer) == unsafe.StringData(long) ||
+		unsafe.StringData(event.UserAgent) == unsafe.StringData(long) {
+		t.Error("a cut header shares the memory of the original")
 	}
 }
 

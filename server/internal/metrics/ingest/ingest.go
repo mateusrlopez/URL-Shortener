@@ -122,8 +122,8 @@ func (p *Publisher) Record(link links.ID, referrer, userAgent, realIP string) {
 }
 
 // Close publishes what is buffered and ends the Publisher. When ctx is done it
-// stops waiting: what was not published by then is counted as dropped, and is
-// in the error. An event recorded from now on is dropped and counted.
+// stops waiting: what was not published by then is counted as dropped. An event
+// recorded from now on is dropped and counted.
 func (p *Publisher) Close(ctx context.Context) {
 	p.close.Do(func() {
 		p.mu.Lock()
