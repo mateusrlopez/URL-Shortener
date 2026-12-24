@@ -76,7 +76,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-AUT-06**: Each refresh replaces the refresh token. The previous one is tolerated for 10 s.
 - **AC-AUT-07**: Reusing a refresh token after those 10 s ends that session.
 - **AC-AUT-08**: Logout revokes the current session and clears the cookies.
-- **AC-AUT-09**: Password recovery uses a single-use link, valid for 30 min. Resetting the password with it also verifies the email of the account.
+- **AC-AUT-09**: Password recovery uses a single-use link, valid for 30 min. Resetting the password with it also verifies the email of the account. Changing the password cancels a recovery link already sent and not used.
 - **AC-AUT-10**: An authenticated user can change their password by providing the current one.
 - **AC-AUT-11**: Changing or recovering the password revokes every session, including the current one. An access token already issued may remain valid for up to 15 min. The response clears the cookies.
 - **AC-AUT-12**: State-changing requests from another origin are refused with `403`.
