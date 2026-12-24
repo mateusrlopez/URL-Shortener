@@ -11,6 +11,7 @@ A deactivated link must stop within 5 s, and cached links must survive short dat
 - Cache in `redis-cache`, with a 5 s lifetime counted from the start of the database read.
 - **No explicit invalidation.** The lifetime is the only mechanism.
 - Unknown addresses are not cached.
+- Identical concurrent reads are merged with `singleflight`, from **golang.org/x/sync**.
 - With Redis down, a circuit breaker diverts to PostgreSQL, and a concurrent read limit returns `503` for the excess.
 - With PostgreSQL down, the cache is valid until its 5 s end, then the response is `503`. Stale data is never served.
 
