@@ -17,7 +17,7 @@ export default defineConfig({
     // Not the end-to-end tests in e2e/, which Playwright runs.
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'jsdom',
-    setupFiles: 'src/test-setup.ts',
+    setupFiles: 'src/test/test-setup.ts',
     // Lets Testing Library clean up after each test.
     globals: true,
     unstubGlobals: true,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, type ButtonProps } from './Button'
-import { cx } from './cx'
+import { cx } from '../../utils/cx'
 
 export interface CopyButtonProps extends Omit<ButtonProps, 'onClick' | 'pending' | 'children'> {
   // What goes to the clipboard.

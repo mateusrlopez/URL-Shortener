@@ -1,4 +1,4 @@
-import { usePageTitle } from '../usePageTitle'
+import { usePageTitle } from '../hooks/usePageTitle'
 
 export function ReloadingPage() {
   usePageTitle('Reloading pages')

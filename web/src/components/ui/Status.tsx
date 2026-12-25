@@ -1,5 +1,5 @@
-import type { components } from '../api/schema.gen'
-import { cx } from './cx'
+import type { components } from '../../api/schema.gen'
+import { cx } from '../../utils/cx'
 
 type LinkStatus = components['schemas']['LinkStatus']
 

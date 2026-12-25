@@ -1,5 +1,5 @@
 import { useId, type ComponentProps } from 'react'
-import { cx } from './cx'
+import { cx } from '../../utils/cx'
 
 export interface FieldProps extends Omit<ComponentProps<'input'>, 'type'> {
   label: string

@@ -1,7 +1,7 @@
 /* Classes are looked for in src/ only, so that nothing else in web/ adds CSS to
    the build. */
-@import 'tailwindcss' source('./');
-@source not './**/*.test.{ts,tsx}';
+@import 'tailwindcss' source('../');
+@source not '../**/*.test.{ts,tsx}';
 
 @font-face {
   font-family: 'Figtree';
@@ -9,7 +9,7 @@
   font-weight: 300 900;
   /* Text shows in the fallback font while this one loads. */
   font-display: swap;
-  src: url('./ui/fonts/figtree-variable.woff2') format('woff2');
+  src: url('../assets/fonts/figtree-variable.woff2') format('woff2');
 }
 
 /* The theme of docs/design.md. Each `initial` removes the default scale of

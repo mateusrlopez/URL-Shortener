@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { features } from './features'
-import { createQueryClient } from './queryClient'
+import { createQueryClient } from '../api/queryClient'
 import { createRoutes } from './routes'
 
 export function App() {
