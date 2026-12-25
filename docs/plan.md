@@ -201,7 +201,7 @@ Sequential. Can run in parallel with phases A and B.
   - Owns: `server/internal/links/`, and its migration in `server/migrations/` for the index of the list
   - Criteria: AC-LNK-09 to AC-LNK-12, AC-ALI-04, AC-RED-06, AC-RED-07
   - Verify: another account gets `404` on every route, deactivation starts the alias cooldown, and a page of the list uses an index with 100,000 links.
-- [ ] **43 · Creation limit**
+- [x] **43 · Creation limit**
   - Goal: apply the per-account limit.
   - Depends on: 33, 40
   - Owns: the limited route in `server/internal/links/`, the limit and its settings in `server/internal/platform/config/` and `deploy/compose.yaml`, and the wiring in `server/cmd/server/`
