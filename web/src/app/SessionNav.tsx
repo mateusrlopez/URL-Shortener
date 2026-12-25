@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { buttonClass, Icon, IconButton, Toast, Tooltip } from '../components/ui'
+import { buttonClass, Icon, IconButton, Toast } from '../components/ui'
 import { logOut, useSession } from '../features/account'
 import { useAction } from '../hooks/useAction'
 
@@ -28,11 +28,9 @@ export function SessionNav() {
   if (!session.account) {
     // The login page has no use for a way to itself.
     return pathname === '/login' ? null : (
-      <Tooltip text="Log in">
-        <Link to="/login" aria-label="Log in" className={buttonClass({ variant: 'plain', iconOnly: true })}>
-          <Icon name="log-in" />
-        </Link>
-      </Tooltip>
+      <Link to="/login" aria-label="Log in" className={buttonClass({ variant: 'plain', iconOnly: true })}>
+        <Icon name="log-in" />
+      </Link>
     )
   }
 

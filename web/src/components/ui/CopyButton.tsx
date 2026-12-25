@@ -49,7 +49,7 @@ export function CopyButton({
     const copied = result === 'copied'
     return (
       <div className={cx('flex', className)}>
-        <IconButton {...props} icon={copied ? 'check' : 'copy'} label={label} tooltip={copied ? 'Copied' : 'Copy'} onClick={copy} />
+        <IconButton {...props} icon={copied ? 'check' : 'copy'} label={label} onClick={copy} />
         <p role="status" className="sr-only">
           {copied && 'Copied to the clipboard.'}
         </p>

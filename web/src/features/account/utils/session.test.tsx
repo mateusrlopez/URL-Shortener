@@ -323,7 +323,7 @@ describe('AC-WEB-01: the header', () => {
 
     expect(link.querySelector('[data-icon="log-in"]')).not.toBeNull()
     expect(link.textContent).toBe('')
-    expect(link.parentElement?.querySelector('[data-tooltip]')?.textContent).toBe('Log in')
+    expect(link.getAttribute('title')).toBeNull()
   })
 
   it('has a logout named by its icon, with the spinner in its place while it runs', async () => {
@@ -333,7 +333,7 @@ describe('AC-WEB-01: the header', () => {
     openApp('/')
     await screen.findByRole('link', { name: 'ana@mail.example' })
     expect(button('Log out').querySelector('[data-icon="log-out"]')).not.toBeNull()
-    expect(button('Log out').parentElement?.querySelector('[data-tooltip]')?.textContent).toBe('Log out')
+    expect(button('Log out').getAttribute('title')).toBeNull()
 
     await userEvent.click(button('Log out'))
 

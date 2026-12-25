@@ -57,8 +57,6 @@ export function PasswordField({ label, ...props }: PasswordFieldProps) {
           <IconButton
             icon={shown ? 'hide' : 'show'}
             label={`${shown ? 'Hide' : 'Show'} ${name}`}
-            tooltip={shown ? 'Hide' : 'Show'}
-            tooltipPlacement="above"
             onMouseDown={keepFocus}
             onClick={toggle}
           />

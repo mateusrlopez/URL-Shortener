@@ -13,4 +13,3 @@ export { EmptyState, ErrorState, Loading, type EmptyStateProps, type ErrorStateP
 export { Status } from './Status'
 export { TextButton } from './TextButton'
 export { Toast, type ToastProps } from './Toast'
-export { Tooltip } from './Tooltip'
