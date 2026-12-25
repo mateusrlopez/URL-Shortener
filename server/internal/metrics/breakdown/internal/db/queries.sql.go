@@ -14,11 +14,13 @@ import (
 
 const rankVisits = `-- name: RankVisits :many
 WITH visits AS (
+    -- COLLATE "C" compares bytes, which in UTF-8 is by code point: it gives the
+    -- order of the names, and makes the sorts of the grouping cheaper.
     SELECT
-        NULLIF(referrer_domain, '') AS referrer_domain,
-        NULLIF(browser, '') AS browser,
-        NULLIF(os, '') AS os,
-        NULLIF(device, '') AS device
+        NULLIF(referrer_domain, '') COLLATE "C" AS referrer_domain,
+        NULLIF(browser, '') COLLATE "C" AS browser,
+        NULLIF(os, '') COLLATE "C" AS os,
+        NULLIF(device, '') COLLATE "C" AS device
     FROM access_events
     WHERE link_id = $1::uuid
         AND occurred_at >= $2::timestamptz
@@ -36,7 +38,7 @@ WITH visits AS (
 ), placed AS (
     SELECT
         dimension, name, total,
-        row_number() OVER (PARTITION BY dimension ORDER BY total DESC, name COLLATE "C" NULLS LAST) AS place
+        row_number() OVER (PARTITION BY dimension ORDER BY total DESC, name NULLS LAST) AS place
     FROM counted
 )
 SELECT dimension::int AS dimension, COALESCE(name, '')::text AS name, total::bigint AS visits
