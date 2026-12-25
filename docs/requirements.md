@@ -54,7 +54,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-LNK-08**: Expiration is optional, set only at creation, and must be in the future.
 - **AC-LNK-09**: The owner can deactivate a link. This is permanent, and repeating it is not an error.
 - **AC-LNK-10**: The destination cannot change after creation.
-- **AC-LNK-11**: The owner can list their links with pagination and see each one's creation date and status: active, expired or deactivated.
+- **AC-LNK-11**: The owner can list their links with pagination and see each one's creation date and status: active, expired or deactivated. An expired link shows when it expired, and a deactivated one when it was deactivated.
 - **AC-LNK-12**: To any other account, someone else's link returns `404` from the API, as if it did not exist.
 
 ### Aliases (`ALI`)

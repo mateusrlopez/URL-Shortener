@@ -229,6 +229,8 @@ Each instance has three pools. Their sum across instances must stay below the da
 
 The time limit applies to each step: waiting for a connection, then each statement. If the server does not answer, the client gives up on a statement 250 ms after the limit.
 
+A dashboard request also has a limit of 8 s † in total, below the 10 s after which NGINX takes the instance as failed.
+
 ## Failure behavior
 
 | Failure | Redirect | Metrics | Management |
@@ -236,7 +238,7 @@ The time limit applies to each step: waiting for a connection, then each stateme
 | `redis-cache` | PostgreSQL, `503` for the excess | Normal | Normal |
 | `redis-state` | Normal | Drops and counts | Local limit per instance |
 | PostgreSQL | Cache for up to 5 s, then `503` | Pile up in the stream up to the cap | Unavailable |
-| One Go instance | The other takes over. NGINX sends a failed `GET` or `HEAD` through the instances once more | Loses only its buffer | The other takes over. A `POST` in flight may get a `502` and is not retried |
+| One Go instance | The other takes over. NGINX sends a failed `GET` or `HEAD` through the instances once more, and keeps the failures of each domain apart, so that a slow management route never takes an instance from the redirects | Loses only its buffer | The other takes over. A `POST` in flight may get a `502` and is not retried |
 | Mailpit | Normal | Normal | Account is created, email can be resent |
 
 `/healthz` says the process is alive. `/readyz` fails only during startup and shutdown: if it depended on the database, an outage would remove instances that can still answer from the cache.
