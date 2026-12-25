@@ -2,7 +2,7 @@ package links
 
 import "time"
 
-// SetClock replaces the clock of the expiration, before any request.
+// SetClock replaces the clock of the expiration and of the cooldown, before any request.
 func (m *Module) SetClock(now func() time.Time) { m.now = now }
 
 // SetKeys replaces the source of keys, before any request.

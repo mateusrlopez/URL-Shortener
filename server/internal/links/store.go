@@ -35,6 +35,9 @@ var ErrNotFound = errors.New("link not found")
 // errKeyTaken means that another link already has the key.
 var errKeyTaken = errors.New("key already taken")
 
+// errAliasUnavailable means that the alias is in use or in cooldown.
+var errAliasUnavailable = errors.New("alias unavailable")
+
 // keyConstraint is the unique constraint of links.key, see the migration.
 const keyConstraint = "links_key_unique"
 
@@ -111,6 +114,34 @@ func (s *Store) createKeyLink(ctx context.Context, owner ID, key, destination st
 	return createdLink{ID: ID(row.ID.Bytes), CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt}, nil
 }
 
+// createAliasLink stores a link with an alias, in lowercase, and its claim,
+// both or neither. An alias that is in use or in cooldown at now is
+// errAliasUnavailable (AC-ALI-03, AC-ALI-05).
+func (s *Store) createAliasLink(ctx context.Context, owner ID, alias, destination string, expiresAt *time.Time, now time.Time) (createdLink, error) {
+	params := db.InsertAliasLinkParams{
+		OwnerID:     pgtype.UUID{Bytes: owner, Valid: true},
+		Alias:       alias,
+		Destination: destination,
+		ExpiresAt:   expiresAt,
+		// PostgreSQL keeps microseconds, and this instant must not be rounded
+		// forward.
+		Now: now.UTC().Truncate(time.Microsecond),
+	}
+	// Without an expiration, the alias is never available again.
+	if expiresAt != nil {
+		available := availableAt(*expiresAt)
+		params.AvailableAt = &available
+	}
+	row, err := s.queries.InsertAliasLink(ctx, params)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return createdLink{}, errAliasUnavailable
+	}
+	if err != nil {
+		return createdLink{}, fmt.Errorf("insert a link with an alias: %w", err)
+	}
+	return createdLink{ID: ID(row.ID.Bytes), CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt}, nil
+}
+
 // KeyLink is a link with a key that the caller chose.
 type KeyLink struct {
 	Key         string
@@ -159,7 +190,7 @@ func validKey(key string) bool {
 
 // An alias has 3 to 32 ASCII letters, digits and hyphens (AC-ALI-02).
 func validAlias(alias string) bool {
-	if len(alias) < 3 || len(alias) > 32 {
+	if len(alias) < minAliasLength || len(alias) > maxAliasLength {
 		return false
 	}
 	for i := range len(alias) {

@@ -38,6 +38,9 @@ type accounts struct {
 
 type accountKey struct{}
 
+// accountHeader, in a test request, names another account than owner.
+const accountHeader = "Test-Account"
+
 func (a *accounts) RequireAccount(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a.anonymous {
@@ -46,6 +49,9 @@ func (a *accounts) RequireAccount(next http.Handler) http.Handler {
 		}
 		var id pgtype.UUID
 		_ = id.Scan(owner)
+		if other := r.Header.Get(accountHeader); other != "" {
+			_ = id.Scan(other)
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), accountKey{}, id)))
 	})
 }
@@ -118,12 +124,20 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.module.SetClock(func() time.Time { return now })
 
-	redirects := http.NewServeMux()
-	redirect.New(links.NewStore(f.db.Pool), noVisits{}, logger, func() time.Time { return now }).Register(redirects)
-	f.short = httptest.NewServer(redirects)
-	t.Cleanup(f.short.Close)
+	f.serveRedirects(t, func() time.Time { return now })
 	return f
 }
+
+// serveRedirects starts the redirect of the fixture with a clock.
+func (f *fixture) serveRedirects(t *testing.T, clock func() time.Time) {
+	t.Helper()
+	redirects := http.NewServeMux()
+	redirect.New(links.NewStore(f.db.Pool), noVisits{}, slog.New(slog.NewTextHandler(f.log, nil)), clock).Register(redirects)
+	f.short = httptest.NewServer(redirects)
+	t.Cleanup(f.short.Close)
+}
+
+func discardLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 type answer struct {
 	status int
@@ -189,7 +203,7 @@ func (f *fixture) count(t *testing.T) (n int) {
 	return n
 }
 
-// location is what the redirect sends for a key.
+// location is what the redirect sends for a path: a key, or a/ and an alias.
 func (f *fixture) location(t *testing.T, key string) (int, string) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.short.URL+"/"+key, nil)
@@ -529,28 +543,11 @@ func TestCreatedLink(t *testing.T) {
 	}
 }
 
-// AC-LNK-02: an alias is refused until aliases exist, and never gets a key.
-func TestAliasIsRefused(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	for _, alias := range []string{
-		`"alias":"my-alias"`, `"alias":""`, `"alias":"x"`, `"alias":5`, `"alias":{}`, `"alias":false`, `"Alias":"my-alias"`,
-	} {
-		got := f.post(t, `{"destination":"https://example.com/",`+alias+`}`)
-		if got.status != http.StatusUnprocessableEntity || len(got.fields) != 1 || got.fields["alias"] != "invalid_format" {
-			t.Errorf("%s: %d %v, want 422 on alias", alias, got.status, got.fields)
-		}
-	}
-	if n := f.count(t); n != 0 {
-		t.Errorf("links stored = %d, want 0", n)
-	}
-}
-
 // Every field is reported in one answer.
 func TestAllFieldsAreReportedTogether(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	got := f.post(t, `{"alias":"abc","expiresAt":"tomorrow"}`)
+	got := f.post(t, `{"alias":"a_c","expiresAt":"tomorrow"}`)
 	want := map[string]string{"destination": "required", "alias": "invalid_format", "expiresAt": "invalid_format"}
 	if got.status != http.StatusUnprocessableEntity || len(got.fields) != len(want) {
 		t.Fatalf("%d %v, want %v", got.status, got.fields, want)
