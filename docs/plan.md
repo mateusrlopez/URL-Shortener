@@ -249,7 +249,7 @@ Can start from the contract, using simulated responses. Merging requires the rea
 - [x] **60 · Accounts**
   - Goal: every account screen and automatic session refresh, the changes to the shared components that the [design](design.md) asks for, with the setup of the end-to-end tests and the first one or two, of the main account flow.
   - Depends on: 32, 58
-  - Owns: `web/src/features/account/`, the shared directories of `web/src/` for the components, the theme, the header, the existing pages and what the account screens share, `web/src/app/` for what the header shows by session and for leading to the login without one, and for the end-to-end tests: `web/e2e/`, Playwright in `web/package.json` and `web/package-lock.json`, its configuration and what the other web tools need to know about it in `web/`, the `e2e` target of the `Makefile` with its line in `AGENTS.md`, and their job in `.github/`
+  - Owns: `web/src/features/account/`, the shared directories of `web/src/` for the components, the theme, the header, the existing pages and what the account screens share, `web/src/app/` for what the header shows by session and for leading to the login without one, and for the end-to-end tests: `web/e2e/`, Playwright in `web/package.json` and `web/package-lock.json`, its configuration and what the other web tools need to know about it in `web/`, the `e2e` target of the `Makefile` with its line in `AGENTS.md`, and their job in `.github/`, and what its review decided in `docs/design.md`
   - Criteria: AC-WEB-01, AC-WEB-06 (partial)
   - Verify: every flow against the real API, including two open tabs. The end-to-end tests run in CI against the full environment, and a broken account screen fails them.
 - [ ] **61 · Links**

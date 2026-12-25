@@ -71,7 +71,7 @@ The first ones were built in slice 59, and slices 60 to 62 add the rest. They li
 | Icon button | Only the icon, with no visible fill or border, in an area of at least 40 x 40 px. It has an accessible name, a tooltip on hover and on focus, and the same visible focus as the rest |
 | Icon | One handmade set of inline SVG, in the color of the text except where this document says otherwise, each centered in its box |
 | Field | Label, hint and error, linked to the input for screen readers |
-| Password field | A Field with an icon button inside it that shows or hides what was typed, hidden at first. What was typed never runs under the icon. Used wherever a password is set or changed, not in the login |
+| Password field | A Field with an icon button inside it that shows or hides what was typed, hidden at first. What was typed never runs under the icon. The icon is in `muted`, and its tooltip opens above it, so that it does not cover the hint. Used wherever a password is set or changed, not in the login |
 | Card | Groups a form or a list |
 | Status | Shape and name: filled dot for active, ring for expired, dash for deactivated |
 | Notice | Information, success or error, each with its own fill and icon and with no border, so that it never looks like a field. The icon is in `muted`, `accent-strong` or `danger`, in that order, and centered on the whole message. Announced to screen readers |
@@ -93,6 +93,10 @@ The first ones were built in slice 59, and slices 60 to 62 add the rest. They li
 There is no landing page. Without a session, `/`, `/links/{id}` and `/account` lead to the login, which returns to the requested page. The header shows the email, which opens `/account`, and the logout, or the login without a session, both as icon buttons. The login page does not show the login icon, and while the session is not known the header shows only the name.
 
 Sign-up, reset and password change ask for the new password twice, and say next to the second field when they differ. Only the first is sent.
+
+In the login, "Forgot your password?" is right below the password field and its error, aligned to the left, and only "Create an account" stays under the divider.
+
+A used or expired verification email is an information notice that opens with "Already verified? Log in", a link to the login, or to the account with a session, and never says that the account is verified.
 
 ### Words
 
