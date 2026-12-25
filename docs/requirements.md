@@ -108,10 +108,10 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 ### Dashboard (`DSH`)
 
 - **AC-DSH-01**: The owner sees total visits and the last visit since creation.
-- **AC-DSH-02**: The owner sees visits over the last 30 days by hour or by day (UTC), with empty periods shown as zero.
+- **AC-DSH-02**: The owner sees visits over the last 30 days by hour or by day (UTC), with empty periods shown as zero. In every view, the last 30 days are 30 calendar days in UTC, today included.
 - **AC-DSH-03**: The owner sees the top 10 referrer domains, browsers, operating systems and devices for the last 30 days. Visits without a value count as one entry of their own.
 - **AC-DSH-04**: The owner sees individual events, newest first, with cursor pagination. Each shows its time, masked IP, referrer domain, browser, operating system and device. New visits cause no repeated or skipped rows.
-- **AC-DSH-05**: The API only returns masked IPs: last octet hidden for IPv4, only the first 48 bits for IPv6.
+- **AC-DSH-05**: The API only returns masked IPs: last octet hidden for IPv4, only the first 48 bits for IPv6. An `x` takes the place of what is hidden, as in `203.0.113.x` and `2001:db8:4f::x`.
 - **AC-DSH-06**: Dashboard queries have a time limit. When they exceed it they fail with `503`, without affecting redirects.
 
 ### Web interface (`WEB`)
