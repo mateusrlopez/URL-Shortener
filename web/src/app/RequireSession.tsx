@@ -10,6 +10,7 @@ export function RequireSession() {
   const session = useSession()
   const location = useLocation()
   const [failure, setFailure] = useState<Error>()
+  const [shown, setShown] = useState(false)
 
   // A retry clears the error of the query, and its message has to stay.
   if (session.error && !session.data && session.error !== failure) {
@@ -23,6 +24,9 @@ export function RequireSession() {
   if (session.data) {
     const { data } = session
     if (data.account) {
+      if (!shown) {
+        setShown(true)
+      }
       // Another account starts the page again, with nothing typed before.
       return (
         <Fragment key={data.account.email}>
@@ -32,7 +36,10 @@ export function RequireSession() {
     }
     // After leaving on purpose there is nowhere to come back to.
     const chosen = data.reason === 'logged-out' || data.reason === 'password-changed'
-    return <Navigate to={chosen ? '/login' : loginPath(location)} replace />
+    // A redirect before the page was ever shown takes nothing from the screen,
+    // so the focus stays where it is: on the body in a first load, or on the
+    // content after a navigation, which has already moved it there.
+    return <Navigate to={chosen ? '/login' : loginPath(location)} replace state={{ keepFocus: !shown }} />
   }
   // Stays on the screen while retrying, so that the focus stays on the button.
   if (failure) {
