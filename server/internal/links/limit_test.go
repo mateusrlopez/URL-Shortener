@@ -138,7 +138,7 @@ func TestCreationLimitWindow(t *testing.T) {
 	asked := time.Now()
 	seconds := wantLimited(t, send(f.mux, owner, "192.0.2.1", unread{t}))
 	// The first leaves the window between these two, rounded up.
-	least := before.Add(window).Sub(time.Now())
+	least := time.Until(before.Add(window))
 	most := after.Add(window).Sub(asked)
 	if s := time.Duration(seconds) * time.Second; s < least || s >= most+time.Second {
 		t.Errorf("Retry-After = %d, want the wait, from %s to %s, rounded up", seconds, least, most)
