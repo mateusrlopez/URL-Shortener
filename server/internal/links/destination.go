@@ -60,9 +60,8 @@ func destinationHost(value string) (string, bool) {
 		authority = rest[:end]
 	}
 	// A browser reads a backslash as a slash, and so would end the host there.
-	if strings.Contains(authority, `\`) {
-		return "", false
-	}
+	// None gets through: url.Parse refuses it in the user and in the host, and
+	// comparableHost refuses one that a conversion produces.
 	u, err := url.Parse(scheme + "://" + authority)
 	if err != nil {
 		return "", false
