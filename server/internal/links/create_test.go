@@ -711,7 +711,12 @@ func TestKeyCollisions(t *testing.T) {
 	if !strings.Contains(log, "link creation failed") {
 		t.Errorf("the failures are not logged: %s", log)
 	}
-	for _, secret := range []string{"taken00", "fresh00", "example.com"} {
+	// The reason is the code of the database, never its message, which may quote
+	// a value: that of the refused format is here.
+	if !strings.Contains(log, "database error, SQLSTATE 23514") {
+		t.Errorf("the log has no code of the database: %s", log)
+	}
+	for _, secret := range []string{"taken00", "fresh00", "example.com", "violates", "links_key_format"} {
 		if strings.Contains(log, secret) {
 			t.Errorf("the log has %q: %s", secret, log)
 		}
@@ -728,5 +733,20 @@ func TestCreateWithTheDatabaseDown(t *testing.T) {
 	}
 	if log := f.log.String(); strings.Contains(log, "secret-path") {
 		t.Errorf("the log has the destination: %s", log)
+	}
+}
+
+// An own domain that cannot be compared stops the startup, and the message
+// names its setting.
+func TestOwnDomainThatCannotBeCompared(t *testing.T) {
+	t.Parallel()
+	for setting, settings := range map[string]links.Settings{
+		"APP_URL":   {AppURL: "http://xn--a:8080", ShortURL: shortURL},
+		"SHORT_URL": {AppURL: appURL, ShortURL: "http://xn--a:8080"},
+	} {
+		_, err := links.Register(http.NewServeMux(), nil, slog.New(slog.DiscardHandler), &accounts{}, settings)
+		if err == nil || !strings.HasPrefix(err.Error(), setting+": ") {
+			t.Errorf("%s: error = %v, want one naming it", setting, err)
+		}
 	}
 }

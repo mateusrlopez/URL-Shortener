@@ -89,6 +89,9 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 	if err != nil {
 		return nil, err
 	}
+	// An empty file is valid, so the number shows one that was emptied. Never
+	// the domains.
+	logger.Info("blocklist loaded", "domains", blocklist.Len())
 
 	// Creating a pool does not connect, so a database that is down does not
 	// stop the instance.

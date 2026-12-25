@@ -6,6 +6,9 @@
 # (IPv6 between brackets), without scheme, port or path: a line that is not
 # stops the server from starting.
 #
+# A file with no domain is valid and blocks nothing. The server logs how many
+# domains it loaded.
+#
 # Read at startup: `make up` restarts the instances when this file changes.
 # Links that already exist keep working.
 #

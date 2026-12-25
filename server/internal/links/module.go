@@ -68,10 +68,12 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger,
 		return nil, fmt.Errorf("parse the short address: %w", err)
 	}
 	own := domains{}
-	for _, host := range []string{app.Hostname(), short.Hostname()} {
-		domain, err := comparableHost(host)
+	for _, address := range []struct{ setting, host string }{
+		{"APP_URL", app.Hostname()}, {"SHORT_URL", short.Hostname()},
+	} {
+		domain, err := comparableHost(address.host)
 		if err != nil {
-			return nil, fmt.Errorf("own domain %q: %w", host, err)
+			return nil, fmt.Errorf("%s: %w", address.setting, err)
 		}
 		own[domain] = true
 	}

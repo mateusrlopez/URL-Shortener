@@ -107,7 +107,8 @@ func TestLinkCreationIsWired(t *testing.T) {
 }
 
 // AC-LNK-07: a missing or invalid blocklist file prevents startup, with a
-// message that names the line. An empty one or a valid one does not.
+// message that names the line. An empty one or a valid one does not, and the
+// log says once how many domains were loaded, never which.
 func TestStartupReadsTheBlocklist(t *testing.T) {
 	dir := t.TempDir()
 	file := func(name, content string) string {
@@ -122,11 +123,14 @@ func TestStartupReadsTheBlocklist(t *testing.T) {
 		code int
 		log  string
 	}{
-		"not set": {"", 1, "BLOCKLIST_FILE is required"},
-		"missing": {filepath.Join(dir, "none.txt"), 1, "read the blocklist file"},
-		"invalid": {file("invalid.txt", "fine.example\nhttps://blocked.example\n"), 1, "line 2"},
-		"empty":   {file("empty.txt", ""), 0, "server started"},
-		"valid":   {file("valid.txt", "# x\nblocked.example\n"), 0, "server started"},
+		"not set":  {"", 1, "BLOCKLIST_FILE is required"},
+		"missing":  {filepath.Join(dir, "none.txt"), 1, "read the blocklist file"},
+		"invalid":  {file("invalid.txt", "fine.example\nhttps://blocked.example\n"), 1, "line 2"},
+		"empty":    {file("empty.txt", ""), 0, `"msg":"blocklist loaded","domains":0}`},
+		"comments": {file("comments.txt", "# x\n\n"), 0, `"msg":"blocklist loaded","domains":0}`},
+		// The same domain written twice counts once.
+		"valid": {file("valid.txt", "# x\nblocked.example\nBLOCKED.example.\nother.invalid\n"), 0,
+			`"msg":"blocklist loaded","domains":2}`},
 	} {
 		env := map[string]string{
 			"HTTP_ADDR": "127.0.0.1:0", "METRICS_ADDR": "127.0.0.1:0", "DATABASE_URL": downDatabase,
@@ -143,6 +147,13 @@ func TestStartupReadsTheBlocklist(t *testing.T) {
 		}, &out)
 		if code != test.code || !strings.Contains(out.String(), test.log) {
 			t.Errorf("%s: exit %d, want %d and %q in %s", name, code, test.code, test.log, &out)
+		}
+		loaded := 1 - test.code
+		if n := strings.Count(out.String(), "blocklist loaded"); n != loaded {
+			t.Errorf("%s: the number was logged %d times, want %d", name, n, loaded)
+		}
+		if text := strings.ToLower(out.String()); strings.Contains(text, "blocked.example") || strings.Contains(text, "other.invalid") {
+			t.Errorf("%s: the log names a domain: %s", name, &out)
 		}
 	}
 }

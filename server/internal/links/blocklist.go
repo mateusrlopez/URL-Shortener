@@ -13,6 +13,9 @@ import (
 // zero value blocks none.
 type Blocklist struct{ domains domains }
 
+// Len is how many domains are blocked, each counted once.
+func (b Blocklist) Len() int { return len(b.domains) }
+
 // LoadBlocklist reads the file of BLOCKLIST_FILE: one domain per line. Spaces
 // at the ends of a line are ignored, and so are blank lines and lines that
 // start with #. A file with no domain blocks none. Each domain is put in the
