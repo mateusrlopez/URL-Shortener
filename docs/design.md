@@ -2,7 +2,7 @@
 
 How the web app looks and behaves. What each screen must do is in the [requirements](requirements.md), and the tools are in [ADR 0010](adr/0010-api-contract-frontend.md).
 
-**Status:** decided by Mateus on 2026-12-24, and reviewed by them the same day over mockups of the account, the links and one link, and then of every account screen
+**Status:** decided by Mateus on 2026-12-24, and reviewed by them the same day over mockups of the account, the links and one link, then of every account screen, and then of the links
 
 **Values:** Mateus settled the colors, sizes and corners under [Colors](#colors) and [Type and shape](#type-and-shape) in slice 59, seeing the running app, and in that review. Any new value must follow the quality rules.
 
@@ -74,7 +74,7 @@ The first ones were built in slice 59, and slices 60 to 62 add the rest. They li
 | Password field | A Field with an icon button inside it that shows or hides what was typed, hidden at first. What was typed never runs under the icon. The icon is in `muted`, and its tooltip opens above it, so that it does not cover the hint. Used wherever a password is set or changed, not in the login |
 | Card | Groups a form or a list |
 | Status | Shape and name: filled dot for active, ring for expired, dash for deactivated |
-| Notice | Information, success or error, each with its own fill and icon and with no border, so that it never looks like a field. The icon is in `muted`, `accent-strong` or `danger`, in that order, and centered on the whole message. Announced to screen readers |
+| Notice | Information, success or error, each with its own fill and icon and with no border, so that it never looks like a field. The icon is in `muted`, `accent-strong` or `danger`, in that order, and centered on the whole message. It holds only its message, never a question or a link. The exception is the address just created: its notice has "Copy address" and no icon. Announced to screen readers |
 | Toast | For the failure of an action that has no place on the page, such as the logout. At the top of the window and centered, over the header and the content. Announced, and closed by the person |
 | Dialog | Native `<dialog>`. Starts with the focus on the safe option, and Esc cancels. While the action runs, neither Esc nor the safe option closes it, because the request was already sent |
 | Copy button | With text, or only the icon in a list. Confirms on the button itself, where the icon becomes a check for a moment. If copying fails, it says so |
@@ -105,20 +105,25 @@ A used or expired verification email is an information notice, never says that t
 
 ### Links
 
-- The form shows the destination. "Add alias or expiration" reveals the other two fields, and stays open when one of them has an error. Spaces at the ends of the destination are removed before it is sent.
-- After creation, the short address appears in a success notice, as the largest text of the screen, with "Copy address". It wraps when it does not fit, and is never cut.
-- An unverified account sees a notice with "Resend email" in place of the form.
-- Each row has the short address, the destination and the creation date on the left, one below the other, the date in the smallest text. On the right are the status and "Copy" as an icon, the only action. The row leads to the link.
+- The form shows the destination. "Add alias or expiration" reveals the other two fields, which then stay open, and the button moves below them. Spaces at the ends of the destination are removed before it is sent.
+- The hint of the destination says that it cannot be changed later. Once an address is typed, the hint also shows it in full, with its domain in bold: "Goes to https://**cafe.example**/menus. It cannot be changed later." It wraps and is never cut.
+- The hint of the alias shows the end of the address, in lowercase: "Your address will end in **/a/winter-menu**. It cannot be changed later." An alias that is not available is an error of its field.
+- Expiration is typed in local time. Its hint names the time zone and gives the same instant in UTC.
+- Dates are shown in UTC, with the day first and the month in words: "24 Dec 2026" in the list, "24 December 2026 at 14:05 UTC" on the page of the link.
+- After creation, the short address appears in a success notice, as the largest text of the screen, with "Copy address", which receives the focus. It wraps when it does not fit, and is never cut. The form empties, and the link becomes the first of the list.
+- An unverified account sees a notice in place of the form, with "Resend email" below it, and no list.
+- Each row has the short address, the destination and the creation date on the left, one below the other, the date in the smallest text. An active link that expires also shows that date: "18 Dec 2026, expires 31 Jan 2027". The short address is shown without its scheme, and copied in full. On the right are the status and "Copy" as an icon, the only action. The row leads to the link.
 - The status has a column of fixed width, so that shapes, names and icons line up from row to row, and all of them sit on the vertical center of the row.
-- On the narrow screen the row keeps this order. The short address wraps, and the destination is cut with an ellipsis.
+- On the narrow screen the row keeps this order. The short address wraps, and the destination is cut with an ellipsis and shown without `https://`, to fit more of it.
 - "Load more" brings the next page.
 
 ### One link
 
-- It opens with a sentence, such as "4,812 visits since 3 November, the last one today at 14:32 UTC". It uses the whole width of the content before it breaks. A link with no visits has its own sentence.
-- "Deactivate" exists only here. Its dialog says that it is permanent and may take up to 5 s.
+- In order: the short address with its status, the opening sentence, "Copy address" and "Deactivate", then the destination, the creation and the expiration, and the metrics. Slice 61 builds it without the sentence and the metrics, which slice 62 adds in their places.
+- The opening sentence sums up the visits, as in "4,812 visits since 3 November, the last one today at 14:32 UTC". It uses the whole width of the content before it breaks. A link with no visits has its own sentence.
+- "Deactivate" exists only here, and only for an active link. Its dialog names the address that stops working, and says that it is permanent and may take up to 5 s. For an alias, it also says that anyone can use it in a new link after 90 days.
 - "Last 30 days" is a separate section with its own total, so that it is never confused with the total since creation.
-- In order: chart, rankings, individual visits. If one of them fails, the others stay on the screen.
+- The metrics, in order: chart, rankings, individual visits. If one of them fails, the others stay on the screen.
 
 ### Chart
 
