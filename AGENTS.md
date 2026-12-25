@@ -54,6 +54,15 @@ Before a slice builds a new screen, or changes the layout of an existing one, an
 - What the approval decides beyond `docs/design.md` goes into that document first
 - The approved mockups are attached to the PR, never committed, and the reviewer compares the screens with them
 
+## Suggestions for the interface
+
+When a review, a mockup or an agent raises suggestions for the interface, Mateus decides them one at a time:
+
+- One suggestion per message, numbered, such as "3 of 11". The next one comes only after the answer
+- Each has the problem, the proposed solution, a preview of both, before and after, and a recommendation with its reason. If no screen changes, the message says so instead of the preview
+- Mateus accepts, refuses or asks for something else, which gets a new preview when it changes the look
+- The implementer gets all the decisions together, after the last answer. What they change in `docs/design.md` goes into that document before the code
+
 ## Roles
 
 - **Implementer:** works on one slice, in its own worktree, changing only the paths it owns.
