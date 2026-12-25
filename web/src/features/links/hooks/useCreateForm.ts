@@ -14,9 +14,11 @@ const empty = { destination: '', alias: '', expiresAt: '' }
 
 const unconfirmed = 'Could not confirm that the link was created. Check your links before trying again.'
 
-// No answer, a page of a proxy or a time limit: the link may have been created.
+// No answer, a page of a proxy, a time limit or an internal error: the link may
+// have been created.
 const isUnknown = (error: unknown) =>
-  error instanceof ApiError && (error.kind !== 'problem' || error.code === 'query_timeout')
+  error instanceof ApiError &&
+  (error.kind !== 'problem' || error.code === 'query_timeout' || error.code === 'internal_error')
 
 // The creation form. It lives above the screen that shows it, so that what was
 // typed stays when the account stops being verified and becomes again.
@@ -47,9 +49,9 @@ export function useCreateForm(owner: string) {
         if (error instanceof ApiError && error.code === 'email_not_verified') {
           void session.refetch()
         }
-        // The link may exist, after a failure of the server too: the list will
-        // tell. It is never sent again by itself.
-        if (isUnknown(error) || (error instanceof ApiError && error.code === 'internal_error')) {
+        // The link may exist: the list will tell. It is never sent again by
+        // itself.
+        if (isUnknown(error)) {
           readListAgain(client, owner)
         }
         throw error

@@ -430,7 +430,6 @@ describe('AC-WEB-06 (partial): the errors of a creation', () => {
       'Too many requests. Try again in 34 minutes.',
     ],
     ['another origin', () => problem(403, 'origin_not_allowed'), 'This request was refused because it came from another site.'],
-    ['a failure of the server', () => problem(500, 'internal_error'), 'Something failed on the server. Try again in a moment.'],
   ])('says what happened after %s, and sends nothing again', async (_, answer, message) => {
     const server = await refused(answer)
 
@@ -446,6 +445,7 @@ describe('AC-WEB-06 (partial): the errors of a creation', () => {
     ['no answer', offline],
     ['a page of a proxy', () => new Response('<html>', { status: 502 })],
     ['a time limit', () => problem(503, 'query_timeout')],
+    ['an internal error of the server', () => problem(500, 'internal_error')],
   ])('does not say that nothing was created after %s', async (_, answer) => {
     const server = await refused(answer)
 
