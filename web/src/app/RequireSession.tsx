@@ -36,9 +36,8 @@ export function RequireSession() {
     }
     // After leaving on purpose there is nowhere to come back to.
     const chosen = data.reason === 'logged-out' || data.reason === 'password-changed'
-    // A redirect before the page was ever shown takes nothing from the screen,
-    // so the focus stays where it is: on the body in a first load, or on the
-    // content after a navigation, which has already moved it there.
+    // Marks a redirect made before the page was ever shown: the layout then
+    // leaves the focus where it is, unless the redirect removes what has it.
     return <Navigate to={chosen ? '/login' : loginPath(location)} replace state={{ keepFocus: !shown }} />
   }
   // Stays on the screen while retrying, so that the focus stays on the button.

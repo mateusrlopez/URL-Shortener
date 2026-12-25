@@ -36,8 +36,7 @@ export function LoginPage() {
 
   // Already logged in, here or in another tab.
   if (session?.account) {
-    // Found logged in before that, the focus stays where it is, as in
-    // RequireSession.
+    // Found logged in before that, the redirect is marked as in RequireSession.
     return <Navigate to={target} replace state={{ keepFocus: !used }} />
   }
   const notice = session?.reason && notices[session.reason]
