@@ -195,7 +195,7 @@ Sequential. Can run in parallel with phases A and B.
   - Owns: `server/internal/links/`
   - Criteria: AC-ALI-01 to AC-ALI-05, AC-RED-02, AC-LNK-02
   - Verify: 50 concurrent requests for one alias yield exactly one success, for both new and released aliases.
-- [ ] **42 · List and deactivate**
+- [x] **42 · List and deactivate**
   - Goal: paginated list, details, deactivation and ownership check.
   - Depends on: 41
   - Owns: `server/internal/links/`, and its migration in `server/migrations/` for the index of the list

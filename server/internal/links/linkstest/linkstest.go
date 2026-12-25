@@ -12,6 +12,8 @@ import (
 
 // Link is a row to insert. Set Key or Alias.
 type Link struct {
+	// Owner is the UUID of the account. Empty stands for an account of its own.
+	Owner         string
 	Key           string
 	Alias         string
 	Destination   string
@@ -30,13 +32,13 @@ func Insert(t testing.TB, pool *pgxpool.Pool, link Link) {
 	_, err := pool.Exec(context.Background(), `
 		WITH link AS (
 			INSERT INTO links (owner_id, key, alias, destination, expires_at, deactivated_at)
-			VALUES (uuidv7(), nullif($1, ''), nullif($2, ''), $3, $4, $5)
+			VALUES (coalesce(nullif($6, '')::uuid, uuidv7()), nullif($1, ''), nullif($2, ''), $3, $4, $5)
 			RETURNING id, alias
 		)
 		INSERT INTO alias_claims (alias, link_id)
 		SELECT alias, id FROM link WHERE alias IS NOT NULL
 		ON CONFLICT (alias) DO UPDATE SET link_id = excluded.link_id`,
-		link.Key, link.Alias, link.Destination, link.ExpiresAt, link.DeactivatedAt)
+		link.Key, link.Alias, link.Destination, link.ExpiresAt, link.DeactivatedAt, link.Owner)
 	if err != nil {
 		t.Fatalf("linkstest: insert a link: %v", err)
 	}
