@@ -18,6 +18,16 @@ URL shortener rebuilt as a local scale lab: Go modular monolith, React SPA, Post
 - A change in requirements or architecture starts in the document, with Mateus's approval, before the code.
 - New dependencies not listed in an ADR need approval.
 
+### How to ask Mateus
+
+Every decision that needs Mateus is asked one at a time, whatever its subject:
+
+- One question per message, numbered, such as "3 of 11". The next one comes only after the answer
+- Each has the problem, the proposed solution, what it costs or changes, and a recommendation with its reason
+- If it changes something visible in the interface, it also has a preview, before and after
+- Mateus accepts, refuses or asks for something else. If that changes the look, it gets a new preview
+- Whoever does the work gets the answers together, after the last one. What they change in a document goes into it before the code
+
 ## Commands
 
 `make check`, `make test`, `make up`, `make down`, `make generate`, `make seed`, `make e2e` and `make load` are available.
