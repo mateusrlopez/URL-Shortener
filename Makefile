@@ -13,7 +13,7 @@ SQLC := go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 # installed packages are out of date.
 WEB_DEPS := web/node_modules/.package-lock.json
 
-.PHONY: check fmt-check lint build test load-test up seed load down generate web-lint web-typecheck web-build web-test
+.PHONY: check fmt-check lint build test load-test up seed load down generate web-lint web-typecheck web-build web-test e2e
 
 # The targets of check are safe to run at the same time, with make -j. generate
 # must not run with them: it removes the generated code before writing it again.
@@ -83,6 +83,13 @@ load-test:
 # never in CI.
 load: up load-test
 	@node load/run.js
+
+# End-to-end tests against the environment of `make up`, on its NGINX_PORT and
+# MAILPIT_PORT. Not part of check. The browser is installed once with
+# `npm --prefix web exec playwright install chromium`. Repeated runs reach the
+# limit of the authentication routes: start with `RATE_LIMIT_AUTH_REQUESTS=1000 make up`.
+e2e: $(WEB_DEPS)
+	npm --prefix web run e2e
 
 # Keeps the data volumes.
 down:

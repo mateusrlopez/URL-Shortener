@@ -20,7 +20,7 @@ URL shortener rebuilt as a local scale lab: Go modular monolith, React SPA, Post
 
 ## Commands
 
-`make check`, `make test`, `make up`, `make down`, `make generate`, `make seed` and `make load` are available.
+`make check`, `make test`, `make up`, `make down`, `make generate`, `make seed`, `make e2e` and `make load` are available.
 
 | Command | Purpose | Slice |
 |---|---|---|
@@ -29,6 +29,7 @@ URL shortener rebuilt as a local scale lab: Go modular monolith, React SPA, Post
 | `make up` / `make down` | Start or stop the full environment | 02 |
 | `make generate` | Regenerate code from OpenAPI and SQL | 04 |
 | `make seed` | Fill the running environment with 100,000 links | 10 |
+| `make e2e` | End-to-end tests, against the environment of `make up` | 60 |
 | `make load` | Load test. Run alone, never in CI | 11 |
 
 ## Conventions
