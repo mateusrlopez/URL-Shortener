@@ -37,8 +37,9 @@ const (
 // requestLimit bounds a whole dashboard request, the owner check and the view
 // together. The limit of the pool is per step, so the steps could add up past
 // the 10 s that NGINX waits for an answer and that the HTTP server takes to
-// write one. A request that long makes NGINX mark the instances as failed,
-// which the redirects share (AC-DSH-06). Over this limit, the answer is 503.
+// write one. A request that long makes NGINX mark the instances as failed for
+// app.localhost, which the redirects no longer share (AC-DSH-06). Over this
+// limit, the answer is 503.
 const requestLimit = 8 * time.Second
 
 // ErrInvalidRequest is what a route returns for a parameter that it refuses,
