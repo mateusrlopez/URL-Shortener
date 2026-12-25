@@ -305,3 +305,23 @@ func (q *Queries) ListLinks(ctx context.Context, arg ListLinksParams) ([]ListLin
 	}
 	return items, nil
 }
+
+const ownsLink = `-- name: OwnsLink :one
+SELECT EXISTS (
+    SELECT FROM links WHERE id = $1::uuid AND owner_id = $2::uuid
+)
+`
+
+type OwnsLinkParams struct {
+	ID      pgtype.UUID
+	OwnerID pgtype.UUID
+}
+
+// Whether an account has a link, for the modules that serve data of one. The
+// owner is part of the condition: a link of another account is none.
+func (q *Queries) OwnsLink(ctx context.Context, arg OwnsLinkParams) (bool, error) {
+	row := q.db.QueryRow(ctx, ownsLink, arg.ID, arg.OwnerID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

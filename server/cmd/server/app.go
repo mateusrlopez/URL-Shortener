@@ -16,10 +16,12 @@ import (
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/identity"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
+	dashboard "github.com/mateusrlopez/URL-Shortener/server/internal/metrics"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/consume"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/ingest"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/retention"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/store"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/summary"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/config"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/httpserver"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/observability"
@@ -76,10 +78,11 @@ type app struct {
 	internalListener net.Listener
 }
 
-// accountsForLinks is the identity module as the links module asks for it.
-type accountsForLinks struct{ *identity.Module }
+// accountsForModules is the identity module as the links and the metrics modules
+// ask for it.
+type accountsForModules struct{ *identity.Module }
 
-func (accountsForLinks) AccountID(ctx context.Context) (pgtype.UUID, bool) {
+func (accountsForModules) AccountID(ctx context.Context) (pgtype.UUID, bool) {
 	return identity.AccountID(ctx)
 }
 
@@ -134,11 +137,17 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 	// Each module registers its routes here, in one line, with the pool it
 	// uses: redirectDB or managementDB.
 	accounts := identity.Register(ctx, mux, managementDB, logger, cfg.AppURL, cfg.Mail, cfg.JWTSecret, authLimit)
-	if _, err := links.Register(mux, managementDB, logger, accountsForLinks{accounts}, linkLimit, links.Settings{
+	if _, err := links.Register(mux, managementDB, logger, accountsForModules{accounts}, linkLimit, links.Settings{
 		AppURL: cfg.AppURL, ShortURL: cfg.Links.ShortURL, Blocklist: blocklist,
 	}); err != nil {
 		return nil, fmt.Errorf("links: %w", err)
 	}
+	// The dashboard reads through the management pool, the owner check included.
+	routes, err := dashboard.NewRoutes(mux, cfg.AppURL, logger, accountsForModules{accounts}, links.NewStore(managementDB))
+	if err != nil {
+		return nil, fmt.Errorf("dashboard: %w", err)
+	}
+	summary.Register(routes, managementDB)
 	redisCache := redis.NewClient(cfg.RedisCache)
 	cache := redirect.NewCache(links.NewStore(redirectDB), redisCache, cfg.RedisCache.Timeout, metrics,
 		cfg.Protection, logger)

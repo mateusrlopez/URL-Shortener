@@ -212,7 +212,7 @@ Sequential. Can run in parallel with phases A and B.
 
 Slice 50 goes first, with what the three share. Then 51 and 52 can run in parallel, each in its own files.
 
-- [ ] **50 · Summary and time series**
+- [x] **50 · Summary and time series**
   - Goal: total, last visit, and series by hour or day.
   - Depends on: 22, 42
   - Owns: `server/internal/metrics/summary/`, the files directly in `server/internal/metrics/` for what the three slices share, such as the session, the owner check and the errors, `server/internal/links/` only for the read that tells whether a link belongs to an account, and the wiring in `server/cmd/server/`
