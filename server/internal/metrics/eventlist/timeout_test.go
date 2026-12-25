@@ -6,11 +6,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/store"
 )
 
 const (
@@ -47,11 +50,22 @@ func (f *fixture) block(t *testing.T, table string) (release func()) {
 // quiet fails if the log quotes a value of the link.
 func (f *fixture) quiet(t *testing.T) {
 	t.Helper()
-	for _, value := range []string{"Limited", "example.com", "203.0.113", "testkit"} {
+	for _, value := range []string{"Limited", "example.com", "203.0.113", "referrer.test", "testkit"} {
 		if strings.Contains(f.log.String(), value) {
 			t.Errorf("the log quotes %q: %s", value, f.log)
 		}
 	}
+}
+
+// visited is a link with a visit that has a full IP and a referrer, which the
+// log must not quote.
+func (f *fixture) visited(t *testing.T) string {
+	t.Helper()
+	id := f.link(t, owner, "Limited")
+	f.insert(t, id, store.Event{
+		At: start, IP: netip.MustParseAddr("203.0.113.7"), Referrer: "https://referrer.test/private",
+	})
+	return id
 }
 
 // AC-DSH-06: a statement that PostgreSQL cancels is 503, that of the owner
@@ -59,7 +73,7 @@ func (f *fixture) quiet(t *testing.T) {
 func TestStatementOverTheLimit(t *testing.T) {
 	t.Parallel()
 	base := newFixture(t)
-	id := base.link(t, owner, "Limited")
+	id := base.visited(t)
 	f := serve(t, base.db, limited(t, base.db.DSN, 2, limit))
 
 	for _, table := range []string{"access_events", "links"} {
@@ -77,7 +91,7 @@ func TestStatementOverTheLimit(t *testing.T) {
 func TestNoFreeConnection(t *testing.T) {
 	t.Parallel()
 	base := newFixture(t)
-	id := base.link(t, owner, "Limited")
+	id := base.visited(t)
 	pool := limited(t, base.db.DSN, 1, limit)
 	f := serve(t, base.db, pool)
 
@@ -97,7 +111,7 @@ func TestNoFreeConnection(t *testing.T) {
 func TestSilentServer(t *testing.T) {
 	t.Parallel()
 	base := newFixture(t)
-	id := base.link(t, owner, "Limited")
+	id := base.visited(t)
 
 	dsn, err := url.Parse(base.db.DSN)
 	if err != nil {
@@ -194,7 +208,7 @@ func TestAbandonedRequest(t *testing.T) {
 func TestOtherFailure(t *testing.T) {
 	t.Parallel()
 	base := newFixture(t)
-	id := base.link(t, owner, "Limited")
+	id := base.visited(t)
 
 	for table, blocked := range map[string][]string{"access_events": views} {
 		if _, err := base.db.Pool.Exec(t.Context(), "ALTER TABLE "+table+" RENAME TO gone_"+table); err != nil {

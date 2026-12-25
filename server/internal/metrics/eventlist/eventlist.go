@@ -37,7 +37,7 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request, link links.ID) err
 		return metrics.ErrInvalidRequest
 	}
 	// One visit more than the page tells whether another page follows, so that
-	// the last one is never empty.
+	// the last one is not empty, unless a partition is removed between two pages.
 	rows, err := m.queries.ListVisits(r.Context(), db.ListVisitsParams{
 		LinkID:   pgtype.UUID{Bytes: link, Valid: true},
 		BeforeAt: before.at,

@@ -381,6 +381,18 @@ func TestPartitions(t *testing.T) {
 	}
 }
 
+// AC-DSH-04: the first page is not bounded by the present time: a visit that the
+// clock of another instance put slightly ahead is listed.
+func TestVisitAheadOfTheClock(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	id := f.link(t, owner, "Ahead01")
+	f.visit(t, id, "ahead", time.Now().Add(time.Minute))
+	if got := names(f.page(t, owner, id, "")); len(got) != 1 {
+		t.Errorf("first page = %v, want the visit ahead of the clock", got)
+	}
+}
+
 // AC-LNK-12: the link of another account, an unknown ID and an invalid one get
 // the same answer, and no session is 401. An expired or deactivated link keeps
 // its list.
