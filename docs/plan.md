@@ -238,7 +238,7 @@ Slice 50 goes first, with what the three share. Then 51 and 52 can run in parall
   - Owns: `server/internal/metrics/breakdown/`
   - Criteria: AC-DSH-03, AC-DSH-06
   - Verify: response time measured with one million events on a single link.
-- [ ] **52 · Event list**
+- [x] **52 · Event list**
   - Goal: cursor-paginated list with masked IPs.
   - Depends on: 22, 42, 50
   - Owns: `server/internal/metrics/eventlist/`
