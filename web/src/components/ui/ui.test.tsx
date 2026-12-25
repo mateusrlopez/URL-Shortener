@@ -2,7 +2,21 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type FormEvent } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Button, Card, CopyButton, Dialog, EmptyState, ErrorState, Field, Loading, Notice, Status } from '.'
+import {
+  Button,
+  Card,
+  CopyButton,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Field,
+  IconButton,
+  Loading,
+  Notice,
+  PasswordField,
+  Status,
+  Toast,
+} from '.'
 
 const button = (name: string) => screen.getByRole('button', { name })
 
@@ -80,14 +94,21 @@ describe('AC-WEB-06 (partial): Button', () => {
 })
 
 describe('AC-WEB-06 (partial): Field', () => {
-  it('links the label, the hint and the error to the input', () => {
-    render(<Field label="Alias" name="alias" hint="Letters and digits." error="Choose another alias." />)
+  it('links the label and the hint to the input', () => {
+    render(<Field label="Alias" name="alias" hint="Letters and digits." />)
 
-    const input = screen.getByRole('textbox', {
-      name: 'Alias',
-      description: 'Letters and digits. Choose another alias.',
-    })
+    expect(screen.getByRole('textbox', { name: 'Alias', description: 'Letters and digits.' })).toBeDefined()
+  })
+
+  it('puts the error, with a warning icon, in the place of the hint', () => {
+    const { container } = render(
+      <Field label="Alias" name="alias" hint="Letters and digits." error="Choose another alias." />,
+    )
+
+    const input = screen.getByRole('textbox', { name: 'Alias', description: 'Choose another alias.' })
     expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.queryByText('Letters and digits.')).toBeNull()
+    expect(container.querySelector('[data-icon="warning"]')).not.toBeNull()
   })
 
   it('has no description and is not invalid without them', () => {
@@ -410,5 +431,97 @@ describe('AC-WEB-06 (partial): the states of what shows data', () => {
     await userEvent.keyboard('{Enter}')
 
     expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AC-WEB-06 (partial): icon buttons, notices and the toast', () => {
+  const tooltip = (name: string) => button(name).parentElement!.querySelector('[data-tooltip]')!
+
+  it('names the button by its label, with the short name in a tooltip', async () => {
+    const onClick = vi.fn()
+    render(<IconButton icon="show" label="Show new password" tooltip="Show" onClick={onClick} />)
+
+    await userEvent.tab()
+    await userEvent.keyboard('{Enter}')
+
+    expect(onClick).toHaveBeenCalledTimes(1)
+    expect(button('Show new password').querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    expect(tooltip('Show new password').textContent).toBe('Show')
+    expect(tooltip('Show new password').getAttribute('aria-hidden')).toBe('true')
+    // jsdom has no layout: the classes that show it, on hover and keyboard focus.
+    expect(tooltip('Show new password').className).toContain('group-hover:block')
+    expect(tooltip('Show new password').className).toContain('group-has-[:focus-visible]:block')
+  })
+
+  it('puts the tooltip away with Esc, until the focus leaves', async () => {
+    render(<IconButton icon="close" label="Close" />)
+    await userEvent.tab()
+
+    await userEvent.keyboard('{Escape}')
+    expect(tooltip('Close').className).not.toContain('group-hover:block')
+    await userEvent.tab()
+
+    expect(tooltip('Close').className).toContain('group-hover:block')
+  })
+
+  it.each([
+    ['info', 'info'],
+    ['success', 'check'],
+    ['error', 'warning'],
+  ] as const)('gives a %s notice its own fill and icon, and no border', (variant, icon) => {
+    const { container } = render(<Notice variant={variant}>A message</Notice>)
+
+    expect(container.querySelector(`[data-icon="${icon}"]`)).not.toBeNull()
+    expect(container.firstElementChild?.className).toContain(`bg-notice-${variant}`)
+    expect(container.firstElementChild?.className).not.toContain('border')
+  })
+
+  it('announces the toast as an alert, with a button to close it', async () => {
+    const onClose = vi.fn()
+    render(<Toast onClose={onClose}>It failed.</Toast>)
+
+    expect(screen.getByRole('alert').textContent).toBe('It failed.')
+    await userEvent.click(button('Close'))
+
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AC-WEB-01: the password field', () => {
+  it('shows and hides what was typed, keeping the text, the focus and the cursor', async () => {
+    const onSubmit = vi.fn((event: FormEvent) => event.preventDefault())
+    render(
+      <form onSubmit={onSubmit}>
+        <PasswordField label="New password" name="password" autoComplete="new-password" />
+      </form>,
+    )
+    const input = screen.getByLabelText<HTMLInputElement>('New password')
+    await userEvent.type(input, 'typed')
+    input.setSelectionRange(1, 3)
+
+    await userEvent.click(button('Show new password'))
+
+    expect([input.type, input.value, input.autocomplete]).toEqual(['text', 'typed', 'new-password'])
+    expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3])
+    expect(document.activeElement).toBe(input)
+    expect(screen.getByRole('status').textContent).toBe('The new password is shown.')
+    await userEvent.click(button('Hide new password'))
+    expect(input.type).toBe('password')
+    expect(screen.getByRole('status').textContent).toBe('The new password is hidden.')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('is hidden again when the form is sent', async () => {
+    render(
+      <form onSubmit={(event) => event.preventDefault()}>
+        <PasswordField label="Password" name="password" />
+        <Button type="submit">Send</Button>
+      </form>,
+    )
+    await userEvent.click(button('Show password'))
+
+    await userEvent.click(button('Send'))
+
+    expect(screen.getByLabelText<HTMLInputElement>('Password').type).toBe('password')
   })
 })
