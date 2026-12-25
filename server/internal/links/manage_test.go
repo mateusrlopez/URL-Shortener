@@ -17,6 +17,7 @@ import (
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/identity"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/links/internal/db"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links/linkstest"
 )
 
@@ -624,5 +625,35 @@ func TestConcurrentDeactivations(t *testing.T) {
 	deactivatedAt, err := time.Parse(time.RFC3339Nano, d)
 	if err != nil || a != instant(new(deactivatedAt.Add(ninetyDays))) {
 		t.Fatalf("deactivated %q, available %q", d, a)
+	}
+}
+
+// AC-LNK-09: a repeat that arrives while the first deactivation is still open
+// waits for it, and moves neither date.
+func TestRepeatWhileDeactivationIsOpen(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	clock := f.clock()
+	id := f.claim(t, "repeated", "https://example.com/", time.Time{}).link.Id
+
+	tx := f.begin(t)
+	found, err := db.New(tx).DeactivateLink(t.Context(), db.DeactivateLinkParams{
+		ID: uuidOf(t, id), OwnerID: uuidOf(t, owner), Now: now, AvailableAt: now.Add(ninetyDays),
+	})
+	if err != nil || found != 1 {
+		t.Fatal(found, err)
+	}
+	clock.set(now.Add(time.Hour))
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- f.send(t, owner, http.MethodPost, "/links/"+id+"/deactivate") }()
+	f.blocked(t)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if rec := <-done; rec.Code != http.StatusNoContent {
+		t.Fatalf("deactivate = %d %s", rec.Code, rec.Body)
+	}
+	if d, a := f.dates(t, id); d != instant(&now) || a != instant(new(now.Add(ninetyDays))) {
+		t.Errorf("deactivated %q, available %q, want the dates of the first", d, a)
 	}
 }

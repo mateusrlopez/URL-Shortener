@@ -158,6 +158,9 @@ func TestDeactivationStopsCachedRedirects(t *testing.T) {
 		mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/cached0", nil))
 		return rec.Code, rec.Body.String()
 	}
+	// An entry lives 5 s from the start of the read that fills it, which comes
+	// after this instant.
+	filling := time.Now()
 	for i, mux := range instances {
 		if status, _ := visit(mux); status != http.StatusFound {
 			t.Fatalf("instance %d = %d", i, status)
@@ -166,6 +169,14 @@ func TestDeactivationStopsCachedRedirects(t *testing.T) {
 
 	f.deactivate(t, id)
 	confirmed := time.Now()
+	// Without this, the test would also pass with nothing cached. A machine so
+	// slow that the entry may be gone by now proves nothing either way.
+	for i, mux := range instances {
+		status, _ := visit(mux)
+		if status != http.StatusFound && time.Since(filling) < 4*time.Second {
+			t.Fatalf("instance %d = %d right after the deactivation, want the cached 302", i, status)
+		}
+	}
 	for i, mux := range instances {
 		for {
 			asked := time.Since(confirmed)

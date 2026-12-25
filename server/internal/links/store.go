@@ -29,7 +29,8 @@ type Target struct {
 	DeactivatedAt *time.Time
 }
 
-// ErrNotFound means that no link has the address.
+// ErrNotFound means that no link matches: by address, or by ID among those of an
+// account.
 var ErrNotFound = errors.New("link not found")
 
 // errKeyTaken means that another link already has the key.
