@@ -525,3 +525,75 @@ describe('AC-WEB-01: the password field', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Password').type).toBe('password')
   })
 })
+
+describe('AC-WEB-06 (partial): Esc and the tooltip', () => {
+  const tooltip = () => document.querySelector('[data-tooltip]')!
+  const dismissed = () => !tooltip().className.includes('group-hover:block')
+
+  it('puts away a tooltip opened by hover, with the focus somewhere else', async () => {
+    const elsewhere = vi.fn()
+    render(
+      <div onKeyDown={elsewhere}>
+        <Field label="Email" name="email" />
+        <IconButton icon="log-out" label="Log out" />
+      </div>,
+    )
+    await userEvent.click(screen.getByRole('textbox', { name: 'Email' }))
+    await userEvent.hover(button('Log out'))
+
+    await userEvent.keyboard('{Escape}')
+
+    expect(dismissed()).toBe(true)
+    // Not in a dialog: the key is still for whoever else wants it.
+    expect(elsewhere).toHaveBeenCalledTimes(1)
+    await userEvent.unhover(button('Log out'))
+    expect(dismissed()).toBe(false)
+  })
+
+  it('in a dialog, closes the dialog only with the next Esc', async () => {
+    const onCancel = vi.fn()
+    render(
+      <Dialog open title="Deactivate" confirmLabel="Deactivate" onConfirm={() => {}} onCancel={onCancel}>
+        <IconButton icon="close" label="Close details" />
+      </Dialog>,
+    )
+    await userEvent.hover(button('Close details'))
+
+    await userEvent.keyboard('{Escape}')
+
+    expect(dismissed()).toBe(true)
+    expect(onCancel).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Escape}')
+    expect(onCancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the dialog alone when no tooltip shows', async () => {
+    const onCancel = vi.fn()
+    render(
+      <Dialog open title="Deactivate" confirmLabel="Deactivate" onConfirm={() => {}} onCancel={onCancel}>
+        <IconButton icon="close" label="Close details" />
+      </Dialog>,
+    )
+    await userEvent.hover(button('Close details'))
+    await userEvent.unhover(button('Close details'))
+
+    await userEvent.keyboard('{Escape}')
+
+    expect(onCancel).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AC-WEB-01: the tooltip of show and hide', () => {
+  it('opens above its button, and that of other icon buttons below', () => {
+    render(
+      <>
+        <PasswordField label="Password" name="password" hint="12 to 128 characters." />
+        <IconButton icon="log-out" label="Log out" />
+      </>,
+    )
+    const around = (name: string) => button(name).parentElement!.querySelector('[data-tooltip]')!.className
+
+    expect(around('Show password')).toContain('bottom-full')
+    expect(around('Log out')).toContain('top-full')
+  })
+})
