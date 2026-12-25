@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link as RouterLink, useParams } from 'react-router'
 import { ApiError } from '../../../api/errors'
 import { errorMessage } from '../../../api/messages'
@@ -9,6 +9,7 @@ import {
   Card,
   CopyButton,
   ErrorState,
+  Icon,
   Loading,
   Notice,
   PageMessage,
@@ -21,10 +22,11 @@ import { useSession } from '../../account'
 import { DeactivateDialog } from '../components/DeactivateDialog'
 import { ShortAddress } from '../components/ShortAddress'
 import { useHeldError } from '../hooks/useHeldError'
-import { deactivate, useLink, type Link } from '../hooks/useLinks'
+import { deactivate, readAgain, useLink, type Link } from '../hooks/useLinks'
 import { useReadAtExpiry } from '../hooks/useReadAtExpiry'
 import { longDate } from '../utils/dates'
 import { visible } from '../utils/destination'
+import { focusContent } from '../utils/focus'
 
 export function LinkPage() {
   usePageTitle('Link')
@@ -40,7 +42,15 @@ function OneLink({ owner, id }: { owner: string; id: string }) {
   const query = useLink(owner, id)
   const failure = useHeldError(query.error, query.data !== undefined)
   const [gone, setGone] = useState(false)
-  useReadAtExpiry(query.data ? [query.data] : [], query.dataUpdatedAt, () => void query.refetch())
+  useReadAtExpiry(query.data ? [query.data] : [], () => void query.refetch())
+
+  async function retry() {
+    const opener = document.activeElement
+    const { isSuccess } = await query.refetch()
+    if (isSuccess) {
+      focusContent(opener)
+    }
+  }
 
   if (gone || isNotFound(query.error) || isNotFound(failure)) {
     return (
@@ -65,7 +75,7 @@ function OneLink({ owner, id }: { owner: string; id: string }) {
         message={errorMessage(failure)}
         attempt={query.errorUpdateCount}
         pending={query.isFetching}
-        onRetry={() => void query.refetch()}
+        onRetry={() => void retry()}
       />
     )
   }
@@ -78,14 +88,33 @@ function Details({ owner, link, onGone }: { owner: string; link: Link; onGone: (
   const [asking, setAsking] = useState(false)
   const [done, setDone] = useState(false)
   const active = link.status === 'active'
+  // A link that stops being active under the dialog leaves nothing to confirm.
+  // The status on the page says why.
+  const open = asking && (active || action.pending)
+  // From the dialog until the person gives up, or the focus finds its place.
+  const asked = useRef(false)
 
-  // The button that asked is gone: the focus goes to the page. After the dialog
-  // has closed, which gives the focus back to where it was.
+  // When the dialog leaves and the button that asked for it is gone too, the
+  // focus goes to the page. After the dialog has closed, which gives the focus
+  // back to where it was. The new status may arrive after that.
   useEffect(() => {
-    if (done) {
+    if (open) {
+      asked.current = true
+    } else if (asked.current && !active) {
+      asked.current = false
       document.getElementById('content')?.focus()
     }
-  }, [done])
+  }, [open, active])
+
+  function cancel() {
+    asked.current = false
+    setAsking(false)
+    // It could not be confirmed, and may have happened.
+    if (action.error !== null) {
+      readAgain(client, owner, link.id)
+      action.reset()
+    }
+  }
 
   function confirm() {
     void action.run(async () => {
@@ -106,8 +135,17 @@ function Details({ owner, link, onGone }: { owner: string; link: Link; onGone: (
 
   return (
     <div className="flex flex-col gap-4">
+      {/* The margins take back part of the space around, which the area to
+          touch already gives. */}
+      <RouterLink
+        to="/"
+        className="-mt-3 -mb-2 inline-flex min-h-10 items-center gap-1 self-start text-muted no-underline hover:underline"
+      >
+        <Icon name="back" />
+        Your links
+      </RouterLink>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <h1 className="mb-0 min-w-0 text-lg sm:text-lg">
+        <h1 className="mb-0 min-w-0 text-2xl sm:text-2xl">
           <ShortAddress url={link.shortUrl} />
         </h1>
         <Status status={link.status} />
@@ -137,14 +175,11 @@ function Details({ owner, link, onGone }: { owner: string; link: Link; onGone: (
       </Card>
       <DeactivateDialog
         link={link}
-        open={asking}
+        open={open}
         pending={action.pending}
         error={action.error}
         onConfirm={confirm}
-        onCancel={() => {
-          setAsking(false)
-          action.reset()
-        }}
+        onCancel={cancel}
       />
     </div>
   )

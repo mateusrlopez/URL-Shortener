@@ -12,6 +12,12 @@ import { addCreated, readListAgain, type Link } from './useLinks'
 
 const empty = { destination: '', alias: '', expiresAt: '' }
 
+const unconfirmed = 'Could not confirm that the link was created. Check your links before trying again.'
+
+// No answer, a page of a proxy or a time limit: the link may have been created.
+const isUnknown = (error: unknown) =>
+  error instanceof ApiError && (error.kind !== 'problem' || error.code === 'query_timeout')
+
 // The creation form. It lives above the screen that shows it, so that what was
 // typed stays when the account stops being verified and becomes again.
 export function useCreateForm(owner: string) {
@@ -41,9 +47,9 @@ export function useCreateForm(owner: string) {
         if (error instanceof ApiError && error.code === 'email_not_verified') {
           void session.refetch()
         }
-        // Without an answer of the API the link may exist: the list will tell.
-        // It is never sent again by itself.
-        if (error instanceof ApiError && (error.kind !== 'problem' || error.code === 'internal_error')) {
+        // The link may exist, after a failure of the server too: the list will
+        // tell. It is never sent again by itself.
+        if (isUnknown(error) || (error instanceof ApiError && error.code === 'internal_error')) {
           readListAgain(client, owner)
         }
         throw error
@@ -58,7 +64,7 @@ export function useCreateForm(owner: string) {
   )
 
   return {
-    form,
+    form: isUnknown(form.error) ? { ...form, failure: unconfirmed } : form,
     values,
     change: (name: keyof typeof empty, value: string) => setValues((current) => ({ ...current, [name]: value })),
     open,

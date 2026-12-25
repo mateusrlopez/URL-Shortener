@@ -37,6 +37,7 @@ const icons = {
       <path d="M5 15H4V5a1 1 0 0 1 1-1h10v1" />
     </>
   ),
+  back: <path d="M15.5 5l-7 7 7 7" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   info: (
     <>

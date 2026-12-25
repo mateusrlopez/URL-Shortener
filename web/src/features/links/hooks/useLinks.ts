@@ -59,6 +59,12 @@ export function readListAgain(client: QueryClient, owner: string) {
   void client.invalidateQueries({ queryKey: listKey(owner) })
 }
 
+// For a deactivation that may have happened without this browser knowing.
+export function readAgain(client: QueryClient, owner: string, id: string) {
+  void client.invalidateQueries({ queryKey: linkKey(owner, id) })
+  readListAgain(client, owner)
+}
+
 // Deactivates and reads the link again, so that the status shown is the one the
 // server has. It fails unless both work: repeating it is not an error.
 export async function deactivate(client: QueryClient, owner: string, id: string) {

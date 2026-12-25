@@ -1,9 +1,10 @@
 import type { Rule } from '../../../utils/rule'
 import { trimDestination } from './destination'
+import { localInstant } from './expiration'
 
 // Each check refuses only what the server also refuses, and leaves the rest to
-// it. The expiration in the past is left to it too: the clock of this browser
-// may be ahead.
+// it. The one exception is a clock of this browser that is ahead, which makes
+// an instant that is near look past.
 
 export const destination: Rule = {
   check: (value) => {
@@ -40,8 +41,13 @@ export const alias: Rule = {
 }
 
 export const expiresAt: Rule = {
-  // A date that is half typed has no value, and would be left out unnoticed.
-  check: (_value, _values, incomplete) => (incomplete ? 'invalid_format' : undefined),
+  check: (value, _values, incomplete) => {
+    // A date that is half typed has no value, and would be left out unnoticed.
+    if (incomplete) return 'invalid_format'
+    const instant = localInstant(value)
+    // The present one is past.
+    if (instant && instant.getTime() <= Date.now()) return 'not_in_future'
+  },
   messages: {
     invalid_format: 'Enter a full date and time, or leave it empty.',
     not_in_future: 'Choose a date and time in the future.',

@@ -81,9 +81,11 @@ describe('AC-WEB-02: what the browser refuses before the server', () => {
     expect(alias.check('café', {})).toBe('invalid_format')
   })
 
-  it('refuses a half typed date, and leaves the past to the server', () => {
+  it('refuses a half typed date and an instant that is not in the future', () => {
     expect(expiresAt.check('', {}, true)).toBe('invalid_format')
-    expect(expiresAt.check('2000-01-01T00:00', {}, false)).toBeUndefined()
+    expect(expiresAt.check('', {}, false)).toBeUndefined()
+    expect(expiresAt.check('2000-01-01T00:00', {}, false)).toBe('not_in_future')
+    expect(expiresAt.check('2999-01-01T00:00', {}, false)).toBeUndefined()
   })
 })
 

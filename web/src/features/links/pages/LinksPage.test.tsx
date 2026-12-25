@@ -29,7 +29,10 @@ const submit = () => userEvent.click(button('Create link'))
 const openOptions = () => userEvent.click(button('Add alias or expiration'))
 const alert = async () => (await screen.findByRole('alert')).textContent
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
 
 describe('AC-WEB-02: the list', () => {
   it('shows that it is loading, and then that there is none', async () => {
@@ -62,17 +65,62 @@ describe('AC-WEB-02: the list', () => {
     // "https://" is apart, for the narrow screen to leave out.
     expect(active.textContent).toContain('https://cafe.example/1')
     expect(within(active).getByText('https://').className).toContain('hidden sm:inline')
-    expect(within(active).getByText(/24 Dec 2026/).parentElement?.textContent).toBe('24 Dec 2026, expires 31 Jan 2127')
+    expect(within(active).getByText(/24 Dec 2026/).parentElement?.textContent).toBe(
+      'Created 24 Dec 2026, expires 31 Jan 2127',
+    )
     expect(within(active).getByText('Active')).toBeDefined()
     expect(within(expired).getByText('Expired')).toBeDefined()
     expect(within(expired).getByText('http://forms.example/r')).toBeDefined()
-    expect(expired.textContent).not.toContain('expires')
+    expect(within(expired).getByText(/24 Dec 2026/).parentElement?.textContent).toBe(
+      'Created 24 Dec 2026, expired 1 Jan 2026',
+    )
     expect(within(deactivated).getByText('Deactivated')).toBeDefined()
-    expect(deactivated.textContent).not.toContain('expires')
+    expect(within(deactivated).getByText(/24 Dec 2026/).parentElement?.textContent).toBe('Created 24 Dec 2026')
+    // Only the address of a link that still leads somewhere stands out.
+    expect(rows().map((row) => within(row).getByRole('link').className.includes('text-muted'))).toEqual([
+      false,
+      true,
+      true,
+    ])
     // The link and the copy are side by side, never one inside the other.
     for (const row of rows()) {
       expect(row.querySelector('a button, button a')).toBeNull()
     }
+  })
+
+  it('breaks a short address first before its alias or key, adding no character', async () => {
+    fakeApi({
+      links: [
+        aLink('1', { alias: 'winter-menu', key: undefined, shortUrl: 'http://s.localhost:8080/a/winter-menu' }),
+        aLink('2'),
+      ],
+    })
+    openApp()
+    await screen.findByRole('list', { name: 'Your links' })
+
+    for (const [row, parts] of [
+      ['s.localhost:8080/a/', 'winter-menu'],
+      ['s.localhost:8080/', 'key2xxx'],
+    ].map((parts, i) => [rows()[i], parts] as const)) {
+      const link = within(row).getByRole('link')
+      expect(link.textContent).toBe(parts.join(''))
+      const spans = [...link.querySelectorAll('span')]
+      expect(spans.map((span) => span.textContent)).toEqual(parts)
+      // Each moves to the next line whole, and breaks inside only if it must.
+      expect(spans.every((span) => span.className.includes('inline-block max-w-full wrap-anywhere'))).toBe(true)
+      expect(spans[0].nextElementSibling?.tagName).toBe('WBR')
+    }
+  })
+
+  it('puts the status below the dates on the narrow screen, and in its column from sm up', async () => {
+    fakeApi({ links: [aLink('1')] })
+    openApp()
+    await screen.findByRole('list', { name: 'Your links' })
+
+    const status = within(rows()[0]).getByText('Active').parentElement!
+    expect(status.className).toContain('col-start-1 row-start-2')
+    expect(status.className).toContain('sm:col-start-2 sm:row-start-1')
+    expect(status.className).toContain('sm:w-24')
   })
 
   it('keeps the failure and the focus while retrying, and then shows the list', async () => {
@@ -382,12 +430,6 @@ describe('AC-WEB-06 (partial): the errors of a creation', () => {
     ],
     ['another origin', () => problem(403, 'origin_not_allowed'), 'This request was refused because it came from another site.'],
     ['a failure of the server', () => problem(500, 'internal_error'), 'Something failed on the server. Try again in a moment.'],
-    [
-      'a proxy',
-      () => new Response('<html>', { status: 502 }),
-      'The server could not answer this request (status 502). Try again in a moment.',
-    ],
-    ['no network', offline, 'The server could not be reached. Check your connection and try again.'],
   ])('says what happened after %s, and sends nothing again', async (_, answer, message) => {
     const server = await refused(answer)
 
@@ -395,6 +437,22 @@ describe('AC-WEB-06 (partial): the errors of a creation', () => {
     kept()
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
     expect(server.sent('POST /links')).toHaveLength(1)
+  })
+
+  const unconfirmed = 'Could not confirm that the link was created. Check your links before trying again.'
+
+  it.each([
+    ['no answer', offline],
+    ['a page of a proxy', () => new Response('<html>', { status: 502 })],
+    ['a time limit', () => problem(503, 'query_timeout')],
+  ])('does not say that nothing was created after %s', async (_, answer) => {
+    const server = await refused(answer)
+
+    expect(await alert()).toBe(unconfirmed)
+    kept()
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(server.sent('POST /links')).toHaveLength(1)
+    await waitFor(() => expect(server.sent('GET /links').length).toBeGreaterThan(1))
   })
 
   it('reads the list again when the link may have been created', async () => {
@@ -427,6 +485,120 @@ describe('AC-WEB-06 (partial): the errors of a creation', () => {
     expect(errorOf('Alias')).toContain('at least 3')
     expect(document.activeElement).toBe(field('Destination'))
     expect(server.sent('POST /links')).toHaveLength(0)
+  })
+})
+
+describe('AC-WEB-02: an expiration in the past', () => {
+  it.each([
+    ['the past', '2026-12-31T23:58'],
+    ['the present instant', '2026-12-31T23:59'],
+  ])('refuses %s on its field, and sends nothing', async (_, value) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.stubEnv('TZ', 'UTC')
+    const server = fakeApi()
+    openApp()
+    await form()
+    await type(destination)
+    await openOptions()
+    fireEvent.change(field('Expiration'), { target: { value } })
+    vi.setSystemTime(new Date('2026-12-31T23:59:00Z'))
+
+    fireEvent.submit(field('Expiration').form!)
+
+    expect(field('Expiration').getAttribute('aria-invalid')).toBe('true')
+    const described = document.getElementById(field('Expiration').getAttribute('aria-describedby')!)!
+    expect(described.textContent).toBe('Choose a date and time in the future.')
+    expect(document.activeElement).toBe(field('Expiration'))
+    expect(server.sent('POST /links')).toHaveLength(0)
+  })
+})
+
+describe('AC-WEB-06 (partial): while a creation runs', () => {
+  it('keeps what was sent readable and not typed over, with the focus where it was', async () => {
+    const server = fakeApi()
+    const slow = held()
+    server.on('POST /links', slow.handler)
+    openApp()
+    await form()
+    await openOptions()
+    await type(destination)
+    await userEvent.type(field('Alias'), 'winter-menu')
+    await userEvent.click(field('Destination'))
+    await userEvent.keyboard('{Enter}')
+
+    await userEvent.keyboard('https://typed.example/next')
+    await userEvent.type(field('Alias'), '-2')
+    await userEvent.click(field('Destination'))
+
+    expect(field('Destination').value).toBe(destination)
+    expect(field('Alias').value).toBe('winter-menu')
+    expect(['Destination', 'Alias', 'Expiration'].map((label) => field(label).readOnly)).toEqual([true, true, true])
+    expect(document.activeElement).toBe(field('Destination'))
+    slow.answer(answerCreated())
+    await screen.findByText('Your link is ready.')
+    expect(field('Destination').readOnly).toBe(false)
+  })
+
+  it('has the copy of the new address as the main button', async () => {
+    fakeApi().on('POST /links', answerCreated)
+    openApp()
+    await form()
+    await type(destination)
+
+    await submit()
+
+    expect((await findButton('Copy address')).className).toContain('bg-accent')
+  })
+})
+
+describe('AC-WEB-06 (partial): the focus after what takes its button away', () => {
+  it('goes to the retry when the next page fails, and stays when it fails again', async () => {
+    const server = fakeApi()
+    server.on('GET /links', (request) => (new URL(request.url).search === '' ? page([aLink('1')], 'abc') : offline()))
+    openApp()
+    const more = await findButton('Load more')
+    more.focus()
+
+    await userEvent.keyboard('{Enter}')
+
+    await waitFor(() => expect(document.activeElement).toBe(button('Try again')))
+    await userEvent.keyboard('{Enter}')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(document.activeElement).toBe(button('Try again'))
+  })
+
+  it('goes to the content when the retry of the list works', async () => {
+    const server = fakeApi()
+    server.on('GET /links', offline)
+    openApp()
+    const retry = await findButton('Try again')
+    server.on('GET /links', () => page([aLink('1')]))
+    retry.focus()
+
+    await userEvent.keyboard('{Enter}')
+
+    await screen.findByRole('list', { name: 'Your links' })
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('main')))
+  })
+})
+
+describe('AC-WEB-02: the hint of a destination with right-to-left letters', () => {
+  it.each([
+    'https://bank.co/\u05d0/m',
+    'https://bank.example/\u05d0/.evil.test',
+    'https://bank.example/\u05d0\u05d1\u05d2/123?x=1',
+  ])('isolates each such part left to right: %s', async (address) => {
+    fakeApi()
+    openApp()
+    await form()
+
+    await type(address)
+
+    const hint = document.getElementById(field('Destination').getAttribute('aria-describedby')!)!
+    const isolated = [...hint.querySelectorAll('bdi')]
+    expect(isolated.map((part) => part.getAttribute('dir'))).toEqual(['ltr'])
+    expect(isolated[0].textContent).toBe(address.slice(address.indexOf('/', 8)))
+    expect(hint.textContent).toBe(`Goes to ${address}. It cannot be changed later.`)
   })
 })
 

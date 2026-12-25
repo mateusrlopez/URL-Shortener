@@ -312,6 +312,23 @@ describe('AC-WEB-06 (partial): Dialog', () => {
     expect(dialog()).toBeNull()
   })
 
+  it('is held by its lower edge, so that what it gains goes upwards', async () => {
+    // Centered in a window of 768 px: 200 px below.
+    vi.spyOn(HTMLDialogElement.prototype, 'getBoundingClientRect').mockReturnValue({ bottom: 568 } as DOMRect)
+    render(<Deactivate />)
+
+    await open()
+
+    const element = document.querySelector('dialog')!
+    expect(element.style.marginBottom).toBe('200px')
+    expect(element.style.maxHeight).toBe('calc(100dvh - 200px - 1rem)')
+    // Another window, as when a phone is turned.
+    vi.spyOn(HTMLDialogElement.prototype, 'getBoundingClientRect').mockReturnValue({ bottom: 700 } as DOMRect)
+    act(() => void window.dispatchEvent(new Event('resize')))
+    expect(element.style.marginBottom).toBe('68px')
+    vi.restoreAllMocks()
+  })
+
   it('stays open while the action runs, whatever asks to close it', async () => {
     const { rerender } = render(<Deactivate />)
     await open()

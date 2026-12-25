@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { ApiError } from '../../../api/errors'
 import { errorMessage } from '../../../api/messages'
 import { Dialog, Notice } from '../../../components/ui'
@@ -22,6 +23,15 @@ function failureMessage(error: unknown) {
 }
 
 export function DeactivateDialog({ link, error, ...props }: Props) {
+  const failed = useRef<HTMLDivElement>(null)
+
+  // With no room for it, the text scrolls, and the failure is at its end.
+  useEffect(() => {
+    if (error !== null) {
+      failed.current?.scrollIntoView?.({ block: 'nearest' })
+    }
+  }, [error])
+
   return (
     <Dialog {...props} title="Deactivate this link?" confirmLabel="Deactivate link">
       <p>
@@ -36,7 +46,11 @@ export function DeactivateDialog({ link, error, ...props }: Props) {
           After 90 days, anyone can create a new link with the alias <b className="font-semibold">{link.alias}</b>.
         </p>
       )}
-      {error !== null && <Notice variant="error">{failureMessage(error)}</Notice>}
+      {error !== null && (
+        <div ref={failed} className="shrink-0">
+          <Notice variant="error">{failureMessage(error)}</Notice>
+        </div>
+      )}
     </Dialog>
   )
 }

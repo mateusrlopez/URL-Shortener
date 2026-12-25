@@ -101,6 +101,42 @@ describe('AC-WEB-02: the page of a link', () => {
     expect(await navigator.clipboard.readText()).toBe('http://s.localhost:8080/a/winter-menu')
   })
 
+  it('has the address of 24 px at both widths', async () => {
+    server()
+    openApp('/links/1')
+
+    expect((await heading()).className).toContain('text-2xl sm:text-2xl')
+  })
+
+  it('has a way back to the list above the address', async () => {
+    server()
+    const { address } = openApp('/links/1')
+    const title = await heading()
+    const back = screen.getByRole('link', { name: 'Your links' })
+
+    expect(back.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(back.className).toContain('min-h-10')
+    expect(back.className).toContain('text-muted')
+    expect(back.querySelector('[data-icon="back"]')).not.toBeNull()
+    await userEvent.click(back)
+
+    expect(address()).toBe('/')
+  })
+
+  it('goes to the content when the retry works', async () => {
+    const api = server()
+    api.on('GET /links/1', offline)
+    openApp('/links/1')
+    const retry = await findButton('Try again')
+    api.on('GET /links/1', () => Response.json(link))
+    retry.focus()
+
+    await userEvent.keyboard('{Enter}')
+
+    await heading()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('main')))
+  })
+
   it('reads the link again when it expires', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const expiresAt = new Date(Date.now() + 60_000).toISOString()
@@ -114,6 +150,93 @@ describe('AC-WEB-02: the page of a link', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Deactivate' })).toBeNull())
     expect(screen.getByText('Expired', { selector: 'span' })).toBeDefined()
     vi.useRealTimers()
+  })
+})
+
+describe('AC-WEB-02: the read when a link expires', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  // Opened a minute before the expiration.
+  async function expiring() {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const expiresAt = new Date(Date.now() + 60_000).toISOString()
+    const api = server([{ ...link, expiresAt }])
+    openApp('/links/1')
+    await heading()
+    let reads = 0
+    const answer = { current: () => Response.json({ ...link, expiresAt }) as Response | Promise<Response> }
+    api.on('GET /links/1', () => {
+      reads++
+      return answer.current()
+    })
+    const after = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000))
+    const expired = () => Response.json({ ...link, expiresAt, status: 'expired' })
+    return { answer, after, expired, reads: () => reads }
+  }
+
+  function hide(hidden: boolean) {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden)
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+  }
+
+  it('is repeated, each time after longer, until the status changes', async () => {
+    const { answer, after, expired, reads } = await expiring()
+
+    await after(63)
+    expect(reads()).toBe(1)
+    // 5 s after the first, then 10 s, then 20 s.
+    await after(5)
+    expect(reads()).toBe(2)
+    await after(5)
+    expect(reads()).toBe(2)
+    await after(5)
+    expect(reads()).toBe(3)
+    await after(20)
+    expect(reads()).toBe(4)
+    answer.current = expired
+    await after(40)
+    expect(reads()).toBe(5)
+    await after(600)
+    expect(reads()).toBe(5)
+    expect(screen.getByText('Expired', { selector: 'span' })).toBeDefined()
+  })
+
+  it('waits at most five minutes', async () => {
+    const { after, reads } = await expiring()
+    await after(62 + 5 + 10 + 20 + 40 + 80 + 160)
+    const before = reads()
+
+    await after(300 * 3)
+
+    expect(reads() - before).toBe(3)
+  })
+
+  it('is repeated when it fails', async () => {
+    const { answer, after, expired, reads } = await expiring()
+    answer.current = offline
+
+    await after(63)
+    const failed = reads()
+    answer.current = expired
+    await after(6)
+
+    expect(reads()).toBeGreaterThan(failed)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Deactivate' })).toBeNull())
+  })
+
+  it('does not run while the tab is hidden, and runs as soon as it shows', async () => {
+    const { after, reads } = await expiring()
+
+    hide(true)
+    await after(600)
+    expect(reads()).toBe(0)
+    hide(false)
+    await after(0)
+
+    expect(reads()).toBe(1)
   })
 })
 
@@ -231,6 +354,87 @@ describe('AC-WEB-03: deactivation', () => {
     api.on('GET /links/1', () => Response.json(deactivated))
     await confirm()
     expect(await screen.findByText(/Link deactivated/)).toBeDefined()
+  })
+
+  it.each([
+    ['Cancel', () => userEvent.click(button('Cancel'))],
+    ['Esc', () => userEvent.keyboard('{Escape}')],
+  ])('reads the link and the list again when %s leaves a deactivation unconfirmed', async (_, close) => {
+    const api = server()
+    const { router } = openApp('/')
+    await screen.findByRole('list', { name: 'Your links' })
+    await userEvent.click(within(rows()[0]).getByRole('link'))
+    await ask()
+    api.on('GET /links/1', offline)
+    await confirm()
+    await failure()
+    api.on('GET /links/1', () => Response.json(deactivated))
+    const lists = api.sent('GET /links').length
+
+    await close()
+
+    expect(await screen.findByText('Deactivated')).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Deactivate' })).toBeNull()
+    await act(async () => void (await router.navigate('/')))
+    await waitFor(() => expect(api.sent('GET /links').length).toBeGreaterThan(lists))
+  })
+
+  it('closes by itself when the link stops being active, and moves the focus to the page', async () => {
+    const api = server()
+    const { client } = openApp('/links/1')
+    await ask()
+    api.state.links = [{ ...link, status: 'expired', expiresAt: '2026-01-01T00:00:00Z' }]
+
+    await act(() => client.invalidateQueries({ queryKey: ['links'] }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByText('Expired', { selector: 'span' })).toBeDefined()
+    expect(document.activeElement).toBe(screen.getByRole('main'))
+    expect(api.sent('POST /links/1/deactivate')).toHaveLength(0)
+  })
+
+  it('stays open while it runs, whatever the link becomes', async () => {
+    const api = server()
+    const { client } = openApp('/links/1')
+    await ask()
+    api.on('POST /links/1/deactivate', held().handler)
+    await confirm()
+    api.state.links = [deactivated]
+
+    await act(() => client.invalidateQueries({ queryKey: ['links'] }))
+    await screen.findByText('Deactivated')
+
+    expect(button('Deactivate link').getAttribute('aria-busy')).toBe('true')
+  })
+
+  it('moves the focus to the page when the link had expired before the deactivation', async () => {
+    const api = server()
+    openApp('/links/1')
+    await ask()
+    api.on('POST /links/1/deactivate', () => {
+      api.state.links = [{ ...link, status: 'expired', expiresAt: '2026-01-01T00:00:00Z' }]
+      return new Response(null, { status: 204 })
+    })
+
+    await confirm()
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('main')))
+    expect(screen.queryByText(/Link deactivated/)).toBeNull()
+  })
+
+  it('brings the failure into sight where the dialog has to scroll', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    server().on('POST /links/1/deactivate', offline)
+    openApp('/links/1')
+    await ask()
+
+    await confirm()
+    await failure()
+
+    expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' })
+    delete (Element.prototype as Partial<Element>).scrollIntoView
   })
 
   it('says that the link is gone', async () => {

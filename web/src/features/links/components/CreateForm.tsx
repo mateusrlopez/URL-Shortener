@@ -43,6 +43,9 @@ export function CreateForm({ state }: { state: State }) {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
+            // What was sent stays readable, and is not typed over, until the
+            // answer empties the form.
+            readOnly={form.pending}
             value={values.destination}
             onChange={(event) => change('destination', event.target.value)}
             hint={<DestinationHint value={values.destination} />}
@@ -60,6 +63,7 @@ export function CreateForm({ state }: { state: State }) {
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
+                readOnly={form.pending}
                 value={values.alias}
                 onChange={(event) => change('alias', event.target.value)}
                 hint={<AliasHint value={values.alias} />}
@@ -69,6 +73,7 @@ export function CreateForm({ state }: { state: State }) {
                 label="Expiration"
                 name="expiresAt"
                 type="datetime-local"
+                readOnly={form.pending}
                 value={values.expiresAt}
                 onChange={(event) => change('expiresAt', event.target.value)}
                 hint={<ExpirationHint value={values.expiresAt} />}
@@ -119,10 +124,11 @@ function DestinationHint({ value }: { value: string }) {
 
 // Letters written from right to left must not move what is around them, the
 // domain above all. Only text outside ASCII can have them, and isolating the
-// rest would only add places to break the line.
+// rest would only add places to break the line. Each part is left to right: one
+// that starts with such a letter would otherwise turn around against the domain.
 function Isolated({ text }: { text: string }) {
   // eslint-disable-next-line no-control-regex
-  return /[^\x00-\x7f]/.test(text) ? <bdi>{text}</bdi> : text
+  return /[^\x00-\x7f]/.test(text) ? <bdi dir="ltr">{text}</bdi> : text
 }
 
 function AliasHint({ value }: { value: string }) {
