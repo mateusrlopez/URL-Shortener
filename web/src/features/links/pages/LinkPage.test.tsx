@@ -501,9 +501,14 @@ describe('AC-WEB-04, AC-WEB-06: the metrics on the page of a link', () => {
 
   it('leads to the login when the session ends while a metric is read', async () => {
     const api = server()
-    api.on('GET /links/1/metrics/events', () => problem(401, 'unauthenticated'))
+    const events = held()
+    api.on('GET /links/1/metrics/events', events.handler)
     const { address } = openApp('/links/1')
 
-    await waitFor(() => expect(address()).toBe('/login?returnTo=%2Flinks%2F1'))
+    // The page of the link first, and then what takes its place.
+    await heading()
+    events.answer(problem(401, 'unauthenticated'))
+    await screen.findByRole('heading', { name: 'Log in' })
+    expect(address()).toBe('/login?returnTo=%2Flinks%2F1')
   })
 })

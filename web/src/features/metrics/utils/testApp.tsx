@@ -39,13 +39,14 @@ export const daily = (visits: Record<number, number> = {}) => ({
 })
 
 // The hours of those days up to 14:00 of the last one, with the visits given by
-// day and hour, as "29:14".
-export const hourly = (visits: Record<string, number> = {}) => ({
+// day and hour, as "29:14". A test that walks through the days asks for only the
+// last ones, so that the chart is drawn fewer times.
+export const hourly = (visits: Record<string, number> = {}, days = 30) => ({
   interval: 'hour',
-  points: Array.from({ length: 29 * 24 + 15 }, (_, i) => ({
-    start: iso(firstDay + i * 3_600_000),
-    visits: visits[`${Math.floor(i / 24)}:${i % 24}`] ?? 0,
-  })),
+  points: Array.from({ length: (days - 1) * 24 + 15 }, (_, i) => {
+    const day = 30 - days + Math.floor(i / 24)
+    return { start: iso(firstDay + (30 - days) * 86_400_000 + i * 3_600_000), visits: visits[`${day}:${i % 24}`] ?? 0 }
+  }),
 })
 
 export const rankings = (extra: object = {}) => ({

@@ -243,6 +243,17 @@ describe('AC-WEB-04: the chart', () => {
     expect(document.querySelector('[data-not-yet]')).not.toBeNull()
     expect(button('Next day').disabled).toBe(true)
 
+    expect(api.sent('timeseries?interval=hour')).toHaveLength(1)
+  })
+
+  it('moves between the days by hour, from the first to the latest', async () => {
+    const api = fakeApi()
+    api.on('timeseries?interval=hour', () => json(hourly({ '29:14': 4, '28:9': 6 }, 3)))
+    show()
+    await chartList()
+    await byHour()
+    await chartList('Visits per hour on 24 December')
+
     await userEvent.click(button('Previous day'))
     const before = await chartList('Visits per hour on 23 December')
     expect(before[9]).toBe('09:00 to 09:59: 6 visits')
@@ -250,19 +261,14 @@ describe('AC-WEB-04: the chart', () => {
     expect(screen.getByText('23 December')).toBeDefined()
     expect(document.querySelector('[data-not-yet]')).toBeNull()
 
-    // The same button stays: looking it up by role each time is slow.
-    const previous = button('Previous day')
-    previous.focus()
-    for (let i = 0; i < 28; i++) {
-      fireEvent.click(previous)
-    }
-    await chartList('Visits per hour on 25 November')
-    expect(screen.getByText('No visits on 25 November.')).toBeDefined()
+    await userEvent.click(button('Previous day'))
+    await chartList('Visits per hour on 22 December')
+    expect(screen.getByText('No visits on 22 December.')).toBeDefined()
     expect(screen.getByText('No visits')).toBeDefined()
     expect(button('Previous day').disabled).toBe(true)
     expect(document.activeElement).toBe(button('Next day'))
 
-    // The hours were read once.
+    // The hours were read once, and it opens on the latest day again.
     await userEvent.click(button('By day'))
     await byHour()
     await chartList('Visits per hour on 24 December')
