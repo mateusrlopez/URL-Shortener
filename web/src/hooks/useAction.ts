@@ -25,5 +25,8 @@ export function useAction() {
     }
   }
 
-  return { run, pending, error }
+  // Forgets the failure, as when what asked for the action is closed.
+  const reset = () => setError(null)
+
+  return { run, reset, pending, error }
 }

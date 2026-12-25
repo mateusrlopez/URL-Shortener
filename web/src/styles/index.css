@@ -49,6 +49,12 @@
   --text-3xl: 1.75rem;
   --text-3xl--line-height: 2.25rem;
 
+  /* The address just created, which no other text has the size of. */
+  --text-address: 1.75rem;
+  --text-address--line-height: 2rem;
+  --text-address-wide: 2.5rem;
+  --text-address-wide--line-height: 2.875rem;
+
   --radius-*: initial;
   /* Cards and dialogs. */
   --radius-box: 0.75rem;
