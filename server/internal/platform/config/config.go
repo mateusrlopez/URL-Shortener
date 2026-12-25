@@ -52,7 +52,8 @@ type Config struct {
 	// creates and removes the partitions of the events.
 	PartitionInterval time.Duration
 
-	// RateLimit is what limits the authentication routes.
+	// RateLimit is what limits the authentication routes and the creation of
+	// links.
 	RateLimit RateLimit
 }
 
