@@ -48,19 +48,22 @@ describe('AC-WEB-02: the list', () => {
     expect(screen.getByText('Paste a destination above to create your first link.')).toBeDefined()
   })
 
-  it('shows each link with its address, destination, dates and status', async () => {
+  it('AC-LNK-11: shows each link with its address, destination, dates and status', async () => {
     vi.stubEnv('TZ', 'Pacific/Auckland')
     fakeApi({
       links: [
         aLink('1', { expiresAt: '2127-01-31T23:00:00Z' }),
         aLink('2', { status: 'expired', expiresAt: '2026-01-01T00:00:00Z', destination: 'http://forms.example/r' }),
-        aLink('3', { status: 'deactivated', expiresAt: '2127-01-01T00:00:00Z' }),
+        // Late in the day in UTC, already the next one in the browser.
+        aLink('3', { status: 'deactivated', deactivatedAt: '2026-12-25T23:30:00Z' }),
+        aLink('4', { status: 'deactivated', deactivatedAt: '2026-12-26T16:40:00Z', expiresAt: '2127-01-01T00:00:00Z' }),
+        aLink('5'),
       ],
     })
     openApp()
     await screen.findByRole('list', { name: 'Your links' })
 
-    const [active, expired, deactivated] = rows()
+    const [active, expired, deactivated, ended, plain] = rows()
     expect(within(active).getByRole('link', { name: 's.localhost:8080/key1xxx' }).getAttribute('href')).toBe('/links/1')
     // "https://" is apart, for the narrow screen to leave out.
     expect(active.textContent).toContain('https://cafe.example/1')
@@ -75,17 +78,44 @@ describe('AC-WEB-02: the list', () => {
       'Created 24 Dec 2026, expired 1 Jan 2026',
     )
     expect(within(deactivated).getByText('Deactivated')).toBeDefined()
-    expect(within(deactivated).getByText(/24 Dec 2026/).parentElement?.textContent).toBe('Created 24 Dec 2026')
+    expect(within(deactivated).getByText(/24 Dec 2026/).parentElement?.textContent).toBe(
+      'Created 24 Dec 2026, deactivated 25 Dec 2026',
+    )
+    expect(within(ended).getByText(/24 Dec 2026/).parentElement?.textContent).toBe(
+      'Created 24 Dec 2026, deactivated 26 Dec 2026',
+    )
+    expect(within(plain).getByText(/24 Dec 2026/).parentElement?.textContent).toBe('Created 24 Dec 2026')
     // Only the address of a link that still leads somewhere stands out.
     expect(rows().map((row) => within(row).getByRole('link').className.includes('text-muted'))).toEqual([
       false,
       true,
       true,
+      true,
+      false,
     ])
     // The link and the copy are side by side, never one inside the other.
     for (const row of rows()) {
       expect(row.querySelector('a button, button a')).toBeNull()
     }
+  })
+
+  it('AC-LNK-11: shows only the creation of a deactivated link that comes without the date', async () => {
+    fakeApi({ links: [aLink('1', { status: 'deactivated' })] })
+    openApp()
+    await screen.findByRole('list', { name: 'Your links' })
+
+    expect(within(rows()[0]).getByText(/24 Dec 2026/).parentElement?.textContent).toBe('Created 24 Dec 2026')
+  })
+
+  it('AC-LNK-11: dates a deactivation in UTC in a browser behind it, just after midnight', async () => {
+    vi.stubEnv('TZ', 'America/Sao_Paulo')
+    fakeApi({ links: [aLink('1', { status: 'deactivated', deactivatedAt: '2027-01-01T00:30:00Z' })] })
+    openApp()
+    await screen.findByRole('list', { name: 'Your links' })
+
+    expect(within(rows()[0]).getByText(/24 Dec 2026/).parentElement?.textContent).toBe(
+      'Created 24 Dec 2026, deactivated 1 Jan 2027',
+    )
   })
 
   it('breaks a short address first before its alias or key, adding no character', async () => {

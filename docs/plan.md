@@ -215,7 +215,7 @@ Sequential. Can run in parallel with phases A and B.
   - Criteria: AC-LIM-02, AC-OPS-05
   - Verify: the limit follows the account, not the IP, and still applies with `redis-state` stopped.
 
-- [ ] **44 · Deactivation date**
+- [x] **44 · Deactivation date**
   - Goal: the API returns when a link was deactivated, and the list and the page of the link show it. The change of the contract is approved by Mateus before the code.
   - Depends on: 42, 61
   - Owns: the `Link` schema in `api/openapi.yaml` and the code generated from it, `server/internal/links/`, `web/src/features/links/`, and the sentences on the dates of a link in `docs/design.md`

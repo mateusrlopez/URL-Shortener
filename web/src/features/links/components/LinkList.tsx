@@ -124,7 +124,11 @@ function Row({ link, onCopyFailure }: { link: Link; onCopyFailure: (button: HTML
   const copy = useRef<HTMLButtonElement>(null)
   // The narrow screen leaves out "https://", to fit more of the rest.
   const [, secure = '', rest] = /^(https:\/\/)?(.*)$/is.exec(visible(link.destination))!
-  const ends = link.status !== 'deactivated' && link.expiresAt
+  // The date of the second half of the line, and what happened or happens then.
+  const [word, ends] =
+    link.status === 'deactivated'
+      ? ['deactivated', link.deactivatedAt]
+      : [link.status === 'expired' ? 'expired' : 'expires', link.expiresAt]
 
   return (
     <li className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-line py-3 pr-2 pl-4 not-first:border-t first:rounded-t-box last:rounded-b-box has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-accent-strong sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:pl-6">
@@ -153,7 +157,7 @@ function Row({ link, onCopyFailure }: { link: Link; onCopyFailure: (button: HTML
           {ends && ' '}
           {ends && (
             <span className="inline-block">
-              {link.status === 'expired' ? 'expired' : 'expires'} {shortDate(ends)}
+              {word} {shortDate(ends)}
             </span>
           )}
         </p>

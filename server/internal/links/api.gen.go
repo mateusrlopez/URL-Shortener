@@ -53,11 +53,14 @@ type CreateLinkRequest struct {
 // Link Has either `key` or `alias`, never both.
 type Link struct {
 	// Alias Present when the link has no key.
-	Alias       *string    `json:"alias,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	Destination string     `json:"destination"`
-	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
-	Id          string     `json:"id"`
+	Alias     *string   `json:"alias,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// DeactivatedAt When the link was deactivated. Present only when `status` is `deactivated`.
+	DeactivatedAt *time.Time `json:"deactivatedAt,omitempty"`
+	Destination   string     `json:"destination"`
+	ExpiresAt     *time.Time `json:"expiresAt,omitempty"`
+	Id            string     `json:"id"`
 
 	// Key Case-sensitive. Present when the link has no alias.
 	Key *string `json:"key,omitempty"`

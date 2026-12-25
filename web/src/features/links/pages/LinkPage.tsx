@@ -170,6 +170,7 @@ function Details({ owner, link, onGone }: { owner: string; link: Link; onGone: (
           {/* Untrusted: text only, never an address to follow. */}
           <Fact name="Destination">{visible(link.destination)}</Fact>
           <Fact name="Created">{longDate(link.createdAt)}</Fact>
+          {link.deactivatedAt && <Fact name="Deactivated">{longDate(link.deactivatedAt)}</Fact>}
           {active && <Fact name="Expires">{link.expiresAt ? longDate(link.expiresAt) : 'Never'}</Fact>}
           {link.status === 'expired' && link.expiresAt && <Fact name="Expired">{longDate(link.expiresAt)}</Fact>}
         </dl>

@@ -60,7 +60,7 @@ test('AC-WEB-02, AC-WEB-03: create a link, copy it, visit it, find it and deacti
   await expect(dialog).toContainText('up to 5 seconds')
   await dialog.getByRole('button', { name: 'Deactivate link' }).click()
   await expect(page.getByText('Link deactivated.')).toBeVisible()
-  await expect(page.getByRole('main').getByText('Deactivated', { exact: true })).toBeVisible()
+  await expect(page.getByRole('main').getByText('Deactivated', { exact: true }).filter({ visible: true })).toHaveCount(2)
   await expect(page.getByRole('button', { name: 'Deactivate' })).toBeHidden()
 
   // Within 5 s of the confirmation (AC-RED-07).

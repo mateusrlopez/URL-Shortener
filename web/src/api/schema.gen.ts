@@ -515,6 +515,11 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             expiresAt?: string;
+            /**
+             * Format: date-time
+             * @description When the link was deactivated. Present only when `status` is `deactivated`.
+             */
+            deactivatedAt?: string;
         };
         /** @enum {string} */
         LinkStatus: "active" | "expired" | "deactivated";

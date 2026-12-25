@@ -8,7 +8,7 @@ const link = aLink('1', {
   alias: 'winter-menu',
   shortUrl: 'http://s.localhost:8080/a/winter-menu',
 })
-const deactivated = { ...link, status: 'deactivated' as const }
+const deactivated = { ...link, status: 'deactivated' as const, deactivatedAt: '2026-12-25T16:40:00Z' }
 
 const heading = () => screen.findByRole('heading', { level: 1, name: 's.localhost:8080/a/winter-menu' })
 const fact = (name: string) => screen.queryByText(name, { selector: 'dt' })?.nextElementSibling?.textContent
@@ -49,18 +49,44 @@ describe('AC-WEB-02: the page of a link', () => {
     expect(screen.queryByRole('link', { name: /cafe\.example/ })).toBeNull()
   })
 
+  const at = '31 January 2127 at 23:59 UTC'
+  const expiresAt = '2127-01-31T23:59:00Z'
+  const deactivatedAt = '2026-12-25T23:30:00Z'
+  const when = '25 December 2026 at 23:30 UTC'
   it.each([
-    ['active' as const, 'Expires', '31 January 2127 at 23:59 UTC', true],
-    ['expired' as const, 'Expired', '31 January 2127 at 23:59 UTC', false],
-    ['deactivated' as const, 'Expires', undefined, false],
-  ])('when %s, shows the right dates and actions', async (status, name, value, offers) => {
-    server([{ ...link, status, expiresAt: '2127-01-31T23:59:00Z' }])
+    ['active', { status: 'active' as const }, 'Never', undefined, undefined],
+    ['active with an expiration', { status: 'active' as const, expiresAt }, at, undefined, undefined],
+    ['expired', { status: 'expired' as const, expiresAt }, undefined, at, undefined],
+    ['deactivated', { status: 'deactivated' as const, deactivatedAt }, undefined, undefined, when],
+    [
+      'deactivated with an expiration',
+      { status: 'deactivated' as const, deactivatedAt, expiresAt },
+      undefined,
+      undefined,
+      when,
+    ],
+    ['deactivated without the date', { status: 'deactivated' as const }, undefined, undefined, undefined],
+  ])('AC-LNK-11: when %s, shows the right dates and actions', async (_, extra, expires, expired, ended) => {
+    vi.stubEnv('TZ', 'Pacific/Auckland')
+    server([{ ...link, ...extra }])
     openApp('/links/1')
     await heading()
 
-    expect(fact(name)).toBe(value)
+    expect(fact('Created')).toBe('24 December 2026 at 14:05 UTC')
+    expect(fact('Expires')).toBe(expires)
+    expect(fact('Expired')).toBe(expired)
+    expect(fact('Deactivated')).toBe(ended)
     expect(button('Copy address')).toBeDefined()
-    expect(screen.queryByRole('button', { name: 'Deactivate' }) !== null).toBe(offers)
+    expect(screen.queryByRole('button', { name: 'Deactivate' }) !== null).toBe(extra.status === 'active')
+  })
+
+  it('AC-LNK-11: dates a deactivation in UTC in a browser behind it, just after midnight', async () => {
+    vi.stubEnv('TZ', 'America/Sao_Paulo')
+    server([{ ...link, status: 'deactivated', deactivatedAt: '2027-01-01T00:30:00Z' }])
+    openApp('/links/1')
+    await heading()
+
+    expect(fact('Deactivated')).toBe('1 January 2027 at 00:30 UTC')
   })
 
   it('keeps the failure and the focus while retrying', async () => {
@@ -269,7 +295,7 @@ describe('AC-WEB-03: deactivation', () => {
     expect(dialog().textContent).not.toContain('90 days')
   })
 
-  it('runs once, then shows the status of the server here and in the list', async () => {
+  it('AC-LNK-11: runs once, then shows the status and the date of the server here and in the list', async () => {
     const api = server()
     const { router } = openApp('/')
     await screen.findByRole('list', { name: 'Your links' })
@@ -290,7 +316,8 @@ describe('AC-WEB-03: deactivation', () => {
     expect(await screen.findByText('Link deactivated. It stops redirecting within 5 seconds.')).toBeDefined()
     expect(api.sent('POST /links/1/deactivate')).toHaveLength(1)
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByText('Deactivated')).toBeDefined()
+    expect(screen.getByText('Deactivated', { selector: 'span' })).toBeDefined()
+    expect(fact('Deactivated')).toBe('25 December 2026 at 16:40 UTC')
     expect(screen.queryByRole('button', { name: 'Deactivate' })).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('main'))
 
@@ -299,6 +326,7 @@ describe('AC-WEB-03: deactivation', () => {
     await act(async () => void (await router.navigate('/')))
     await screen.findByRole('list', { name: 'Your links' })
     expect(within(rows()[0]).getByText('Deactivated')).toBeDefined()
+    expect(rows()[0].textContent).toContain('Created 24 Dec 2026, deactivated 25 Dec 2026')
   })
 
   it('reads the list again afterwards', async () => {
@@ -375,7 +403,7 @@ describe('AC-WEB-03: deactivation', () => {
 
     await close()
 
-    expect(await screen.findByText('Deactivated')).toBeDefined()
+    expect(await screen.findByText('Deactivated', { selector: 'span' })).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Deactivate' })).toBeNull()
     await act(async () => void (await router.navigate('/')))
     await waitFor(() => expect(api.sent('GET /links').length).toBeGreaterThan(lists))
@@ -404,7 +432,7 @@ describe('AC-WEB-03: deactivation', () => {
     api.state.links = [deactivated]
 
     await act(() => client.invalidateQueries({ queryKey: ['links'] }))
-    await screen.findByText('Deactivated')
+    await screen.findByText('Deactivated', { selector: 'span' })
 
     expect(button('Deactivate link').getAttribute('aria-busy')).toBe('true')
   })

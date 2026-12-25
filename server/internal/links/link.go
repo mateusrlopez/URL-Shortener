@@ -9,14 +9,21 @@ import (
 // apiLink is the link as the API answers it, at this moment. Every route that
 // answers a link builds it here.
 func (m *Module) apiLink(link record) Link {
+	// One instant for the status and the dates, which never contradict it.
+	current := status(link.ExpiresAt, link.DeactivatedAt, m.now())
 	answer := Link{
 		Id:          formatID(link.ID),
 		Key:         link.Key,
 		Alias:       link.Alias,
 		Destination: link.Destination,
-		Status:      status(link.ExpiresAt, link.DeactivatedAt, m.now()),
+		Status:      current,
 		CreatedAt:   link.CreatedAt.UTC(),
 		ExpiresAt:   utc(link.ExpiresAt),
+	}
+	// A link that expired before it was deactivated is expired, and has no date
+	// of deactivation (AC-RED-06, AC-LNK-11).
+	if current == LinkStatusDeactivated {
+		answer.DeactivatedAt = utc(link.DeactivatedAt)
 	}
 	switch {
 	case link.Key != nil:
