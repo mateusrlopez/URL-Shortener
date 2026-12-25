@@ -53,6 +53,7 @@ func TestDashboardIsWired(t *testing.T) {
 	paths := []string{
 		"/api/v1/links/" + id + "/metrics/summary",
 		"/api/v1/links/" + id + "/metrics/timeseries?interval=day",
+		"/api/v1/links/" + id + "/metrics/rankings",
 		"/api/v1/links/" + id + "/metrics/events",
 	}
 	// Only the dashboard runs until the count is read again.

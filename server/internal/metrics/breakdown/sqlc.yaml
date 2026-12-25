@@ -1,0 +1,32 @@
+version: "2"
+sql:
+  - engine: postgresql
+    # The migrations of every module. sqlc reads only the Up part of each.
+    schema: ../../../migrations
+    queries: queries.sql
+    gen:
+      go:
+        package: db
+        out: internal/db
+        sql_package: pgx/v5
+        # Only the tables that the queries use get a model: the module's own.
+        omit_unused_structs: true
+        # A nullable column is a pointer, such as *string.
+        emit_pointers_for_null_types: true
+        overrides:
+          # A column declared timestamptz.
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
+          # The same type, declared timestamp with time zone.
+          - db_type: pg_catalog.timestamptz
+            go_type: time.Time
+          - db_type: pg_catalog.timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
