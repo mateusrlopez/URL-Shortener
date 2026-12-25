@@ -79,10 +79,10 @@ func (m *Module) create(w http.ResponseWriter, r *http.Request) {
 		m.fail(w, r, "store the link", err)
 		return
 	}
-	created := newLink(link, destination)
-	created.Key = &key
-	created.ShortUrl = m.shortURL + "/" + key
-	writeLink(w, created)
+	writeLink(w, m.apiLink(record{
+		ID: link.ID, Key: &key, Destination: destination,
+		CreatedAt: link.CreatedAt, ExpiresAt: link.ExpiresAt,
+	}))
 }
 
 // createAlias stores a link with the alias, which is valid and in lowercase,
@@ -99,22 +99,10 @@ func (m *Module) createAlias(w http.ResponseWriter, r *http.Request, owner ID, a
 		m.fail(w, r, "store the link", err)
 		return
 	}
-	created := newLink(link, destination)
-	created.Alias = &alias
-	created.ShortUrl = m.shortURL + "/a/" + alias
-	writeLink(w, created)
-}
-
-// newLink is the answer for a link just stored, without its address.
-func newLink(link createdLink, destination string) Link {
-	return Link{
-		Id:          formatID(link.ID),
-		Destination: destination,
-		// A new link is not deactivated, and its expiration is in the future.
-		Status:    LinkStatusActive,
-		CreatedAt: link.CreatedAt.UTC(),
-		ExpiresAt: utc(link.ExpiresAt),
-	}
+	writeLink(w, m.apiLink(record{
+		ID: link.ID, Alias: &alias, Destination: destination,
+		CreatedAt: link.CreatedAt, ExpiresAt: link.ExpiresAt,
+	}))
 }
 
 // validate returns what to store, or the problems of every field at once.
@@ -201,7 +189,7 @@ func (m *Module) fail(w http.ResponseWriter, r *http.Request, step string, err e
 		w.WriteHeader(statusClientClosedRequest)
 		return
 	}
-	m.logger.ErrorContext(r.Context(), "link creation failed", "step", step, "reason", reason(err))
+	m.logger.ErrorContext(r.Context(), "link request failed", "step", step, "reason", reason(err))
 	writeProblem(w, http.StatusInternalServerError, problem.ProblemCodeInternalError, nil)
 }
 
@@ -223,25 +211,7 @@ func reason(err error) string {
 	}
 }
 
-// formatID writes an ID as a UUID.
-func formatID(id ID) string {
-	return fmt.Sprintf("%x-%x-%x-%x-%x", id[0:4], id[4:6], id[6:8], id[8:10], id[10:])
-}
-
-func utc(t *time.Time) *time.Time {
-	if t == nil {
-		return nil
-	}
-	u := t.UTC()
-	return &u
-}
-
-func writeLink(w http.ResponseWriter, link Link) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	// A failed write means the client is gone, and there is no one to tell.
-	_ = json.NewEncoder(w).Encode(link)
-}
+func writeLink(w http.ResponseWriter, link Link) { writeJSON(w, http.StatusCreated, link) }
 
 func writeProblem(w http.ResponseWriter, status int, code problem.ProblemCode, fields *[]problem.FieldError) {
 	w.Header().Set("Content-Type", "application/problem+json")

@@ -527,9 +527,9 @@ func TestCreatedLink(t *testing.T) {
 	}
 
 	for _, test := range []struct{ method, host, path string }{
-		{http.MethodGet, "app.localhost", "/api/v1/links"},
-		{http.MethodGet, "app.localhost", "/api/v1/links/" + id},
-		{http.MethodPost, "app.localhost", "/api/v1/links/" + id + "/deactivate"},
+		{http.MethodGet, "s.localhost", "/api/v1/links"},
+		{http.MethodGet, "other.localhost", "/api/v1/links/" + id},
+		{http.MethodPost, "s.localhost", "/api/v1/links/" + id + "/deactivate"},
 		{http.MethodPost, "s.localhost", "/api/v1/links"},
 		{http.MethodPost, "other.localhost", "/api/v1/links"},
 	} {
@@ -705,7 +705,7 @@ func TestKeyCollisions(t *testing.T) {
 	}
 	// A failure is logged without the key or the destination.
 	log := f.log.String()
-	if !strings.Contains(log, "link creation failed") {
+	if !strings.Contains(log, "link request failed") {
 		t.Errorf("the failures are not logged: %s", log)
 	}
 	// The reason is the code of the database, never its message, which may quote

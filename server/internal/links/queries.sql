@@ -39,3 +39,48 @@ INSERT INTO links (id, owner_id, alias, destination, expires_at)
 SELECT link_id, sqlc.arg(owner_id)::uuid, alias, sqlc.arg(destination)::text, sqlc.narg(expires_at)
 FROM claim
 RETURNING id, created_at, expires_at;
+
+-- One page of the links of an account, newest first: the IDs are UUID v7, which
+-- grow with time. The first page starts before the largest UUID there is.
+--
+-- The row comparison and owner_id >= together mean that owner_id is the owner.
+-- Written as owner_id =, the order would be by id alone, and PostgreSQL could
+-- walk the primary key past the newer links of every other account. Written this
+-- way, only the index on (owner_id, id) has the order, and a page reads its own
+-- rows.
+-- name: ListLinks :many
+SELECT id, key, alias, destination, created_at, expires_at, deactivated_at
+FROM links
+WHERE (owner_id, id) < (sqlc.arg(owner_id)::uuid, sqlc.arg(before)::uuid)
+    AND owner_id >= sqlc.arg(owner_id)::uuid
+ORDER BY owner_id DESC, id DESC
+LIMIT sqlc.arg(page_size)::int;
+
+-- name: GetLink :one
+SELECT id, key, alias, destination, created_at, expires_at, deactivated_at
+FROM links
+WHERE id = sqlc.arg(id)::uuid AND owner_id = sqlc.arg(owner_id)::uuid;
+
+-- The link and its claim, in one statement, so that they change together. A
+-- link already deactivated is left as it is, also by a request that waited for
+-- the one that deactivated it. The claim is found by the ID of the link, never
+-- by the alias, which another link may hold by now. LEAST ignores NULL, the date
+-- of a link without expiration, and never makes a cooldown longer. The count is
+-- 0 when the account has no such link.
+-- name: DeactivateLink :one
+WITH own AS (
+    SELECT id FROM links
+    WHERE id = sqlc.arg(id)::uuid AND owner_id = sqlc.arg(owner_id)::uuid
+), ended AS (
+    UPDATE links
+    SET deactivated_at = sqlc.arg(now)::timestamptz
+    FROM own
+    WHERE links.id = own.id AND links.deactivated_at IS NULL
+    RETURNING links.id
+), released AS (
+    UPDATE alias_claims
+    SET available_at = LEAST(alias_claims.available_at, sqlc.arg(available_at)::timestamptz)
+    FROM ended
+    WHERE alias_claims.link_id = ended.id
+)
+SELECT count(*) FROM own;
