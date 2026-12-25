@@ -241,7 +241,7 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Owns: `web/src/ui/`, the provisional values in `docs/design.md`, `web/src/index.css`, the font and its license in `web/`, `web/index.html`, and `web/src/app/` for the look of the layout and of the existing pages
   - Criteria: AC-WEB-06 (partial)
   - Verify: each component works by keyboard and at 360 px, and the existing pages follow every quality rule of the design.
-- [ ] **58 · Web structure** (runs between 59 and 60)
+- [x] **58 · Web structure** (runs between 59 and 60)
   - Goal: move what exists in `web/src/` to the [layout of the web app](architecture.md#repository-layout), with no change in behavior or look.
   - Depends on: 59
   - Owns: `web/src/`, and the paths to it in the configuration of the web tools in `web/`
