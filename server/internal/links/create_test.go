@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +35,8 @@ type accounts struct {
 	anonymous bool
 	verified  bool
 	err       error
+	// verifications counts the calls of EmailVerified.
+	verifications atomic.Int64
 }
 
 type accountKey struct{}
@@ -62,6 +65,7 @@ func (a *accounts) AccountID(ctx context.Context) (pgtype.UUID, bool) {
 }
 
 func (a *accounts) EmailVerified(context.Context, pgtype.UUID) (bool, error) {
+	a.verifications.Add(1)
 	return a.verified, a.err
 }
 
@@ -106,6 +110,12 @@ BÜCHER.example.
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	// A limit that these tests do not reach.
+	return newFixtureWith(t, newLimiter(t, testkit.RedisState(t).Addr, "10000", "1h"))
+}
+
+func newFixtureWith(t *testing.T, limiter links.Limiter) *fixture {
+	t.Helper()
 	f := &fixture{
 		db:       testkit.Postgres(t),
 		accounts: &accounts{verified: true},
@@ -118,7 +128,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	logger := slog.New(slog.NewTextHandler(f.log, nil))
 	f.module, err = links.Register(f.mux, f.db.Pool, logger, f.accounts,
-		links.Settings{AppURL: appURL, ShortURL: shortURL, Blocklist: blocklist})
+		limiter, links.Settings{AppURL: appURL, ShortURL: shortURL, Blocklist: blocklist})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -741,7 +751,7 @@ func TestOwnDomainThatCannotBeCompared(t *testing.T) {
 		"APP_URL":   {AppURL: "http://xn--a:8080", ShortURL: shortURL},
 		"SHORT_URL": {AppURL: appURL, ShortURL: "http://xn--a:8080"},
 	} {
-		_, err := links.Register(http.NewServeMux(), nil, slog.New(slog.DiscardHandler), &accounts{}, settings)
+		_, err := links.Register(http.NewServeMux(), nil, slog.New(slog.DiscardHandler), &accounts{}, refusing(0), settings)
 		if err == nil || !strings.HasPrefix(err.Error(), setting+": ") {
 			t.Errorf("%s: error = %v, want one naming it", setting, err)
 		}

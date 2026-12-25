@@ -129,10 +129,12 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 	limiter := ratelimit.New(redisLimits, cfg.RateLimit.Timeout, cfg.RateLimit.LocalCounters, logger)
 	authLimit := limiter.With(ratelimit.Rule{Limit: cfg.RateLimit.AuthRequests, Window: cfg.RateLimit.AuthWindow})
 
+	linkLimit := limiter.With(ratelimit.Rule{Limit: cfg.RateLimit.LinkRequests, Window: cfg.RateLimit.LinkWindow})
+
 	// Each module registers its routes here, in one line, with the pool it
 	// uses: redirectDB or managementDB.
 	accounts := identity.Register(ctx, mux, managementDB, logger, cfg.AppURL, cfg.Mail, cfg.JWTSecret, authLimit)
-	if _, err := links.Register(mux, managementDB, logger, accountsForLinks{accounts}, links.Settings{
+	if _, err := links.Register(mux, managementDB, logger, accountsForLinks{accounts}, linkLimit, links.Settings{
 		AppURL: cfg.AppURL, ShortURL: cfg.Links.ShortURL, Blocklist: blocklist,
 	}); err != nil {
 		return nil, fmt.Errorf("links: %w", err)

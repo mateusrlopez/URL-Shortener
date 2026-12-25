@@ -491,7 +491,7 @@ func newModuleMux(t *testing.T, pool *pgxpool.Pool) *http.ServeMux {
 	t.Helper()
 	mux := http.NewServeMux()
 	m, err := links.Register(mux, pool, discardLogger(), &accounts{verified: true},
-		links.Settings{AppURL: appURL, ShortURL: shortURL})
+		newLimiter(t, testkit.RedisState(t).Addr, "10000", "1h"), links.Settings{AppURL: appURL, ShortURL: shortURL})
 	if err != nil {
 		t.Fatal(err)
 	}
