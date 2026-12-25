@@ -27,9 +27,7 @@ const heading = () => screen.getByRole('heading', { level: 1 }).textContent
 describe('AC-WEB-05: opening a page by its address', () => {
   beforeEach(() => window.history.pushState(null, '', '/'))
 
-  it.each([
-    ['/help/reloading', 'Reloading pages', 'Reloading pages · URL Shortener'],
-  ])('renders %s inside the layout', (path, title, documentTitle) => {
+  it.each([['/signup', 'Sign up', 'Sign up · URL Shortener']])('renders %s inside the layout', (path, title, documentTitle) => {
     openApp(path)
 
     expect(heading()).toBe(title)
@@ -48,15 +46,15 @@ describe('AC-WEB-05: opening a page by its address', () => {
   })
 
   it('moves between pages without a new load', async () => {
-    openApp('/help/reloading')
+    openApp('/signup')
 
     await userEvent.click(screen.getByRole('link', { name: 'URL Shortener' }))
 
     expect(window.location.pathname).toBe('/')
-    expect(screen.queryByRole('heading', { name: 'Reloading pages' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Sign up' })).toBeNull()
   })
 
-  it.each(['/nothing', '/help/nothing'])('shows the not-found page inside the app for %s', (path) => {
+  it.each(['/nothing', '/help/reloading'])('shows the not-found page inside the app for %s', (path) => {
     openApp(path)
 
     expect(heading()).toBe('Page not found')

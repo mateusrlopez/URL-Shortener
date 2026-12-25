@@ -3,7 +3,6 @@ import type { Feature } from './feature'
 import { AppLayout } from './AppLayout'
 import { RequireSession } from './RequireSession'
 import { NotFoundPage } from '../pages/NotFoundPage'
-import { ReloadingPage } from '../pages/ReloadingPage'
 import { RouteError } from '../pages/RouteError'
 
 export function createRoutes(features: Feature[]): RouteObject[] {
@@ -22,7 +21,6 @@ export function createRoutes(features: Feature[]): RouteObject[] {
           // A page that fails keeps the layout around the message.
           errorElement: <RouteError />,
           children: [
-            { path: 'help/reloading', element: <ReloadingPage /> },
             ...features.flatMap((feature) => feature.routes),
             { element: <RequireSession />, children: features.flatMap((feature) => feature.protectedRoutes ?? []) },
             { path: '*', element: <NotFoundPage /> },
