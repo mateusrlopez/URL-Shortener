@@ -55,6 +55,12 @@
   --text-address-wide: 2.5rem;
   --text-address-wide--line-height: 2.875rem;
 
+  /* The sentence that opens a link, which no other text has the size of. */
+  --text-sentence: 1.75rem;
+  --text-sentence--line-height: 2.25rem;
+  --text-sentence-wide: 2rem;
+  --text-sentence-wide--line-height: 2.5rem;
+
   --radius-*: initial;
   /* Cards and dialogs. */
   --radius-box: 0.75rem;
@@ -119,5 +125,25 @@
       font-size: var(--text-3xl);
       line-height: var(--text-3xl--line-height);
     }
+  }
+}
+
+/* A scrollbar that stays visible, for what scrolls sideways. Chromium drops the
+   first rules if scrollbar-color is set too, so it is only for the others. */
+@utility scrollbar-persistent {
+  &::-webkit-scrollbar {
+    height: 0.625rem;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: var(--color-field);
+    border-radius: 0.3125rem;
+  }
+  &::-webkit-scrollbar-track {
+    background: var(--color-line);
+    border-radius: 0.3125rem;
+    margin: 0 0.5rem;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    scrollbar-color: var(--color-field) var(--color-line);
   }
 }
