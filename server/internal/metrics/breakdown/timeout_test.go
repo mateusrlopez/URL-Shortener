@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -68,5 +69,44 @@ func TestOverTheLimit(t *testing.T) {
 		if strings.Contains(f.log.String(), value) {
 			t.Errorf("the log quotes %q: %s", value, f.log)
 		}
+	}
+}
+
+// AC-DSH-06: the read of the view ends with the context of the request, so that
+// the limit of the whole request covers it too. The deadline here is that
+// limit, shorter than the one of a statement.
+func TestReadEndsWithTheRequest(t *testing.T) {
+	t.Parallel()
+	base := newFixture(t)
+	id := base.link(t, owner, "Limited")
+	f := serve(t, base.db, limited(t, base.db.DSN, 1, 20*time.Second))
+
+	tx, err := f.db.Pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE access_events IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/links/"+id+"/metrics/rankings", nil)
+	req.Host = host
+	req.Header.Set(accountHeader, owner)
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	f.mux.ServeHTTP(rec, req)
+
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("answered after %s, want at the end of the request", took)
+	}
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"query_timeout"`) {
+		t.Errorf("answer = %d %s, want 503 query_timeout", rec.Code, rec.Body)
+	}
+	// The owner check passed: it is the read that was cut.
+	if !strings.Contains(f.log.String(), `step="read the rankings"`) {
+		t.Errorf("the read was not reached: %s", f.log)
 	}
 }
