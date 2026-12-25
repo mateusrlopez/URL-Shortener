@@ -933,6 +933,10 @@ components:
         expiresAt:
           type: string
           format: date-time
+        deactivatedAt:
+          type: string
+          format: date-time
+          description: When the link was deactivated. Present only when `status` is `deactivated`.
     LinkStatus:
       type: string
       enum: [active, expired, deactivated]
