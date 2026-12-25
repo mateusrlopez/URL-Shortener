@@ -117,7 +117,7 @@ Sequential. Can run in parallel with phase C.
   - Criteria: AC-OPS-01, AC-OPS-02, AC-OPS-08 (partial)
   - Verify: stop and restart Redis under load, with no restart of the server.
 
-- [ ] **14 · Failures apart by domain**
+- [x] **14 · Failures apart by domain**
   - Goal: NGINX keeps one list of healthy instances for `app.localhost` and another for `s.localhost`, so that a slow management route never affects redirects.
   - Depends on: 13, 50
   - Owns: `deploy/nginx/nginx.conf`, and its check in `deploy/smoke/`
