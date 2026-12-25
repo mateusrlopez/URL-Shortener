@@ -6,9 +6,10 @@ Small slices, each fitting in one PR and leaving `master` working. Criteria are 
 
 1. Confirm that every dependency is merged into `master`.
 2. Create the worktree and the branch `slice/NN-short-name`.
-3. The implementer delivers code, tests citing the `AC` IDs, and a passing `make check`.
-4. A different agent reviews the PR against the criteria and the module boundaries.
-5. Mateus approves and merges. The PR itself checks off the slice below.
+3. If the slice builds a new screen or changes the layout of one, Mateus approves its mockups before the implementer starts (see [AGENTS.md](../AGENTS.md)).
+4. The implementer delivers code, tests citing the `AC` IDs, and a passing `make check`.
+5. A different agent reviews the PR against the criteria and the module boundaries.
+6. Mateus approves and merges. The PR itself checks off the slice below.
 
 **Conflict rules**
 
@@ -240,22 +241,27 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Owns: `web/src/ui/`, the provisional values in `docs/design.md`, `web/src/index.css`, the font and its license in `web/`, `web/index.html`, and `web/src/app/` for the look of the layout and of the existing pages
   - Criteria: AC-WEB-06 (partial)
   - Verify: each component works by keyboard and at 360 px, and the existing pages follow every quality rule of the design.
+- [ ] **58 · Web structure** (runs between 59 and 60)
+  - Goal: move what exists in `web/src/` to the [layout of the web app](architecture.md#repository-layout), with no change in behavior or look.
+  - Depends on: 59
+  - Owns: `web/src/`, and the paths to it in the configuration of the web tools in `web/`
+  - Verify: every rule of the layout holds, the tests pass with only their imports changed, and the existing pages look the same as before.
 - [ ] **60 · Accounts**
-  - Goal: every account screen and automatic session refresh, with the setup of the end-to-end tests and the first one or two, of the main account flow.
-  - Depends on: 32, 59
-  - Owns: `web/src/features/account/`, `web/src/app/` for what the header shows by session and for leading to the login without one, and for the end-to-end tests: `web/e2e/`, Playwright in `web/package.json` and `web/package-lock.json`, its configuration and what the other web tools need to know about it in `web/`, the `e2e` target of the `Makefile` with its line in `AGENTS.md`, and their job in `.github/`
+  - Goal: every account screen and automatic session refresh, the changes to the shared components that the [design](design.md) asks for, with the setup of the end-to-end tests and the first one or two, of the main account flow.
+  - Depends on: 32, 58
+  - Owns: `web/src/features/account/`, the shared directories of `web/src/` for the components, the theme, the header, the existing pages and what the account screens share, `web/src/app/` for what the header shows by session and for leading to the login without one, and for the end-to-end tests: `web/e2e/`, Playwright in `web/package.json` and `web/package-lock.json`, its configuration and what the other web tools need to know about it in `web/`, the `e2e` target of the `Makefile` with its line in `AGENTS.md`, and their job in `.github/`
   - Criteria: AC-WEB-01, AC-WEB-06 (partial)
   - Verify: every flow against the real API, including two open tabs. The end-to-end tests run in CI against the full environment, and a broken account screen fails them.
 - [ ] **61 · Links**
   - Goal: create, copy, list and deactivate, with one or two end-to-end tests of the main flow.
   - Depends on: 42, 60
-  - Owns: `web/src/features/links/`, `web/src/app/` for replacing the home page with the links, and its tests in `web/e2e/`
+  - Owns: `web/src/features/links/`, the shared directories of `web/src/` for what its screens add to them, `web/src/app/` and `web/src/pages/` for replacing the home page with the links, and its tests in `web/e2e/`
   - Criteria: AC-WEB-02, AC-WEB-03, AC-WEB-06 (partial)
   - Verify: `409`, `429` and validation errors show clear messages.
 - [ ] **62 · Metrics**
   - Goal: summary, chart, rankings and event list, with one or two end-to-end tests of the main flow.
   - Depends on: 50, 51, 52, 61
-  - Owns: `web/src/features/metrics/`, its tests in `web/e2e/`, and `web/package.json` and `web/package-lock.json` for Recharts only
+  - Owns: `web/src/features/metrics/`, the shared directories of `web/src/` for what its screens add to them, its tests in `web/e2e/`, and `web/package.json` and `web/package-lock.json` for Recharts only
   - Criteria: AC-WEB-04, AC-WEB-06
   - Verify: link with no visits, link with many visits, and a clear distinction between the total and the last 30 days.
 

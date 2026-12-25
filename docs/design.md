@@ -2,13 +2,13 @@
 
 How the web app looks and behaves. What each screen must do is in the [requirements](requirements.md), and the tools are in [ADR 0010](adr/0010-api-contract-frontend.md).
 
-**Status:** decided by Mateus on 2026-12-24
+**Status:** decided by Mateus on 2026-12-24, and reviewed by them the same day over mockups of the account, the links and one link
 
-**Values:** Mateus settled the colors, sizes and corners under [Colors](#colors) and [Type and shape](#type-and-shape) in slice 59, seeing the running app. Any new value must follow the quality rules.
+**Values:** Mateus settled the colors, sizes and corners under [Colors](#colors) and [Type and shape](#type-and-shape) in slice 59, seeing the running app, and in that review. Any new value must follow the quality rules.
 
 ## Direction
 
-Quiet and direct: a narrow column, one thing at a time, and data summed up in plain sentences before the details. When in doubt, remove.
+Quiet and direct: a centered column, one thing at a time, and data summed up in plain sentences before the details. When in doubt, remove.
 
 - **Dark theme only.** There is no light theme and no control to change it.
 - **Handmade components**, with Tailwind on native HTML elements. No component library. If a screen needs something the platform does not offer, stop and ask.
@@ -23,7 +23,7 @@ The reviewer checks each one against the running app, on the narrow screen first
 3. Everything works with the keyboard alone, and the focus is always visible.
 4. Text has a contrast of at least 4.5:1. Icons, field borders and chart bars have at least 3:1.
 5. No information depends on color alone. A status always has its name.
-6. Every field has a visible label. Its error appears next to it and says how to fix it.
+6. Every field has a visible label. Its error appears below it, with a warning icon, takes the place of the hint, and says how to fix it.
 7. Buttons and fields are at least 40 px tall.
 8. Every screen with data defines its loading, empty and error states. A button in progress does not accept a second click.
 9. Motion is rare and disappears when the system asks for reduced motion.
@@ -45,28 +45,40 @@ Defined once in the Tailwind theme and used by role. Screens never use a raw col
 | `on-accent` | `#25101a` | Text on `accent` |
 | `accent-strong` | `#ec8fb3` | Highlighted text, active status and focus ring |
 | `danger` | `#ff7a59` | Errors and the button that confirms a permanent action |
+| `notice-info` | `#372e35` | Fill of an information notice |
+| `notice-success` | `#43283a` | Fill of a success notice, and of the address just created |
+| `notice-error` | `#442822` | Fill of an error notice and of the toast |
 
 ## Type and shape
 
 - **Figtree**, with its file and its license (OFL) in the repository. The app never calls a font service.
 - Digits in tables, rankings and chart labels have equal width (`tabular-nums`).
 - Content is centered, and cards have a border, not a shadow.
-- Body text of 16 px, secondary text of 14 px and never below 13 px, content at most 700 px wide, and corners of 12 px.
+- Body text of 16 px, secondary text of 14 px and never below 13 px.
+- Two texts stand out, and no other uses their sizes: the address just created, of 40 px (28 px on the narrow screen), and the sentence that opens a link, of 32 px (28 px).
+- Line heights are whole pixels. A fraction makes the browser round the icon, the shape and the text of one row to different sides.
+- The header fills the window. Content is at most 960 px wide, and a single centered card at most 480 px.
+- Corners of 12 px on cards and dialogs, and of 8 px on controls and notices.
+- Fields fill the width of their form. From `sm:` up, buttons have the width of their text, except in a single centered card. On the narrow screen the button of a form fills the width.
 
 ## Components
 
-Built in slice 59, in `web/src/ui/`. A feature uses them instead of creating its own version.
+The first ones were built in slice 59, and slices 60 to 62 add the rest. They live in `web/src/components/ui/`. A feature uses them instead of creating its own version.
 
 | Component | Behavior |
 |---|---|
 | Button | Main, secondary and danger, each with an in-progress state |
+| Icon button | Only the icon, with no visible fill or border, in an area of at least 40 x 40 px. It has an accessible name, a tooltip on hover and on focus, and the same visible focus as the rest |
+| Icon | One handmade set of inline SVG, in the color of the text, each centered in its box |
 | Field | Label, hint and error, linked to the input for screen readers |
+| Password field | A Field with an icon button inside it that shows or hides what was typed, hidden at first. What was typed never runs under the icon. Used wherever a password is set or changed, not in the login |
 | Card | Groups a form or a list |
 | Status | Shape and name: filled dot for active, ring for expired, dash for deactivated |
-| Notice | Information, success or error, announced to screen readers |
+| Notice | Information, success or error, each with its own fill and icon and with no border, so that it never looks like a field. Announced to screen readers |
+| Toast | For the failure of an action that has no place on the page, such as the logout. Over the content, announced, and closed by the person |
 | Dialog | Native `<dialog>`. Starts with the focus on the safe option, and Esc cancels. While the action runs, neither Esc nor the safe option closes it, because the request was already sent |
-| Copy button | Confirms on the button itself. If copying fails, it says so |
-| Loading, empty and error states | The empty state says what to do next, and the error offers a retry |
+| Copy button | With text, or only the icon in a list. Confirms on the button itself, where the icon becomes a check for a moment. If copying fails, it says so |
+| Loading, empty and error states | The empty state says what to do next, and the error offers a retry. When they fill a page, they are larger and centered in it, the error with a warning icon |
 
 ## Screens
 
@@ -78,19 +90,28 @@ Built in slice 59, in `web/src/ui/`. A feature uses them instead of creating its
 | `/verify-email`, `/reset-password` | Opened from an email | 60 |
 | `/account` | Email, verification status and password change | 60 |
 
-There is no landing page. Without a session, `/`, `/links/{id}` and `/account` lead to the login, which returns to the requested page. The header shows the email, which opens `/account`, and the logout.
+There is no landing page. Without a session, `/`, `/links/{id}` and `/account` lead to the login, which returns to the requested page. The header shows the email, which opens `/account`, and the logout, or the login without a session, both as icon buttons. The login page does not show the login icon.
+
+Sign-up, reset and password change ask for the new password twice, and say next to the second field when they differ. Only the first is sent.
+
+### Words
+
+- "Link" is only a short link. What is sent to confirm an account is a "verification email", and sending it again says "Verification email sent again."
+- An error says what failed and what it means for the person. A failed logout says "Could not log out. You are still logged in."
 
 ### Links
 
 - The form shows the destination. "Add alias or expiration" reveals the other two fields, and stays open when one of them has an error.
-- After creation, the short address appears highlighted, with "Copy address".
+- After creation, the short address appears in a success notice, as the largest text of the screen, with "Copy address". It wraps when it does not fit, and is never cut.
 - An unverified account sees a notice with "Resend email" in place of the form.
-- Each row shows the short address, destination, status and creation date, with "Copy" as its only action. The row leads to the link.
+- Each row has the short address, the destination and the creation date on the left, one below the other, the date in the smallest text. On the right are the status and "Copy" as an icon, the only action. The row leads to the link.
+- The status has a column of fixed width, so that shapes, names and icons line up from row to row, and all of them sit on the vertical center of the row.
+- On the narrow screen the row keeps this order. The short address wraps, and the destination is cut with an ellipsis.
 - "Load more" brings the next page.
 
 ### One link
 
-- It opens with a sentence, such as "4,812 visits since 3 November, the last one today at 14:32 UTC". A link with no visits has its own sentence.
+- It opens with a sentence, such as "4,812 visits since 3 November, the last one today at 14:32 UTC". It uses the whole width of the content before it breaks. A link with no visits has its own sentence.
 - "Deactivate" exists only here. Its dialog says that it is permanent and may take up to 5 s.
 - "Last 30 days" is a separate section with its own total, so that it is never confused with the total since creation.
 - In order: chart, rankings, individual visits. If one of them fails, the others stay on the screen.
@@ -98,6 +119,7 @@ There is no landing page. Without a session, `/`, `/links/{id}` and `/account` l
 ### Chart
 
 - Bars in `accent`, by day or by hour, with few grid lines and the axis starting at zero.
+- By day, it shows the 30 days. By hour, it shows one day at a time, with 24 bars, opens on the latest day, and moves to the previous and the next one within the 30 days.
 - The value of each bar appears on hover, touch and keyboard focus. The same data is available as a table.
 - With no visits, a sentence replaces the chart.
 - Times are in UTC, and the screen says so.

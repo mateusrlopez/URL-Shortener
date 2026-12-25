@@ -64,11 +64,39 @@ server/
   internal/metrics/
   internal/platform/      config, http, postgres, redis, rate limit, observability
   migrations/             goose SQL, with timestamped names
-web/                      React SPA
+web/                      React SPA, see below
 load/                     k6 scenarios and report
 deploy/                   Compose, NGINX, blocklist
 docs/
 ```
+
+**Web app**
+
+By type at the root, for what is shared, and by type again inside each feature:
+
+```text
+web/src/
+  main.tsx
+  app/                    application, routes and the registration of the features
+  api/                    client, generated types, errors, query client
+  assets/fonts/           the font and its license
+  components/ui/          components of the design
+  components/layout/      header and frame of the pages
+  pages/                  pages that belong to no feature
+  hooks/  utils/          shared hooks and functions
+  styles/                 theme and global styles
+  test/                   setup and helpers of the tests
+  features/
+    account/  links/  metrics/
+      pages/  components/  hooks/  utils/
+      index.ts            all that the rest of the application can use
+```
+
+1. Code starts in its feature. It moves to the root when something outside the feature needs it.
+2. A feature uses another one, and `app/` uses any of them, only through its `index.ts`.
+3. The shared directories import neither `features/` nor `app/`, and `app/` puts them together. The one exception is the `Feature` type of `app/`, which anyone can import.
+4. A directory appears with its first file, never empty.
+5. A test sits beside the file it tests.
 
 ## Flows
 

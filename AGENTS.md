@@ -43,6 +43,16 @@ URL shortener rebuilt as a local scale lab: Go modular monolith, React SPA, Post
 - Conventional Commits, on a `slice/NN-short-name` branch.
 - Do not use the code under the `v1-legacy` tag as a reference: it has known bugs.
 
+## Mockups before screens
+
+Before a slice builds a new screen, or changes the layout of an existing one, an agent makes mockups of it:
+
+- With the `frontend-design` skill, in `.claude/skills/`, and based on `docs/design.md`, which wins where they differ
+- In desktop and at 360 px, with every state that changes the layout
+- Mateus approves them or asks for changes. The implementer starts only after the approval
+- What the approval decides beyond `docs/design.md` goes into that document first
+- The approved mockups are attached to the PR, never committed, and the reviewer compares the screens with them
+
 ## Roles
 
 - **Implementer:** works on one slice, in its own worktree, changing only the paths it owns.
