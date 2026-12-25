@@ -207,7 +207,7 @@ erDiagram
 | `sessions` | Start, last use, revocation |
 | `refresh_tokens` | Unique hash, session, time of use |
 | `email_tokens` | Hash, purpose, expiration, time of use |
-| `links` | Nullable `key` and `alias`, with a constraint requiring **exactly one**. `key` is unique and case-sensitive. `alias` repeats across successive links. Also owner, destination, expiration, deactivation |
+| `links` | Nullable `key` and `alias`, with a constraint requiring **exactly one**. `key` is unique and case-sensitive. `alias` repeats across successive links. Also owner, destination, expiration, deactivation. Index: owner and ID, for the list |
 | `alias_claims` | Lowercase alias as primary key. Resolves an alias to its current link |
 | `access_events` | Partitioned by day (UTC). Primary key: event time and event ID. Index: link and time |
 | `link_totals` | Total and last visit, permanent |
