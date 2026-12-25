@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ApiError, type FieldErrorCode } from '../../../api/errors'
-import { errorMessage, fieldErrorMessage } from '../../../api/messages'
-import type { Rule } from '../utils/fields'
-import { useAction } from '../../../hooks/useAction'
+import { ApiError, type FieldErrorCode } from '../api/errors'
+import { errorMessage, fieldErrorMessage } from '../api/messages'
+import type { Rule } from '../utils/rule'
+import { useAction } from './useAction'
 
 type Errors<Name extends string> = Partial<Record<Name, string>>
 
@@ -11,6 +11,8 @@ type Errors<Name extends string> = Partial<Record<Name, string>>
 export function useForm<Name extends string>(
   rules: Record<Name, Rule>,
   submit: (values: Record<Name, string>) => Promise<void>,
+  // For an answer of the server that is about a field without naming it.
+  fieldOfError?: (error: unknown) => Errors<Name>,
 ) {
   const form = useRef<HTMLFormElement>(null)
   const [errors, setErrors] = useState<Errors<Name>>({})
@@ -62,7 +64,8 @@ export function useForm<Name extends string>(
       if (repeats && found[repeats as Name] && (values[name] || values[repeats as Name])) {
         continue
       }
-      const code = check(values[name], values)
+      const input = event.currentTarget.elements.namedItem(name)
+      const code = check(values[name], values, input instanceof HTMLInputElement && input.validity.badInput)
       if (code) {
         found[name] = rules[name].messages[code] ?? fieldErrorMessage(code as FieldErrorCode)
       }
@@ -105,7 +108,7 @@ export function useForm<Name extends string>(
     if (error.code === 'current_password_incorrect' && current) {
       found[current] = errorMessage(error)
     }
-    return found
+    return { ...found, ...fieldOfError?.(error) }
   }
 
   const fieldsSayIt = Object.keys(fieldsOf(action.error)).length > 0

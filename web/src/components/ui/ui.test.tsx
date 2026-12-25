@@ -312,6 +312,23 @@ describe('AC-WEB-06 (partial): Dialog', () => {
     expect(dialog()).toBeNull()
   })
 
+  it('is held by its lower edge, so that what it gains goes upwards', async () => {
+    // Centered in a window of 768 px: 200 px below.
+    vi.spyOn(HTMLDialogElement.prototype, 'getBoundingClientRect').mockReturnValue({ bottom: 568 } as DOMRect)
+    render(<Deactivate />)
+
+    await open()
+
+    const element = document.querySelector('dialog')!
+    expect(element.style.marginBottom).toBe('200px')
+    expect(element.style.maxHeight).toBe('calc(100dvh - 200px - 1rem)')
+    // Another window, as when a phone is turned.
+    vi.spyOn(HTMLDialogElement.prototype, 'getBoundingClientRect').mockReturnValue({ bottom: 700 } as DOMRect)
+    act(() => void window.dispatchEvent(new Event('resize')))
+    expect(element.style.marginBottom).toBe('68px')
+    vi.restoreAllMocks()
+  })
+
   it('stays open while the action runs, whatever asks to close it', async () => {
     const { rerender } = render(<Deactivate />)
     await open()
@@ -435,33 +452,19 @@ describe('AC-WEB-06 (partial): the states of what shows data', () => {
 })
 
 describe('AC-WEB-06 (partial): icon buttons, notices and the toast', () => {
-  const tooltip = (name: string) => button(name).parentElement!.querySelector('[data-tooltip]')!
-
-  it('names the button by its label, with the short name in a tooltip', async () => {
+  it('names an icon button by its label, with no tooltip and no title', async () => {
     const onClick = vi.fn()
-    render(<IconButton icon="show" label="Show new password" tooltip="Show" onClick={onClick} />)
+    render(<IconButton icon="show" label="Show new password" onClick={onClick} />)
 
     await userEvent.tab()
     await userEvent.keyboard('{Enter}')
+    await userEvent.hover(button('Show new password'))
 
     expect(onClick).toHaveBeenCalledTimes(1)
     expect(button('Show new password').querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
-    expect(tooltip('Show new password').textContent).toBe('Show')
-    expect(tooltip('Show new password').getAttribute('aria-hidden')).toBe('true')
-    // jsdom has no layout: the classes that show it, on hover and keyboard focus.
-    expect(tooltip('Show new password').className).toContain('group-hover:block')
-    expect(tooltip('Show new password').className).toContain('group-has-[:focus-visible]:block')
-  })
-
-  it('puts the tooltip away with Esc, until the focus leaves', async () => {
-    render(<IconButton icon="close" label="Close" />)
-    await userEvent.tab()
-
-    await userEvent.keyboard('{Escape}')
-    expect(tooltip('Close').className).not.toContain('group-hover:block')
-    await userEvent.tab()
-
-    expect(tooltip('Close').className).toContain('group-hover:block')
+    // Nothing on the page says the name but the attribute that names it.
+    expect(document.body.textContent).toBe('')
+    expect(document.querySelector('[title], [role="tooltip"]')).toBeNull()
   })
 
   it.each([
@@ -526,31 +529,8 @@ describe('AC-WEB-01: the password field', () => {
   })
 })
 
-describe('AC-WEB-06 (partial): Esc and the tooltip', () => {
-  const tooltip = () => document.querySelector('[data-tooltip]')!
-  const dismissed = () => !tooltip().className.includes('group-hover:block')
-
-  it('puts away a tooltip opened by hover, with the focus somewhere else', async () => {
-    const elsewhere = vi.fn()
-    render(
-      <div onKeyDown={elsewhere}>
-        <Field label="Email" name="email" />
-        <IconButton icon="log-out" label="Log out" />
-      </div>,
-    )
-    await userEvent.click(screen.getByRole('textbox', { name: 'Email' }))
-    await userEvent.hover(button('Log out'))
-
-    await userEvent.keyboard('{Escape}')
-
-    expect(dismissed()).toBe(true)
-    // Not in a dialog: the key is still for whoever else wants it.
-    expect(elsewhere).toHaveBeenCalledTimes(1)
-    await userEvent.unhover(button('Log out'))
-    expect(dismissed()).toBe(false)
-  })
-
-  it('in a dialog, closes the dialog only with the next Esc', async () => {
+describe('AC-WEB-06 (partial): Esc on an icon button', () => {
+  it('cancels the dialog at once, wherever the pointer and the focus are', async () => {
     const onCancel = vi.fn()
     render(
       <Dialog open title="Deactivate" confirmLabel="Deactivate" onConfirm={() => {}} onCancel={onCancel}>
@@ -558,42 +538,23 @@ describe('AC-WEB-06 (partial): Esc and the tooltip', () => {
       </Dialog>,
     )
     await userEvent.hover(button('Close details'))
-
-    await userEvent.keyboard('{Escape}')
-
-    expect(dismissed()).toBe(true)
-    expect(onCancel).not.toHaveBeenCalled()
-    await userEvent.keyboard('{Escape}')
-    expect(onCancel).toHaveBeenCalledTimes(1)
-  })
-
-  it('leaves the dialog alone when no tooltip shows', async () => {
-    const onCancel = vi.fn()
-    render(
-      <Dialog open title="Deactivate" confirmLabel="Deactivate" onConfirm={() => {}} onCancel={onCancel}>
-        <IconButton icon="close" label="Close details" />
-      </Dialog>,
-    )
-    await userEvent.hover(button('Close details'))
-    await userEvent.unhover(button('Close details'))
+    act(() => button('Close details').focus())
 
     await userEvent.keyboard('{Escape}')
 
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
-})
 
-describe('AC-WEB-01: the tooltip of show and hide', () => {
-  it('opens above its button, and that of other icon buttons below', () => {
-    render(
-      <>
-        <PasswordField label="Password" name="password" hint="12 to 128 characters." />
-        <IconButton icon="log-out" label="Log out" />
-      </>,
-    )
-    const around = (name: string) => button(name).parentElement!.querySelector('[data-tooltip]')!.className
+  it('leaves the toast, which the person closes with its button', async () => {
+    const onClose = vi.fn()
+    render(<Toast onClose={onClose}>It failed.</Toast>)
+    await userEvent.tab()
 
-    expect(around('Show password')).toContain('bottom-full')
-    expect(around('Log out')).toContain('top-full')
+    await userEvent.keyboard('{Escape}')
+
+    expect(screen.getByRole('alert').textContent).toBe('It failed.')
+    expect(onClose).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Enter}')
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

@@ -68,6 +68,9 @@ export function fakeApi(initial: { session?: 'none' | 'valid' | 'expired'; email
     return empty()
   })
 
+  // The home page is the links, which these tests do not look at.
+  handlers.set('GET /links', () => Response.json({ items: [] }))
+
   vi.stubGlobal('fetch', async (request: Request) => {
     const route = `${request.method} ${new URL(request.url).pathname.replace('/api/v1', '')}`
     const text = await request.clone().text()

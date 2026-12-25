@@ -68,10 +68,10 @@ The first ones were built in slice 59, and slices 60 to 62 add the rest. They li
 | Component | Behavior |
 |---|---|
 | Button | Main, secondary and danger, each with an in-progress state |
-| Icon button | Only the icon, with no visible fill or border, in an area of at least 40 x 40 px. It has an accessible name, a tooltip on hover and on focus, and the same visible focus as the rest |
+| Icon button | Only the icon, with no visible fill or border, in an area of at least 40 x 40 px. It has an accessible name and the same visible focus as the rest |
 | Icon | One handmade set of inline SVG, in the color of the text except where this document says otherwise, each centered in its box |
 | Field | Label, hint and error, linked to the input for screen readers |
-| Password field | A Field with an icon button inside it that shows or hides what was typed, hidden at first. What was typed never runs under the icon. The icon is in `muted`, and its tooltip opens above it, so that it does not cover the hint. Used wherever a password is set or changed, not in the login |
+| Password field | A Field with an icon button inside it that shows or hides what was typed, hidden at first. What was typed never runs under the icon. The icon is in `muted`. Used wherever a password is set or changed, not in the login |
 | Card | Groups a form or a list |
 | Status | Shape and name: filled dot for active, ring for expired, dash for deactivated |
 | Notice | Information, success or error, each with its own fill and icon and with no border, so that it never looks like a field. The icon is in `muted`, `accent-strong` or `danger`, in that order, and centered on the whole message. It holds only its message, never a question or a link. The exception is the address just created: its notice has "Copy address" and no icon. Announced to screen readers |
@@ -108,20 +108,22 @@ A used or expired verification email is an information notice, never says that t
 - The form shows the destination. "Add alias or expiration" reveals the other two fields, which then stay open, and the button moves below them. Spaces at the ends of the destination are removed before it is sent.
 - The hint of the destination says that it cannot be changed later. Once an address is typed, the hint also shows it in full, with its domain in bold: "Goes to https://**cafe.example**/menus. It cannot be changed later." It wraps and is never cut.
 - The hint of the alias shows the end of the address, in lowercase: "Your address will end in **/a/winter-menu**. It cannot be changed later." An alias that is not available is an error of its field.
-- Expiration is typed in local time. Its hint names the time zone and gives the same instant in UTC.
+- Expiration is typed in local time. Its hint names the time zone and gives the same instant in UTC. When the form is sent, an instant that is not in the future, the present one included, is an error of the field: "Choose a date and time in the future." Nothing is sent, and the server checks too.
 - Dates are shown in UTC, with the day first and the month in words: "24 Dec 2026" in the list, "24 December 2026 at 14:05 UTC" on the page of the link.
-- After creation, the short address appears in a success notice, as the largest text of the screen, with "Copy address", which receives the focus. It wraps when it does not fit, and is never cut. The form empties, and the link becomes the first of the list.
+- After creation, the short address appears in a success notice, as the largest text of the screen, with "Copy address" as the main button, which receives the focus. The form empties, and the link becomes the first of the list.
+- A short address breaks first after `/a/`, or after the host for a key, so that the alias or the key stays whole when it fits in one line. Only one that does not fit breaks inside, and it is never cut. This holds in the success notice, in the rows and on the page of the link, and what is selected and copied by hand has no extra character.
+- When the outcome of a creation is unknown (no answer, a page of NGINX, a time limit, an internal error of the server), the notice says "Could not confirm that the link was created. Check your links before trying again." A refusal of the API (validation, alias, limit, session, origin) keeps its own message.
 - An unverified account sees a notice in place of the form, with "Resend email" below it, and no list.
-- Each row has the short address, the destination and the creation date on the left, one below the other, the date in the smallest text. An active link that expires also shows that date: "18 Dec 2026, expires 31 Jan 2027". The short address is shown without its scheme, and copied in full. On the right are the status and "Copy" as an icon, the only action. The row leads to the link.
-- The status has a column of fixed width, so that shapes, names and icons line up from row to row, and all of them sit on the vertical center of the row.
-- On the narrow screen the row keeps this order. The short address wraps, and the destination is cut with an ellipsis and shown without `https://`, to fit more of it.
+- Each row has the short address, the destination and the dates on the left, one below the other, the dates in the smallest text: "Created 24 Dec 2026". An active link that expires adds that date, "Created 18 Dec 2026, expires 31 Jan 2027", and an expired one says when it did, "Created 9 Dec 2026, expired 24 Dec 2026". A deactivated one shows only its creation, since the API does not return the date of the deactivation yet. The short address is shown without its scheme, and copied in full, and that of an expired or deactivated link is in `muted`. On the right are the status and "Copy" as an icon, the only action. The row leads to the link.
+- From `sm:` up, the status has a column of fixed width, so that shapes, names and icons line up from row to row, and all of them sit on the vertical center of the row.
+- On the narrow screen the status goes below the dates, aligned to the left, and the text uses the whole width up to the copy icon. The destination is cut with an ellipsis and shown without `https://`, to fit more of it.
 - "Load more" brings the next page.
 
 ### One link
 
-- In order: the short address with its status, the opening sentence, "Copy address" and "Deactivate", then the destination, the creation and the expiration, and the metrics. Slice 61 builds it without the sentence and the metrics, which slice 62 adds in their places.
+- In order: "Your links" with an arrow to the left, in `muted` and at least 40 px tall, which leads to `/`; then the short address, of 24 px with a line of 32 px at both widths, with its status, the opening sentence, "Copy address" and "Deactivate", then the destination, the creation and the expiration, and the metrics. Slice 61 builds it without the sentence and the metrics, which slice 62 adds in their places.
 - The opening sentence sums up the visits, as in "4,812 visits since 3 November, the last one today at 14:32 UTC". It uses the whole width of the content before it breaks. A link with no visits says "No visits since 3 November." and shows no metrics.
-- "Deactivate" exists only here, and only for an active link. Its dialog names the address that stops working, and says that it is permanent and may take up to 5 s. For an alias, it also says that anyone can use it in a new link after 90 days.
+- "Deactivate" exists only here, and only for an active link. Its dialog names the address that stops working, and says that it is permanent and may take up to 5 s. For an alias, it also says that anyone can use it in a new link after 90 days. When the deactivation fails, the dialog grows upwards only, and its buttons stay where they were. With no room above, it fits in the window and scrolls inside.
 - "Last 30 days" is a separate section with its own total, so that it is never confused with the total since creation: "1,948 visits from 25 November to 24 December, in UTC." It holds the chart and the rankings. With no visits in those days, one sentence replaces both.
 - The metrics, in order: chart, rankings, individual visits. If one of them fails, the others stay on the screen.
 - Each ranking has the name, the bar and the count on one line, with no percentage. The bar compares with the largest of its own list, and a list of 10 says "Top 10". A long name wraps and is never cut.

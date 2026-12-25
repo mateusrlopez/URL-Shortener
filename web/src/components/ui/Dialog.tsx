@@ -39,7 +39,23 @@ export function Dialog({
     const opener = document.activeElement
     element.showModal()
     safe.current?.focus()
+
+    // Centered as it opens, and then held by its lower edge: what is added, as
+    // a failure, makes it grow upwards, and the buttons stay where they were.
+    // With no room above, it scrolls inside.
+    function hold(dialog: HTMLDialogElement) {
+      dialog.style.marginBottom = ''
+      dialog.style.maxHeight = ''
+      const below = window.innerHeight - dialog.getBoundingClientRect().bottom
+      dialog.style.marginBottom = `${below}px`
+      dialog.style.maxHeight = `calc(100dvh - ${below}px - 1rem)`
+    }
+    const holdAgain = () => hold(element)
+    hold(element)
+    window.addEventListener('resize', holdAgain)
+
     return () => {
+      window.removeEventListener('resize', holdAgain)
       element.close()
       if (opener instanceof HTMLElement) {
         opener.focus()

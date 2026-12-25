@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { cx } from '../../utils/cx'
 import { useFilled } from '../../hooks/useFilled'
 import { Button } from './Button'
 import { PageMessage, PageState } from './PageState'
@@ -67,12 +68,13 @@ export type ErrorStateProps = {
   // The retry is running.
   pending?: boolean
 } & (
-  | { page?: false; title?: never; attempt?: never }
+  // within: inside the card of what failed. after: below what was already read.
+  | { page?: false; title?: never; attempt?: never; place?: 'within' | 'after' }
   // attempt changes with each failure, so that the same one is announced again.
-  | { page: true; title: string; attempt?: number }
+  | { page: true; title: string; attempt?: number; place?: never }
 )
 
-export function ErrorState({ message, onRetry, pending, page, title, attempt }: ErrorStateProps) {
+export function ErrorState({ message, onRetry, pending, page, title, attempt, place }: ErrorStateProps) {
   const retry = (
     <Button variant="secondary" pending={pending} onClick={onRetry}>
       Try again
@@ -90,7 +92,13 @@ export function ErrorState({ message, onRetry, pending, page, title, attempt }: 
     )
   }
   return (
-    <div className="flex flex-col items-center gap-3 py-8 text-center wrap-anywhere">
+    <div
+      className={cx(
+        'flex flex-col items-center text-center wrap-anywhere',
+        place ? 'gap-2 px-4' : 'gap-3',
+        place !== 'after' && 'py-8',
+      )}
+    >
       <p role="alert" className="text-danger">
         {message}
       </p>

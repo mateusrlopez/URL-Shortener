@@ -7,7 +7,8 @@ export interface FieldProps extends Omit<ComponentProps<'input'>, 'type'> {
   // Password managers and the form submission go by the name.
   name: string
   type?: 'text' | 'email' | 'password' | 'datetime-local'
-  hint?: string
+  // May mark a part of it.
+  hint?: ReactNode
   // Says how to fix it. Takes the place of the hint.
   error?: string
   // An icon button inside the input, at its end.
