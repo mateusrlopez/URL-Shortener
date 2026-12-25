@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	goredis "github.com/redis/go-redis/v9"
 
@@ -75,7 +76,23 @@ type app struct {
 	internalListener net.Listener
 }
 
+// accountsForLinks is the identity module as the links module asks for it.
+type accountsForLinks struct{ *identity.Module }
+
+func (accountsForLinks) AccountID(ctx context.Context) (pgtype.UUID, bool) {
+	return identity.AccountID(ctx)
+}
+
 func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, error) {
+	// Read before anything starts: a missing or invalid file stops here.
+	blocklist, err := links.LoadBlocklist(cfg.Links.BlocklistFile)
+	if err != nil {
+		return nil, err
+	}
+	// An empty file is valid, so the number shows one that was emptied. Never
+	// the domains.
+	logger.Info("blocklist loaded", "domains", blocklist.Len())
+
 	// Creating a pool does not connect, so a database that is down does not
 	// stop the instance.
 	redirectDB, err := postgres.NewPool(ctx, cfg.Database.URL, cfg.Database.Redirect)
@@ -115,6 +132,11 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 	// Each module registers its routes here, in one line, with the pool it
 	// uses: redirectDB or managementDB.
 	accounts := identity.Register(ctx, mux, managementDB, logger, cfg.AppURL, cfg.Mail, cfg.JWTSecret, authLimit)
+	if _, err := links.Register(mux, managementDB, logger, accountsForLinks{accounts}, links.Settings{
+		AppURL: cfg.AppURL, ShortURL: cfg.Links.ShortURL, Blocklist: blocklist,
+	}); err != nil {
+		return nil, fmt.Errorf("links: %w", err)
+	}
 	redisCache := redis.NewClient(cfg.RedisCache)
 	cache := redirect.NewCache(links.NewStore(redirectDB), redisCache, cfg.RedisCache.Timeout, metrics,
 		cfg.Protection, logger)

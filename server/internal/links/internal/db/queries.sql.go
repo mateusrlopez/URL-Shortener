@@ -65,6 +65,37 @@ func (q *Queries) GetByKey(ctx context.Context, key string) (GetByKeyRow, error)
 	return i, err
 }
 
+const insertKeyLink = `-- name: InsertKeyLink :one
+INSERT INTO links (owner_id, key, destination, expires_at)
+VALUES ($1::uuid, $2::text, $3::text, $4)
+RETURNING id, created_at, expires_at
+`
+
+type InsertKeyLinkParams struct {
+	OwnerID     pgtype.UUID
+	Key         string
+	Destination string
+	ExpiresAt   *time.Time
+}
+
+type InsertKeyLinkRow struct {
+	ID        pgtype.UUID
+	CreatedAt time.Time
+	ExpiresAt *time.Time
+}
+
+func (q *Queries) InsertKeyLink(ctx context.Context, arg InsertKeyLinkParams) (InsertKeyLinkRow, error) {
+	row := q.db.QueryRow(ctx, insertKeyLink,
+		arg.OwnerID,
+		arg.Key,
+		arg.Destination,
+		arg.ExpiresAt,
+	)
+	var i InsertKeyLinkRow
+	err := row.Scan(&i.ID, &i.CreatedAt, &i.ExpiresAt)
+	return i, err
+}
+
 const insertMissingKeyLinks = `-- name: InsertMissingKeyLinks :execrows
 INSERT INTO links (owner_id, key, destination)
 SELECT $1::uuid, unnest($2::text[]), unnest($3::text[])

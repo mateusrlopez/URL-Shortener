@@ -62,8 +62,10 @@ COMPOSE := docker compose -f deploy/compose.yaml
 
 # Returns only when every service is healthy and the migrations have run.
 # Compose does not notice changes inside a mounted file, so the checksum of
-# nginx.conf goes into a label: NGINX is recreated only when it changes.
+# nginx.conf goes into a label: NGINX is recreated only when it changes. The
+# instances do the same with the blocklist.
 up: export NGINX_CONF_SHA256 = $(shell sha256sum deploy/nginx/nginx.conf | cut -d ' ' -f 1)
+up: export BLOCKLIST_SHA256 = $(shell sha256sum deploy/blocklist.txt | cut -d ' ' -f 1)
 up:
 	$(COMPOSE) up --build --detach --wait --wait-timeout 300
 

@@ -28,6 +28,9 @@ func TestLoadRequiresRedisAddress(t *testing.T) {
 		if name == "REDIS_STATE_ADDR" {
 			return redisStateAddr, true
 		}
+		if name == "BLOCKLIST_FILE" {
+			return blocklistFile, true
+		}
 		return databaseURL, name == "DATABASE_URL"
 	})
 	var invalid *Error

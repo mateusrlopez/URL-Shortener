@@ -29,6 +29,8 @@ type Config struct {
 	AppURL string
 	// Mail is how to send email.
 	Mail Mail
+	// Links is what creating a link needs.
+	Links Links
 	// RedisCache is how to reach redis-cache, which holds the link cache.
 	RedisCache Redis
 	// Protection is what keeps the redirect working when redis-cache fails.
@@ -186,6 +188,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		}
 		cfg.Mail.From = v
 	}
+
+	cfg.Links = loadLinks(lookup, invalid)
 
 	pool := func(prefix string, dst *Pool) {
 		if v, set := lookup(prefix + "_MAX_CONNS"); set {

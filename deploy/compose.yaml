@@ -13,6 +13,12 @@ name: shortener-lab
 
 x-app: &app
   image: ${COMPOSE_PROJECT_NAME}-server
+  labels:
+    # Set by `make up`, so that a changed blocklist recreates the instances,
+    # which read it at startup.
+    blocklist.sha256: ${BLOCKLIST_SHA256:-}
+  volumes:
+    - ./blocklist.txt:/etc/shortener/blocklist.txt:ro
   environment:
     # The default listens on loopback only, out of reach of the network.
     METRICS_ADDR: ":9090"
@@ -20,6 +26,11 @@ x-app: &app
     # The address the browser uses: links in email start with it, and the API
     # answers on its host name only.
     APP_URL: http://app.localhost:${NGINX_PORT:-8080}
+    # The address of the links: short URLs start with it, and no link may lead
+    # to it or to APP_URL.
+    SHORT_URL: http://s.localhost:${NGINX_PORT:-8080}
+    # The domains that no new link may lead to.
+    BLOCKLIST_FILE: /etc/shortener/blocklist.txt
     # Mailpit. The instances do not depend on it to start.
     SMTP_ADDR: mailpit:1025
     MAIL_FROM: no-reply@app.localhost
