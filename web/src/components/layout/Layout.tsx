@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router'
+import { Link, Outlet, ScrollRestoration, useLocation, useNavigationType } from 'react-router'
 import type { Feature } from '../../app/feature'
 
 export interface LayoutProps {
@@ -10,18 +10,27 @@ export interface LayoutProps {
 
 export function Layout({ navigation, account }: LayoutProps) {
   const main = useRef<HTMLElement>(null)
-  const { pathname } = useLocation()
+  const { pathname, state } = useLocation()
   const shownPath = useRef(pathname)
+  // What had the focus last inside the content.
+  const lastFocused = useRef<Element>(null)
+  // Set by a redirect that replaces nothing the person has seen, as in a first
+  // load. Going back or forward to that entry is a navigation like any other.
+  const keepFocus = useNavigationType() === 'REPLACE' && state?.keepFocus === true
 
   // Moving to another page without a new load leaves the focus on a link that
-  // may be gone. The first page, and a jump within a page, keep it where it is.
+  // may be gone. The first page and a jump within a page keep it where it is, and
+  // so does a marked redirect, unless it removed what had the focus.
   useEffect(() => {
     if (shownPath.current !== pathname) {
       shownPath.current = pathname
-      // The scroll position is left to ScrollRestoration.
-      main.current?.focus({ preventScroll: true })
+      const lost = lastFocused.current?.isConnected === false && document.activeElement === document.body
+      if (!keepFocus || lost) {
+        // The scroll position is left to ScrollRestoration.
+        main.current?.focus({ preventScroll: true })
+      }
     }
-  }, [pathname])
+  }, [pathname, keepFocus])
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -45,6 +54,7 @@ export function Layout({ navigation, account }: LayoutProps) {
       {/* A page state takes the whole height left, to be centered in it. */}
       <main
         ref={main}
+        onFocus={(event) => (lastFocused.current = event.target)}
         id="content"
         tabIndex={-1}
         className="mx-auto w-full max-w-page flex-1 px-4 py-6 wrap-anywhere -outline-offset-2 has-data-page-state:flex has-data-page-state:flex-col sm:pt-9 sm:pb-10"

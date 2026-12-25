@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { Button, Field, Notice } from '../../../components/ui'
 import { FooterLink, SoloCard } from '../components/SoloCard'
@@ -21,14 +22,22 @@ export function LoginPage() {
   const navigate = useNavigate()
   const target = returnPath(useLocation().search)
   const session = useSession().data
+  // Used as a login: answered that there is no session, or sent before any
+  // answer.
+  const [used, setUsed] = useState(false)
+  if (session && !session.account && !used) {
+    setUsed(true)
+  }
   const form = useForm({ email, password: existingPassword('Enter your password.') }, async (values) => {
+    setUsed(true)
     await logIn(client, values.email, values.password)
     navigate(target, { replace: true })
   })
 
   // Already logged in, here or in another tab.
   if (session?.account) {
-    return <Navigate to={target} replace />
+    // Found logged in before that, the redirect is marked as in RequireSession.
+    return <Navigate to={target} replace state={{ keepFocus: !used }} />
   }
   const notice = session?.reason && notices[session.reason]
 
