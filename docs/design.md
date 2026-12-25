@@ -101,7 +101,7 @@ Sign-up, reset and password change ask for the new password twice, and say next 
 
 ### Links
 
-- The form shows the destination. "Add alias or expiration" reveals the other two fields, and stays open when one of them has an error.
+- The form shows the destination. "Add alias or expiration" reveals the other two fields, and stays open when one of them has an error. Spaces at the ends of the destination are removed before it is sent.
 - After creation, the short address appears in a success notice, as the largest text of the screen, with "Copy address". It wraps when it does not fit, and is never cut.
 - An unverified account sees a notice with "Resend email" in place of the form.
 - Each row has the short address, the destination and the creation date on the left, one below the other, the date in the smallest text. On the right are the status and "Copy" as an icon, the only action. The row leads to the link.

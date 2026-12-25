@@ -47,9 +47,9 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-LNK-01**: Only an account with a verified email can create links. Unauthenticated requests get `401`, unverified accounts get `403`.
 - **AC-LNK-02**: A link has either a key or an alias, never both. Without an alias, it gets a random 7-character base62 key that is never reused.
 - **AC-LNK-03**: A key collision during creation is resolved by retrying, with no error shown to the user.
-- **AC-LNK-04**: Only absolute `http` or `https` destinations with a host and at most 2,048 characters are accepted.
-- **AC-LNK-05**: Destinations on the shortener's own domains are rejected.
-- **AC-LNK-06**: Destinations on blocklisted domains or their subdomains are rejected.
+- **AC-LNK-04**: Only absolute `http` or `https` destinations with a host and at most 2,048 characters are accepted. One with control characters, or with spaces at the ends, is refused, never corrected.
+- **AC-LNK-05**: Destinations on the shortener's own domains or their subdomains are rejected.
+- **AC-LNK-06**: Destinations on blocklisted domains or their subdomains are rejected. Here and in AC-LNK-05, a domain written in another way that a browser reads as the same one counts as the same.
 - **AC-LNK-07**: The blocklist comes from a configuration file and applies only at creation. Existing links are unaffected.
 - **AC-LNK-08**: Expiration is optional, set only at creation, and must be in the future.
 - **AC-LNK-09**: The owner can deactivate a link. This is permanent, and repeating it is not an error.
