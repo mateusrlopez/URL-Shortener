@@ -397,6 +397,22 @@ describe('AC-WEB-06 (partial): the errors of a creation', () => {
     expect(server.sent('POST /links')).toHaveLength(1)
   })
 
+  it('reads the list again when the link may have been created', async () => {
+    const server = fakeApi()
+    server.on('POST /links', () => {
+      server.state.links = [created]
+      return offline()
+    })
+    openApp()
+    await screen.findByText('No links yet')
+    await type(destination)
+
+    await submit()
+
+    await waitFor(() => expect(rows()).toHaveLength(1))
+    expect(server.sent('POST /links')).toHaveLength(1)
+  })
+
   it('stops what the browser knows the server refuses, on every field at once', async () => {
     const server = fakeApi()
     openApp()

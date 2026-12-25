@@ -68,6 +68,5 @@ export async function deactivate(client: QueryClient, owner: string, id: string)
   const link = await client.fetchQuery({ ...linkQuery(owner, id), staleTime: 0, retry: false })
   await client.cancelQueries({ queryKey: listKey(owner) })
   changeRows(client, owner, (items) => items.map((item) => (item.id === id ? link : item)))
-  readListAgain(client, owner)
   return link
 }

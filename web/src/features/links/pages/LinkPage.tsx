@@ -21,7 +21,7 @@ import { useSession } from '../../account'
 import { DeactivateDialog } from '../components/DeactivateDialog'
 import { ShortAddress } from '../components/ShortAddress'
 import { useHeldError } from '../hooks/useHeldError'
-import { deactivate, readListAgain, useLink, type Link } from '../hooks/useLinks'
+import { deactivate, useLink, type Link } from '../hooks/useLinks'
 import { useReadAtExpiry } from '../hooks/useReadAtExpiry'
 import { longDate } from '../utils/dates'
 import { visible } from '../utils/destination'
@@ -96,7 +96,6 @@ function Details({ owner, link, onGone }: { owner: string; link: Link; onGone: (
         setDone(read.status === 'deactivated')
       } catch (error) {
         if (isNotFound(error)) {
-          readListAgain(client, owner)
           onGone()
           return
         }
