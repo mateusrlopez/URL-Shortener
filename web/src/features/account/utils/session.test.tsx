@@ -137,12 +137,13 @@ describe('AC-WEB-01: without a session', () => {
     expect(screen.queryByText(/session/)).toBeNull()
   })
 
-  it('leaves the home page open, with the login in the header', async () => {
+  it('leads from the home page to the login, which comes back to it', async () => {
     fakeApi()
     const { address } = openApp('/')
 
-    expect((await screen.findByRole('link', { name: 'Log in' })).getAttribute('href')).toBe('/login')
-    expect(address()).toBe('/')
+    await heading('Log in')
+
+    expect(address()).toBe('/login?returnTo=%2F')
   })
 })
 
