@@ -26,32 +26,40 @@
   --color-on-accent: #25101a;
   --color-accent-strong: #ec8fb3;
   --color-danger: #ff7a59;
+  --color-notice-info: #372e35;
+  --color-notice-success: #43283a;
+  --color-notice-error: #442822;
 
   --font-*: initial;
   --font-sans: 'Figtree', ui-sans-serif, system-ui, sans-serif;
 
   --text-*: initial;
-  /* 13px, the smallest size there is. */
+  /* 13px, the smallest size there is. Every line height is a whole number of
+     pixels, so that an icon and the text beside it round to the same side. */
   --text-xs: 0.8125rem;
-  --text-xs--line-height: 1.4;
+  --text-xs--line-height: 1.125rem;
   --text-sm: 0.875rem;
-  --text-sm--line-height: 1.45;
+  --text-sm--line-height: 1.25rem;
   --text-base: 1rem;
-  --text-base--line-height: 1.5;
+  --text-base--line-height: 1.5rem;
   --text-lg: 1.125rem;
-  --text-lg--line-height: 1.4;
+  --text-lg--line-height: 1.625rem;
   --text-2xl: 1.5rem;
-  --text-2xl--line-height: 1.3;
+  --text-2xl--line-height: 2rem;
   --text-3xl: 1.75rem;
-  --text-3xl--line-height: 1.25;
+  --text-3xl--line-height: 2.25rem;
 
   --radius-*: initial;
+  /* Cards and dialogs. */
   --radius-box: 0.75rem;
+  /* Controls and notices. */
+  --radius-control: 0.5rem;
 
   --shadow-*: initial;
 
-  --container-page: 43.75rem;
-  --container-card: 26rem;
+  /* 960px of content, and the 16px of padding on each side. */
+  --container-page: 62rem;
+  --container-card: 30rem;
 }
 
 @layer base {

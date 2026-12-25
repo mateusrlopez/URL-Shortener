@@ -41,3 +41,44 @@ jobs:
             echo "::error::Generated code is out of date. Run make generate and commit the result."
             exit 1
           fi
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # A higher limit on the authentication routes, which the tests would reach.
+      - run: make up
+        env:
+          RATE_LIMIT_AUTH_REQUESTS: "1000"
+
+      # The browser, and the system libraries it needs on the runner.
+      - run: |
+          npm --prefix web ci --ignore-scripts
+          npm --prefix web exec -- playwright install --with-deps --only-shell chromium
+
+      - run: make e2e
+
+      - name: Logs of the containers
+        if: failure()
+        run: docker compose -f deploy/compose.yaml logs --no-color --timestamps > containers.log
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-failure
+          path: |
+            web/playwright-report/
+            containers.log
+          if-no-files-found: ignore
+          retention-days: 7

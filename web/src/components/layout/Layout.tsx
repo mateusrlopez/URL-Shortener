@@ -1,8 +1,14 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import type { Feature } from '../../app/feature'
 
-export function Layout({ navigation }: { navigation: Feature['navigation'] }) {
+export interface LayoutProps {
+  navigation: Feature['navigation']
+  // The end of the header, for what depends on who is looking.
+  account?: ReactNode
+}
+
+export function Layout({ navigation, account }: LayoutProps) {
   const main = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
   const shownPath = useRef(pathname)
@@ -18,13 +24,13 @@ export function Layout({ navigation }: { navigation: Feature['navigation'] }) {
   }, [pathname])
 
   return (
-    <div className="min-h-dvh">
-      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-box focus:bg-surface focus:px-4 focus:py-2">
+    <div className="flex min-h-dvh flex-col">
+      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-control focus:bg-surface focus:px-4 focus:py-2">
         Skip to content
       </a>
       <header className="border-b border-line">
-        <nav aria-label="Main" className="mx-auto flex max-w-page flex-wrap items-center gap-x-5 px-4 py-2">
-          <Link to="/" className="inline-flex min-h-10 items-center font-bold no-underline">
+        <nav aria-label="Main" className="flex min-h-14 items-center gap-x-2 px-4 py-2">
+          <Link to="/" className="inline-flex min-h-10 items-center font-bold whitespace-nowrap no-underline">
             URL Shortener
           </Link>
           {navigation.map(({ to, label }) => (
@@ -32,9 +38,17 @@ export function Layout({ navigation }: { navigation: Feature['navigation'] }) {
               {label}
             </Link>
           ))}
+          {/* The margin lines the drawing of the last icon up with the padding. */}
+          <div className="-mr-2.5 ml-auto flex min-w-0 items-center justify-end gap-2 pl-2 sm:pl-0">{account}</div>
         </nav>
       </header>
-      <main ref={main} id="content" tabIndex={-1} className="mx-auto max-w-page px-4 py-6 wrap-anywhere -outline-offset-2 sm:py-9">
+      {/* A page state takes the whole height left, to be centered in it. */}
+      <main
+        ref={main}
+        id="content"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-page flex-1 px-4 py-6 wrap-anywhere -outline-offset-2 has-data-page-state:flex has-data-page-state:flex-col sm:pt-9 sm:pb-10"
+      >
         <Outlet />
       </main>
       <ScrollRestoration />
