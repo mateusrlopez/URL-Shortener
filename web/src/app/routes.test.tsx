@@ -28,7 +28,6 @@ describe('AC-WEB-05: opening a page by its address', () => {
   beforeEach(() => window.history.pushState(null, '', '/'))
 
   it.each([
-    ['/', 'URL Shortener', 'URL Shortener'],
     ['/help/reloading', 'Reloading pages', 'Reloading pages · URL Shortener'],
   ])('renders %s inside the layout', (path, title, documentTitle) => {
     openApp(path)
@@ -39,13 +38,22 @@ describe('AC-WEB-05: opening a page by its address', () => {
     expect(screen.getByRole('main')).toBeDefined()
   })
 
-  it('moves between pages without a new load', async () => {
+  // The home page needs a session, which these tests leave unanswered.
+  it('renders / inside the layout', () => {
     openApp('/')
 
-    await userEvent.click(screen.getByRole('link', { name: 'About reloading pages' }))
+    expect(screen.getByRole('status')).toBeDefined()
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeDefined()
+    expect(screen.getByRole('main')).toBeDefined()
+  })
 
-    expect(heading()).toBe('Reloading pages')
-    expect(window.location.pathname).toBe('/help/reloading')
+  it('moves between pages without a new load', async () => {
+    openApp('/help/reloading')
+
+    await userEvent.click(screen.getByRole('link', { name: 'URL Shortener' }))
+
+    expect(window.location.pathname).toBe('/')
+    expect(screen.queryByRole('heading', { name: 'Reloading pages' })).toBeNull()
   })
 
   it.each(['/nothing', '/help/nothing'])('shows the not-found page inside the app for %s', (path) => {
@@ -58,7 +66,7 @@ describe('AC-WEB-05: opening a page by its address', () => {
 
 describe('moving between pages', () => {
   beforeEach(() => {
-    window.history.pushState(null, '', '/')
+    window.history.pushState(null, '', '/nothing')
     vi.spyOn(window, 'scrollTo')
   })
   afterEach(() => vi.restoreAllMocks())
@@ -76,7 +84,7 @@ describe('moving between pages', () => {
     open()
     vi.mocked(window.scrollTo).mockClear()
 
-    await userEvent.click(screen.getByRole('link', { name: 'About reloading pages' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Go to the home page' }))
 
     expect(document.activeElement).toBe(screen.getByRole('main'))
     expect(window.scrollTo).toHaveBeenCalledWith(0, 0)
@@ -89,7 +97,7 @@ describe('moving between pages', () => {
     await userEvent.click(skip)
 
     expect(window.location.hash).toBe('#content')
-    expect(window.location.pathname).toBe('/')
+    expect(window.location.pathname).toBe('/nothing')
     expect(document.getElementById('content')).toBe(screen.getByRole('main'))
     expect(screen.getByRole('main').tabIndex).toBe(-1)
   })
