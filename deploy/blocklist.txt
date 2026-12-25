@@ -1,0 +1,15 @@
+# Domains that no new link may lead to, one per line. Each one also blocks its
+# subdomains, and every way of writing it that a browser reads as the same.
+#
+# Blank lines are ignored, and so are lines that start with #. A comment cannot
+# follow a domain on its line. Any other line must be a domain or an IP address
+# (IPv6 between brackets), without scheme, port or path: a line that is not
+# stops the server from starting.
+#
+# Read at startup: `make up` restarts the instances when this file changes.
+# Links that already exist keep working.
+#
+# The domains below are fictitious. .example and .invalid are reserved, and no
+# one can register them.
+blocked.example
+malware.invalid
