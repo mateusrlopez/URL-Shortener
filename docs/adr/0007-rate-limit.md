@@ -28,6 +28,7 @@ Login, sign-up and recovery are targets for brute force and mass email. A valid 
 
 - Two implementations of the same mechanism, covered by the same tests.
 - During an outage, the effective limit can reach the configured value times the number of instances, and counts restart from zero. The counts in memory and in `redis-state` are never added up, so around an outage, or under a flood that exhausts the connections to it, one window can accept the configured value once more: 15 instead of 5 with two instances.
+- During an outage, IPs and accounts share the counters that each instance holds in memory, 10,000 by default, and a full memory discards the oldest. Requests from many addresses can therefore clear the count of an account, or of another IP, which gets its limit again. This is accepted: it takes an outage and more than a thousand addresses, and gains little.
 - People on the same network share the IP limit and can block each other.
 - Automated tests set their own limits through configuration. No route or header bypasses them.
 
