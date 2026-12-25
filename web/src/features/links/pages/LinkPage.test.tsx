@@ -458,3 +458,24 @@ describe('AC-WEB-03: deactivation', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+describe('AC-WEB-04, AC-WEB-06: the metrics on the page of a link', () => {
+  it('shows the link as not found when a metric says that it is gone', async () => {
+    const api = server()
+    api.on('GET /links/1/metrics/rankings', () => problem(404, 'not_found'))
+    api.on('GET /links/1/metrics/timeseries', () =>
+      Response.json({ interval: 'day', points: [{ start: '2026-12-24T00:00:00Z', visits: 1 }] }),
+    )
+    openApp('/links/1')
+
+    expect(await screen.findByRole('heading', { name: 'Link not found' })).toBeDefined()
+  })
+
+  it('leads to the login when the session ends while a metric is read', async () => {
+    const api = server()
+    api.on('GET /links/1/metrics/events', () => problem(401, 'unauthenticated'))
+    const { address } = openApp('/links/1')
+
+    await waitFor(() => expect(address()).toBe('/login?returnTo=%2Flinks%2F1'))
+  })
+})
