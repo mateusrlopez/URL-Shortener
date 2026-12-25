@@ -78,6 +78,7 @@ The first ones were built in slice 59, and slices 60 to 62 add the rest. They li
 | Toast | For the failure of an action that has no place on the page, such as the logout. At the top of the window and centered, over the header and the content. Announced, and closed by the person |
 | Dialog | Native `<dialog>`. Starts with the focus on the safe option, and Esc cancels. While the action runs, neither Esc nor the safe option closes it, because the request was already sent |
 | Copy button | With text, or only the icon in a list. Confirms on the button itself, where the icon becomes a check for a moment. If copying fails, it says so |
+| Toggle | Options side by side, of which the chosen one is filled with the color of the text. The group has an accessible name |
 | Loading, empty and error states | The empty state says what to do next, and the error offers a retry. When they fill a page, they are larger and centered in it, the error with a warning icon |
 
 ## Screens
