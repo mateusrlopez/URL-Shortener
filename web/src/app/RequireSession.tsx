@@ -12,8 +12,12 @@ export function RequireSession() {
   const [failure, setFailure] = useState<Error>()
 
   // A retry clears the error of the query, and its message has to stay.
-  if (session.error && session.error !== failure) {
+  if (session.error && !session.data && session.error !== failure) {
     setFailure(session.error)
+  }
+  // Solved: it must not come back the next time the session is read.
+  if (session.data && failure) {
+    setFailure(undefined)
   }
 
   if (session.data) {

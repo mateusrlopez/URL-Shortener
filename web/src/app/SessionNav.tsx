@@ -17,6 +17,11 @@ export function SessionNav() {
   const [askedOn, setAskedOn] = useState<string>()
   const logoutButton = useRef<HTMLButtonElement>(null)
 
+  // Forgotten on leaving, or the Back button would bring the failure with it.
+  if (askedOn !== undefined && askedOn !== page) {
+    setAskedOn(undefined)
+  }
+
   if (!session) {
     return null
   }
