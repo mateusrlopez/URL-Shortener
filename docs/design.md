@@ -96,7 +96,7 @@ Sign-up, reset and password change ask for the new password twice, and say next 
 
 In the login, "Forgot your password?" is right below the password field and its error, aligned to the left, and only "Create an account" stays under the divider.
 
-A used or expired verification email is an information notice that opens with "Already verified? Log in", a link to the login, or to the account with a session, and never says that the account is verified.
+A used or expired verification email is an information notice, never says that the account is verified, and has "Already verified? Log in" under the divider, which leads to the account with a session.
 
 ### Words
 
