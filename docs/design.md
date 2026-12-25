@@ -2,7 +2,7 @@
 
 How the web app looks and behaves. What each screen must do is in the [requirements](requirements.md), and the tools are in [ADR 0010](adr/0010-api-contract-frontend.md).
 
-**Status:** decided by Mateus on 2026-12-24, and reviewed by them the same day over mockups of the account, the links and one link, then of every account screen, and then of the links
+**Status:** decided by Mateus on 2026-12-24, and reviewed by them the same day over mockups of the account, the links and one link, then of every account screen, then of the links, and then of the metrics
 
 **Values:** Mateus settled the colors, sizes and corners under [Colors](#colors) and [Type and shape](#type-and-shape) in slice 59, seeing the running app, and in that review. Any new value must follow the quality rules.
 
@@ -120,15 +120,19 @@ A used or expired verification email is an information notice, never says that t
 ### One link
 
 - In order: the short address with its status, the opening sentence, "Copy address" and "Deactivate", then the destination, the creation and the expiration, and the metrics. Slice 61 builds it without the sentence and the metrics, which slice 62 adds in their places.
-- The opening sentence sums up the visits, as in "4,812 visits since 3 November, the last one today at 14:32 UTC". It uses the whole width of the content before it breaks. A link with no visits has its own sentence.
+- The opening sentence sums up the visits, as in "4,812 visits since 3 November, the last one today at 14:32 UTC". It uses the whole width of the content before it breaks. A link with no visits says "No visits since 3 November." and shows no metrics.
 - "Deactivate" exists only here, and only for an active link. Its dialog names the address that stops working, and says that it is permanent and may take up to 5 s. For an alias, it also says that anyone can use it in a new link after 90 days.
-- "Last 30 days" is a separate section with its own total, so that it is never confused with the total since creation.
+- "Last 30 days" is a separate section with its own total, so that it is never confused with the total since creation: "1,948 visits from 25 November to 24 December, in UTC." It holds the chart and the rankings. With no visits in those days, one sentence replaces both.
 - The metrics, in order: chart, rankings, individual visits. If one of them fails, the others stay on the screen.
+- Each ranking has the name, the bar and the count on one line, with no percentage. The bar compares with the largest of its own list, and a list of 10 says "Top 10". A long name wraps and is never cut.
+- Visits without a value are "No referrer", "Unknown browser", "Unknown system" and "Unknown device", in `muted`.
+- "Individual visits" is a section of its own, outside the last 30 days. It says that part of each IP address is hidden, and that visits are kept for about 30 days. On the narrow screen its time column stays in place while the rest scrolls.
 
 ### Chart
 
 - Bars in `accent`, by day or by hour, with few grid lines and the axis starting at zero.
 - By day, it shows the 30 days. By hour, it shows one day at a time, with 24 bars, opens on the latest day, and moves to the previous and the next one within the 30 days.
-- The value of each bar appears on hover, touch and keyboard focus. The same data is available as a table.
-- With no visits, a sentence replaces the chart.
+- The value of each bar appears above the chart on hover, touch and keyboard focus, and never covers a bar. Screen readers get the day or the hour of each bar with its count. There is no table of the same data.
+- A day or an hour in progress says "so far". The hours of today that have not come are marked "Not yet", never as zero.
+- By hour, a day without visits keeps its arrows and says "No visits on 12 December." in the chart.
 - Times are in UTC, and the screen says so.
