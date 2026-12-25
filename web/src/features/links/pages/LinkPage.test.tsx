@@ -19,6 +19,13 @@ const failure = async () => (await within(dialog()).findByRole('alert')).textCon
 
 function server(links = [link]) {
   const api = fakeApi({ links })
+  // The page shows the metrics of the link: here, of one never visited.
+  api.on('GET /links/1/metrics/summary', () => Response.json({ totalVisits: 0 }))
+  api.on('GET /links/1/metrics/timeseries', () => Response.json({ interval: 'day', points: [] }))
+  api.on('GET /links/1/metrics/rankings', () =>
+    Response.json({ referrerDomains: [], browsers: [], operatingSystems: [], devices: [] }),
+  )
+  api.on('GET /links/1/metrics/events', () => Response.json({ items: [] }))
   api.on('POST /links/1/deactivate', () => {
     api.state.links = [deactivated]
     return new Response(null, { status: 204 })
