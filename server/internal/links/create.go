@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -32,12 +33,12 @@ const (
 
 // createRequest is the body of POST /links. The generated type is not used: it
 // would refuse a bad expiresAt while decoding, which would be a 400 instead of
-// a 422, and could not tell which alias was sent.
+// a 422.
 type createRequest struct {
 	Destination *string `json:"destination"`
-	// Any value but null counts as a request with an alias.
-	Alias     json.RawMessage `json:"alias"`
-	ExpiresAt *string         `json:"expiresAt"`
+	// Nil when absent or null: the link then gets a random key.
+	Alias     *string `json:"alias"`
+	ExpiresAt *string `json:"expiresAt"`
 }
 
 // create answers POST /links, after RequireAccount. The account is checked
@@ -68,21 +69,52 @@ func (m *Module) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A request with an alias never gets a key, whatever fails (AC-ALI-01).
+	if body.Alias != nil {
+		m.createAlias(w, r, ID(account.Bytes), strings.ToLower(*body.Alias), destination, expiresAt)
+		return
+	}
 	key, link, err := m.createWithKey(r.Context(), ID(account.Bytes), destination, expiresAt)
 	if err != nil {
 		m.fail(w, r, "store the link", err)
 		return
 	}
-	writeLink(w, Link{
+	created := newLink(link, destination)
+	created.Key = &key
+	created.ShortUrl = m.shortURL + "/" + key
+	writeLink(w, created)
+}
+
+// createAlias stores a link with the alias, which is valid and in lowercase,
+// and answers. It tries once: an alias that is refused stays refused.
+func (m *Module) createAlias(w http.ResponseWriter, r *http.Request, owner ID, alias, destination string, expiresAt *time.Time) {
+	link, err := m.store.createAliasLink(r.Context(), owner, alias, destination, expiresAt, m.now())
+	// The same answer for everyone, which says nothing about who holds the
+	// alias or until when (AC-ALI-03).
+	if errors.Is(err, errAliasUnavailable) {
+		writeProblem(w, http.StatusConflict, problem.ProblemCodeAliasUnavailable, nil)
+		return
+	}
+	if err != nil {
+		m.fail(w, r, "store the link", err)
+		return
+	}
+	created := newLink(link, destination)
+	created.Alias = &alias
+	created.ShortUrl = m.shortURL + "/a/" + alias
+	writeLink(w, created)
+}
+
+// newLink is the answer for a link just stored, without its address.
+func newLink(link createdLink, destination string) Link {
+	return Link{
 		Id:          formatID(link.ID),
 		Destination: destination,
-		Key:         &key,
-		ShortUrl:    m.shortURL + "/" + key,
 		// A new link is not deactivated, and its expiration is in the future.
 		Status:    LinkStatusActive,
 		CreatedAt: link.CreatedAt.UTC(),
 		ExpiresAt: utc(link.ExpiresAt),
-	})
+	}
 }
 
 // validate returns what to store, or the problems of every field at once.
@@ -99,9 +131,10 @@ func (m *Module) validate(body createRequest) (string, *time.Time, []problem.Fie
 	if code := m.rules.check(destination); code != "" {
 		refuse("destination", code)
 	}
-	// Aliases are not built yet. Refused, and never replaced by a key.
-	if len(body.Alias) > 0 && string(body.Alias) != "null" {
-		refuse("alias", problem.FieldErrorCodeInvalidFormat)
+	if body.Alias != nil {
+		if code := checkAlias(*body.Alias); code != "" {
+			refuse("alias", code)
+		}
 	}
 
 	var expiresAt *time.Time

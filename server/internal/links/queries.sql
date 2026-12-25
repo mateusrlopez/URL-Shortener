@@ -21,3 +21,21 @@ ON CONFLICT (key) DO NOTHING;
 INSERT INTO links (owner_id, key, destination, expires_at)
 VALUES (sqlc.arg(owner_id)::uuid, sqlc.arg(key)::text, sqlc.arg(destination)::text, sqlc.narg(expires_at))
 RETURNING id, created_at, expires_at;
+
+-- The claim and its link, in one statement. The alias is claimed if it has no
+-- row, or if the date of its row has passed: a NULL date never does. Without a
+-- claim there is no link to insert, and no row is returned. The foreign key of
+-- the claim is checked at the end of the statement, when the link exists.
+-- name: InsertAliasLink :one
+WITH claim AS (
+    INSERT INTO alias_claims (alias, link_id, available_at)
+    VALUES (sqlc.arg(alias)::text, uuidv7(), sqlc.narg(available_at))
+    ON CONFLICT (alias) DO UPDATE
+        SET link_id = excluded.link_id, available_at = excluded.available_at
+        WHERE alias_claims.available_at <= sqlc.arg(now)::timestamptz
+    RETURNING link_id, alias
+)
+INSERT INTO links (id, owner_id, alias, destination, expires_at)
+SELECT link_id, sqlc.arg(owner_id)::uuid, alias, sqlc.arg(destination)::text, sqlc.narg(expires_at)
+FROM claim
+RETURNING id, created_at, expires_at;

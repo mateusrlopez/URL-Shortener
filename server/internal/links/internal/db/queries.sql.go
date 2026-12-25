@@ -65,6 +65,54 @@ func (q *Queries) GetByKey(ctx context.Context, key string) (GetByKeyRow, error)
 	return i, err
 }
 
+const insertAliasLink = `-- name: InsertAliasLink :one
+WITH claim AS (
+    INSERT INTO alias_claims (alias, link_id, available_at)
+    VALUES ($4::text, uuidv7(), $5)
+    ON CONFLICT (alias) DO UPDATE
+        SET link_id = excluded.link_id, available_at = excluded.available_at
+        WHERE alias_claims.available_at <= $6::timestamptz
+    RETURNING link_id, alias
+)
+INSERT INTO links (id, owner_id, alias, destination, expires_at)
+SELECT link_id, $1::uuid, alias, $2::text, $3
+FROM claim
+RETURNING id, created_at, expires_at
+`
+
+type InsertAliasLinkParams struct {
+	OwnerID     pgtype.UUID
+	Destination string
+	ExpiresAt   *time.Time
+	Alias       string
+	AvailableAt *time.Time
+	Now         time.Time
+}
+
+type InsertAliasLinkRow struct {
+	ID        pgtype.UUID
+	CreatedAt time.Time
+	ExpiresAt *time.Time
+}
+
+// The claim and its link, in one statement. The alias is claimed if it has no
+// row, or if the date of its row has passed: a NULL date never does. Without a
+// claim there is no link to insert, and no row is returned. The foreign key of
+// the claim is checked at the end of the statement, when the link exists.
+func (q *Queries) InsertAliasLink(ctx context.Context, arg InsertAliasLinkParams) (InsertAliasLinkRow, error) {
+	row := q.db.QueryRow(ctx, insertAliasLink,
+		arg.OwnerID,
+		arg.Destination,
+		arg.ExpiresAt,
+		arg.Alias,
+		arg.AvailableAt,
+		arg.Now,
+	)
+	var i InsertAliasLinkRow
+	err := row.Scan(&i.ID, &i.CreatedAt, &i.ExpiresAt)
+	return i, err
+}
+
 const insertKeyLink = `-- name: InsertKeyLink :one
 INSERT INTO links (owner_id, key, destination, expires_at)
 VALUES ($1::uuid, $2::text, $3::text, $4)
