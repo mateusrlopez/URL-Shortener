@@ -117,6 +117,13 @@ Sequential. Can run in parallel with phase C.
   - Criteria: AC-OPS-01, AC-OPS-02, AC-OPS-08 (partial)
   - Verify: stop and restart Redis under load, with no restart of the server.
 
+- [ ] **14 · Failures apart by domain**
+  - Goal: NGINX keeps one list of healthy instances for `app.localhost` and another for `s.localhost`, so that a slow management route never affects redirects.
+  - Depends on: 13, 50
+  - Owns: `deploy/nginx/nginx.conf`, and its check in `deploy/smoke/`
+  - Criteria: AC-OPS-06, AC-DSH-06
+  - Verify: with management requests past the time limit of NGINX on both instances, no redirect fails, and losing one instance still interrupts neither domain.
+
 ## Phase B: Events
 
 20 and 21 can run in parallel, using the event format defined in the architecture.
@@ -207,6 +214,13 @@ Sequential. Can run in parallel with phases A and B.
   - Owns: the limited route in `server/internal/links/`, the limit and its settings in `server/internal/platform/config/` and `deploy/compose.yaml`, and the wiring in `server/cmd/server/`
   - Criteria: AC-LIM-02, AC-OPS-05
   - Verify: the limit follows the account, not the IP, and still applies with `redis-state` stopped.
+
+- [ ] **44 · Deactivation date**
+  - Goal: the API returns when a link was deactivated, and the list and the page of the link show it. The change of the contract is approved by Mateus before the code.
+  - Depends on: 42, 61
+  - Owns: the `Link` schema in `api/openapi.yaml` and the code generated from it, `server/internal/links/`, `web/src/features/links/`, and the sentences on the dates of a link in `docs/design.md`
+  - Criteria: AC-LNK-11
+  - Verify: the date is that of the first deactivation, creation, list and details agree, and a link that is not deactivated has none.
 
 ## Phase E: Dashboard API
 
