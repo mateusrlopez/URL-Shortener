@@ -84,3 +84,10 @@ WITH own AS (
     WHERE alias_claims.link_id = ended.id
 )
 SELECT count(*) FROM own;
+
+-- Whether an account has a link, for the modules that serve data of one. The
+-- owner is part of the condition: a link of another account is none.
+-- name: OwnsLink :one
+SELECT EXISTS (
+    SELECT FROM links WHERE id = sqlc.arg(id)::uuid AND owner_id = sqlc.arg(owner_id)::uuid
+);
