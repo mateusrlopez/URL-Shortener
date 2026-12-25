@@ -105,7 +105,9 @@ describe('AC-WEB-02: the page of a link', () => {
     server()
     openApp('/links/1')
 
-    expect((await heading()).className).toContain('text-2xl sm:text-2xl')
+    const title = await heading()
+    expect(title.className).toContain('text-2xl sm:text-2xl')
+    expect(title.getAttribute('aria-label')).toBe('s.localhost:8080/a/winter-menu')
   })
 
   it('has a way back to the list above the address', async () => {

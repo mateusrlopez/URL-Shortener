@@ -25,6 +25,7 @@ import { useHeldError } from '../hooks/useHeldError'
 import { deactivate, readAgain, useLink, type Link } from '../hooks/useLinks'
 import { useReadAtExpiry } from '../hooks/useReadAtExpiry'
 import { longDate } from '../utils/dates'
+import { shownAddress } from '../utils/address'
 import { visible } from '../utils/destination'
 import { focusContent } from '../utils/focus'
 
@@ -145,7 +146,7 @@ function Details({ owner, link, onGone }: { owner: string; link: Link; onGone: (
         Your links
       </RouterLink>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <h1 className="mb-0 min-w-0 text-2xl sm:text-2xl">
+        <h1 className="mb-0 min-w-0 text-2xl sm:text-2xl" aria-label={shownAddress(link.shortUrl)}>
           <ShortAddress url={link.shortUrl} />
         </h1>
         <Status status={link.status} />

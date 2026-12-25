@@ -108,7 +108,8 @@ describe('AC-WEB-02: the list', () => {
       expect(spans.map((span) => span.textContent)).toEqual(parts)
       // Each moves to the next line whole, and breaks inside only if it must.
       expect(spans.every((span) => span.className.includes('inline-block max-w-full wrap-anywhere'))).toBe(true)
-      expect(spans[0].nextElementSibling?.tagName).toBe('WBR')
+      expect(link.getAttribute('aria-label')).toBe(parts.join(''))
+      expect(link.querySelector('wbr')).toBeNull()
     }
   })
 

@@ -132,6 +132,7 @@ function Row({ link, onCopyFailure }: { link: Link; onCopyFailure: (button: HTML
         {/* Covers the row, which all leads to the link. */}
         <RouterLink
           to={`/links/${link.id}`}
+          aria-label={shownAddress(link.shortUrl)}
           className={cx(
             'font-semibold no-underline after:absolute after:inset-0 hover:underline focus-visible:outline-hidden',
             link.status !== 'active' && 'text-muted',
