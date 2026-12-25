@@ -45,7 +45,7 @@ cleanup() {
     if ((changed)); then
         docker rm -f "$echo_name" "$second_echo_name" "$holder_name" >/dev/null 2>&1
         ((disconnected)) && reconnect "$cut_off"
-        "${compose[@]}" unpause app-1 >/dev/null 2>&1
+        "${compose[@]}" unpause app-1 app-2 >/dev/null 2>&1
         restore app-1 app-2 || echo "could not restore the instances, run make up"
     fi
     rm -rf "$tmp"
@@ -113,18 +113,19 @@ both_answer() {
     return 1
 }
 
-# apart HOST PATH OTHER_HOST OTHER_PATH: POSTs that fail on both instances
-# through HOST, while OTHER_HOST is requested without pause, until the 1 s that
-# a failed instance is skipped has begun. None of those requests may fail. Four
-# POSTs, sent once each, reach both instances in turn.
+# apart METHOD HOST PATH OTHER_HOST OTHER_PATH: four requests that fail on both
+# instances through HOST, while OTHER_HOST is requested without pause, until the
+# 1 s that a failed instance is skipped has begun. None of those requests to
+# OTHER_HOST may fail. A POST is sent once, and a GET that failed also goes
+# through the second pass of HOST.
 apart() {
-    local host=$1 path=$2 other=$3 other_path=$4 failing=() sent=0 failed=0 after=0 n counted
+    local method=$1 host=$2 path=$3 other=$4 other_path=$5 failing=() sent=0 failed=0 after=0 n counted
     local kind=${path##*/}
     for name in "$echo_name" "$second_echo_name"; do docker exec "$name" rm -f "/tmp/$kind"; done
     # Past the exclusion that an earlier failure may have left.
     sleep 1.5
     for n in 1 2 3 4; do
-        curl -s -o /dev/null -w '%{http_code}\n' --max-time 15 -X POST -H "Host: $host" "$base$path" >"$tmp/failing$n" &
+        curl -s -o /dev/null -w '%{http_code}\n' --max-time 15 -X "$method" -H "Host: $host" "$base$path" >"$tmp/failing$n" &
         failing+=($!)
     done
     while ((after < 5)); do
@@ -134,7 +135,7 @@ apart() {
         sleep 0.05
     done
     wait "${failing[@]}"
-    check "$host$path: all 4 POSTs got 502" test "$(cat "$tmp"/failing[1-4] | grep -cx 502)" = 4
+    check "$method $host$path: all 4 got 502" test "$(cat "$tmp"/failing[1-4] | grep -cx 502)" = 4
     counted=0
     for name in "$echo_name" "$second_echo_name"; do
         docker exec "$name" test -s "/tmp/$kind" && counted=$((counted + 1))
@@ -347,10 +348,13 @@ check "app-1 receives traffic again" receives app-1
 # does when one dies. NGINX alone would not retry then: the second pass does.
 echo "== AC-OPS-06 (partial): an instance leaves DNS with requests stuck on it"
 since=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
-"${compose[@]}" pause app-1 >/dev/null 2>&1
+# Both paused while the requests are sent: the requests stuck on an instance
+# count as open, so only two instances that both hang share them. Were app-2
+# answering, least_conn could give it nearly all of them.
+"${compose[@]}" pause app-1 app-2 >/dev/null 2>&1
 stuck=()
-# One method at a time, so that round robin spreads each over both instances.
-# Interleaved, every GET can land on one and every POST on the other.
+# One method at a time, so that each is spread over both instances. Interleaved,
+# every GET can land on one and every POST on the other.
 for method in GET POST; do
     for n in 1 2 3 4; do
         # On app.localhost the read timeout is long enough for DNS to change.
@@ -364,6 +368,7 @@ sleep 1
 cut_off=$(container app-1)
 disconnected=1
 docker network disconnect "${project}_default" "$cut_off" >/dev/null 2>&1
+"${compose[@]}" unpause app-2 >/dev/null 2>&1
 wait "${stuck[@]}"
 cat "$tmp"/stuck-* >"$tmp/stuck"
 "${compose[@]}" logs --no-log-prefix --since "$since" nginx >"$tmp/window"
@@ -430,9 +435,12 @@ echo "== AC-OPS-06, AC-DSH-06: a failure on one domain takes no instance from th
 stand_in "$second_echo_name" app-2
 check "app.localhost reaches both stand-ins" both_answer app.localhost /api/echo
 check "s.localhost reaches both stand-ins" both_answer s.localhost /echo
-apart app.localhost /api/slow s.localhost /echo
-apart app.localhost /api/drop s.localhost /echo
-apart s.localhost /slow app.localhost /api/echo
+apart POST app.localhost /api/slow s.localhost /echo
+apart POST app.localhost /api/drop s.localhost /echo
+apart POST s.localhost /slow app.localhost /api/echo
+# Without the time limit, which a GET would wait for up to three times.
+apart GET app.localhost /api/drop s.localhost /echo
+apart GET s.localhost /drop app.localhost /api/echo
 docker rm -f "$echo_name" "$second_echo_name" >/dev/null
 restore app-1 app-2
 for service in app-1 app-2; do check "$service receives traffic again" receives "$service"; done
