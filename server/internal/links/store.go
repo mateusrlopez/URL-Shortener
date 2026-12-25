@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -30,6 +31,12 @@ type Target struct {
 
 // ErrNotFound means that no link has the address.
 var ErrNotFound = errors.New("link not found")
+
+// errKeyTaken means that another link already has the key.
+var errKeyTaken = errors.New("key already taken")
+
+// keyConstraint is the unique constraint of links.key, see the migration.
+const keyConstraint = "links_key_unique"
 
 // Store reads and writes the links in PostgreSQL. Its errors never carry a key,
 // an alias or a destination.
@@ -74,6 +81,34 @@ func (s *Store) ResolveAlias(ctx context.Context, alias string) (Target, error) 
 		ExpiresAt:     row.ExpiresAt,
 		DeactivatedAt: row.DeactivatedAt,
 	}, nil
+}
+
+// createdLink is what the database stored of a new link.
+type createdLink struct {
+	ID        ID
+	CreatedAt time.Time
+	// ExpiresAt is nil when the link never expires.
+	ExpiresAt *time.Time
+}
+
+// createKeyLink stores a link with a key. Only a key that another link has is
+// errKeyTaken.
+func (s *Store) createKeyLink(ctx context.Context, owner ID, key, destination string, expiresAt *time.Time) (createdLink, error) {
+	row, err := s.queries.InsertKeyLink(ctx, db.InsertKeyLinkParams{
+		OwnerID:     pgtype.UUID{Bytes: owner, Valid: true},
+		Key:         key,
+		Destination: destination,
+		ExpiresAt:   expiresAt,
+	})
+	var refused *pgconn.PgError
+	// 23505 is unique_violation.
+	if errors.As(err, &refused) && refused.Code == "23505" && refused.ConstraintName == keyConstraint {
+		return createdLink{}, errKeyTaken
+	}
+	if err != nil {
+		return createdLink{}, fmt.Errorf("insert a link: %w", err)
+	}
+	return createdLink{ID: ID(row.ID.Bytes), CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt}, nil
 }
 
 // KeyLink is a link with a key that the caller chose.
