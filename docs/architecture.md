@@ -170,6 +170,7 @@ Referrer and user agent are truncated to 2,048 and 512 † characters.
 
 - **Sliding window:** a request is accepted if fewer than the limit were accepted in the 15 minutes, or the hour, before it. Refused requests do not count, and `Retry-After` says when the oldest one leaves the window.
 - **Authentication routes:** counted by IP, the one NGINX sees, and separately for each route. A request that the limit accepts counts whatever its answer, so an invalid one counts too. Those from another origin, and a password change without a valid session, are refused before the limit and do not count.
+- **Link creation:** counted by account. A request that the limit accepts counts whatever its answer here too, such as an invalid destination or an alias that is not available. Those from another origin or without a valid session are refused before the limit and do not count.
 - **`redis-state` down:** a call has 50 ms †. If it fails, the instance counts that request in its own memory, which holds at most 10,000 † counters and discards the oldest one when full.
 
 ### Destinations
