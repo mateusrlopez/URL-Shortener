@@ -12,6 +12,50 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deactivateLink = `-- name: DeactivateLink :one
+WITH own AS (
+    SELECT id FROM links
+    WHERE id = $1::uuid AND owner_id = $2::uuid
+), ended AS (
+    UPDATE links
+    SET deactivated_at = $3::timestamptz
+    FROM own
+    WHERE links.id = own.id AND links.deactivated_at IS NULL
+    RETURNING links.id
+), released AS (
+    UPDATE alias_claims
+    SET available_at = LEAST(alias_claims.available_at, $4::timestamptz)
+    FROM ended
+    WHERE alias_claims.link_id = ended.id
+)
+SELECT count(*) FROM own
+`
+
+type DeactivateLinkParams struct {
+	ID          pgtype.UUID
+	OwnerID     pgtype.UUID
+	Now         time.Time
+	AvailableAt time.Time
+}
+
+// The link and its claim, in one statement, so that they change together. A
+// link already deactivated is left as it is, also by a request that waited for
+// the one that deactivated it. The claim is found by the ID of the link, never
+// by the alias, which another link may hold by now. LEAST ignores NULL, the date
+// of a link without expiration, and never makes a cooldown longer. The count is
+// 0 when the account has no such link.
+func (q *Queries) DeactivateLink(ctx context.Context, arg DeactivateLinkParams) (int64, error) {
+	row := q.db.QueryRow(ctx, deactivateLink,
+		arg.ID,
+		arg.OwnerID,
+		arg.Now,
+		arg.AvailableAt,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getByAlias = `-- name: GetByAlias :one
 SELECT l.id, l.destination, l.expires_at, l.deactivated_at
 FROM alias_claims AS c
@@ -59,6 +103,42 @@ func (q *Queries) GetByKey(ctx context.Context, key string) (GetByKeyRow, error)
 	err := row.Scan(
 		&i.ID,
 		&i.Destination,
+		&i.ExpiresAt,
+		&i.DeactivatedAt,
+	)
+	return i, err
+}
+
+const getLink = `-- name: GetLink :one
+SELECT id, key, alias, destination, created_at, expires_at, deactivated_at
+FROM links
+WHERE id = $1::uuid AND owner_id = $2::uuid
+`
+
+type GetLinkParams struct {
+	ID      pgtype.UUID
+	OwnerID pgtype.UUID
+}
+
+type GetLinkRow struct {
+	ID            pgtype.UUID
+	Key           *string
+	Alias         *string
+	Destination   string
+	CreatedAt     time.Time
+	ExpiresAt     *time.Time
+	DeactivatedAt *time.Time
+}
+
+func (q *Queries) GetLink(ctx context.Context, arg GetLinkParams) (GetLinkRow, error) {
+	row := q.db.QueryRow(ctx, getLink, arg.ID, arg.OwnerID)
+	var i GetLinkRow
+	err := row.Scan(
+		&i.ID,
+		&i.Key,
+		&i.Alias,
+		&i.Destination,
+		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.DeactivatedAt,
 	)
@@ -163,4 +243,65 @@ func (q *Queries) InsertMissingKeyLinks(ctx context.Context, arg InsertMissingKe
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listLinks = `-- name: ListLinks :many
+SELECT id, key, alias, destination, created_at, expires_at, deactivated_at
+FROM links
+WHERE (owner_id, id) < ($1::uuid, $2::uuid)
+    AND owner_id >= $1::uuid
+ORDER BY owner_id DESC, id DESC
+LIMIT $3::int
+`
+
+type ListLinksParams struct {
+	OwnerID  pgtype.UUID
+	Before   pgtype.UUID
+	PageSize int32
+}
+
+type ListLinksRow struct {
+	ID            pgtype.UUID
+	Key           *string
+	Alias         *string
+	Destination   string
+	CreatedAt     time.Time
+	ExpiresAt     *time.Time
+	DeactivatedAt *time.Time
+}
+
+// One page of the links of an account, newest first: the IDs are UUID v7, which
+// grow with time. The first page starts before the largest UUID there is.
+//
+// The row comparison and owner_id >= together mean that owner_id is the owner.
+// Written as owner_id =, the order would be by id alone, and PostgreSQL could
+// walk the primary key past the newer links of every other account. Written this
+// way, only the index on (owner_id, id) has the order, and a page reads its own
+// rows.
+func (q *Queries) ListLinks(ctx context.Context, arg ListLinksParams) ([]ListLinksRow, error) {
+	rows, err := q.db.Query(ctx, listLinks, arg.OwnerID, arg.Before, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLinksRow
+	for rows.Next() {
+		var i ListLinksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Alias,
+			&i.Destination,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.DeactivatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

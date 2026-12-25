@@ -40,7 +40,7 @@ type Settings struct {
 	Blocklist Blocklist
 }
 
-// Module creates the links that users ask for.
+// Module serves the links of the accounts.
 type Module struct {
 	store    *Store
 	accounts Accounts
@@ -55,10 +55,10 @@ type Module struct {
 	newKey func() (string, error)
 }
 
-// Register adds POST /api/v1/links to mux, on the host name of the application
-// only. The other operations of the contract are not registered. pool is the
-// management pool. limiter holds the limit of creation, per account, and there
-// is no module without one.
+// Register adds the operations on links of the contract to mux, on the host name
+// of the application only. pool is the management pool. limiter holds the limit
+// of creation, per account, the only operation that is limited, and there is no
+// module without one.
 func Register(mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger,
 	accounts Accounts, limiter Limiter, settings Settings,
 ) (*Module, error) {
@@ -96,5 +96,6 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger,
 	}
 	// A pattern with a host matches that host only.
 	mux.Handle("POST "+app.Hostname()+basePath+"/links", accounts.RequireAccount(m.limited(http.HandlerFunc(m.create))))
+	m.registerManagement(mux, app.Hostname())
 	return m, nil
 }

@@ -29,7 +29,8 @@ type Target struct {
 	DeactivatedAt *time.Time
 }
 
-// ErrNotFound means that no link has the address.
+// ErrNotFound means that no link matches: by address, or by ID among those of an
+// account.
 var ErrNotFound = errors.New("link not found")
 
 // errKeyTaken means that another link already has the key.
@@ -140,6 +141,79 @@ func (s *Store) createAliasLink(ctx context.Context, owner ID, alias, destinatio
 		return createdLink{}, fmt.Errorf("insert a link with an alias: %w", err)
 	}
 	return createdLink{ID: ID(row.ID.Bytes), CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt}, nil
+}
+
+// record is a link as it is stored, without its owner.
+type record struct {
+	ID ID
+	// A link has Key or Alias, never both.
+	Key, Alias  *string
+	Destination string
+	CreatedAt   time.Time
+	// ExpiresAt is nil when the link never expires.
+	ExpiresAt *time.Time
+	// DeactivatedAt is nil while the link is not deactivated.
+	DeactivatedAt *time.Time
+}
+
+// listLinks returns up to size links of owner whose ID comes before before,
+// newest first.
+func (s *Store) listLinks(ctx context.Context, owner, before ID, size int32) ([]record, error) {
+	rows, err := s.queries.ListLinks(ctx, db.ListLinksParams{
+		OwnerID:  pgtype.UUID{Bytes: owner, Valid: true},
+		Before:   pgtype.UUID{Bytes: before, Valid: true},
+		PageSize: size,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list links: %w", err)
+	}
+	records := make([]record, len(rows))
+	for i, row := range rows {
+		records[i] = record{
+			ID: ID(row.ID.Bytes), Key: row.Key, Alias: row.Alias, Destination: row.Destination,
+			CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, DeactivatedAt: row.DeactivatedAt,
+		}
+	}
+	return records, nil
+}
+
+// getLink returns a link of owner. That of another account is ErrNotFound, as
+// one that does not exist.
+func (s *Store) getLink(ctx context.Context, owner, id ID) (record, error) {
+	row, err := s.queries.GetLink(ctx, db.GetLinkParams{
+		ID:      pgtype.UUID{Bytes: id, Valid: true},
+		OwnerID: pgtype.UUID{Bytes: owner, Valid: true},
+	})
+	if err != nil {
+		return record{}, readError("read a link", err)
+	}
+	return record{
+		ID: ID(row.ID.Bytes), Key: row.Key, Alias: row.Alias, Destination: row.Destination,
+		CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, DeactivatedAt: row.DeactivatedAt,
+	}, nil
+}
+
+// deactivate deactivates a link of owner at now, and starts the cooldown of its
+// alias, both or neither (AC-LNK-09, AC-ALI-04). A link already deactivated is
+// left as it is. One that had expired records the deactivation, and keeps the
+// cooldown of its expiration. A link that owner does not have is ErrNotFound.
+func (s *Store) deactivate(ctx context.Context, owner, id ID, now time.Time) error {
+	// PostgreSQL keeps microseconds, and this instant must not be rounded
+	// forward, past an expiration that has not come.
+	now = now.UTC().Truncate(time.Microsecond)
+	found, err := s.queries.DeactivateLink(ctx, db.DeactivateLinkParams{
+		ID:          pgtype.UUID{Bytes: id, Valid: true},
+		OwnerID:     pgtype.UUID{Bytes: owner, Valid: true},
+		Now:         now,
+		AvailableAt: availableAt(now),
+	})
+	if err != nil {
+		return fmt.Errorf("deactivate a link: %w", err)
+	}
+	if found == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // KeyLink is a link with a key that the caller chose.

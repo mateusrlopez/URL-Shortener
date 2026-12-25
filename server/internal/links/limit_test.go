@@ -76,7 +76,7 @@ func send(mux http.Handler, account, ip string, body io.Reader) *httptest.Respon
 	return rec
 }
 
-func (f *fixture) send(account, body string) *httptest.ResponseRecorder {
+func (f *fixture) sendAs(account, body string) *httptest.ResponseRecorder {
 	return send(f.mux, account, "192.0.2.1", strings.NewReader(body))
 }
 
@@ -127,11 +127,11 @@ func TestCreationLimitWindow(t *testing.T) {
 	f := newFixtureWith(t, newLimiter(t, testkit.RedisState(t).Addr, "20", window.String()))
 
 	before := time.Now()
-	wantStatus(t, f.send(owner, validBody), http.StatusCreated)
+	wantStatus(t, f.sendAs(owner, validBody), http.StatusCreated)
 	after := time.Now()
 	time.Sleep(2500 * time.Millisecond)
 	for range 19 {
-		wantStatus(t, f.send(owner, validBody), http.StatusCreated)
+		wantStatus(t, f.sendAs(owner, validBody), http.StatusCreated)
 	}
 
 	calls := f.accounts.verifications.Load()
@@ -144,7 +144,7 @@ func TestCreationLimitWindow(t *testing.T) {
 		t.Errorf("Retry-After = %d, want the wait, from %s to %s, rounded up", seconds, least, most)
 	}
 	for range 30 {
-		wantLimited(t, f.send(owner, `{"destination":"https://example.com/","alias":"refused-alias"}`))
+		wantLimited(t, f.sendAs(owner, `{"destination":"https://example.com/","alias":"refused-alias"}`))
 	}
 	if got := f.accounts.verifications.Load(); got != calls {
 		t.Errorf("refused requests asked %d times whether the account is verified", got-calls)
@@ -154,11 +154,11 @@ func TestCreationLimitWindow(t *testing.T) {
 	}
 
 	time.Sleep(time.Until(before.Add(window - 500*time.Millisecond)))
-	wantLimited(t, f.send(owner, validBody))
+	wantLimited(t, f.sendAs(owner, validBody))
 	time.Sleep(time.Until(asked.Add(time.Duration(seconds) * time.Second)))
-	wantStatus(t, f.send(owner, validBody), http.StatusCreated)
+	wantStatus(t, f.sendAs(owner, validBody), http.StatusCreated)
 	// Only the first has left: the window slides.
-	wantLimited(t, f.send(owner, validBody))
+	wantLimited(t, f.sendAs(owner, validBody))
 }
 
 // AC-LIM-03: Retry-After is in whole seconds, rounded up.
@@ -201,21 +201,21 @@ func TestEveryAnswerCounts(t *testing.T) {
 
 	f.accounts.anonymous = true
 	for range 10 {
-		wantStatus(t, f.send(owner, validBody), http.StatusUnauthorized)
+		wantStatus(t, f.sendAs(owner, validBody), http.StatusUnauthorized)
 	}
 	f.accounts.anonymous = false
 
-	wantStatus(t, f.send(owner, taken), http.StatusCreated)
-	wantStatus(t, f.send(owner, taken), http.StatusConflict)
-	wantStatus(t, f.send(owner, "{"), http.StatusBadRequest)
-	wantStatus(t, f.send(owner, `{"destination":"ftp://example.com/"}`), http.StatusUnprocessableEntity)
+	wantStatus(t, f.sendAs(owner, taken), http.StatusCreated)
+	wantStatus(t, f.sendAs(owner, taken), http.StatusConflict)
+	wantStatus(t, f.sendAs(owner, "{"), http.StatusBadRequest)
+	wantStatus(t, f.sendAs(owner, `{"destination":"ftp://example.com/"}`), http.StatusUnprocessableEntity)
 	f.accounts.verified = false
-	wantStatus(t, f.send(owner, validBody), http.StatusForbidden)
+	wantStatus(t, f.sendAs(owner, validBody), http.StatusForbidden)
 	f.accounts.verified = true
 	f.module.SetKeys(func() (string, error) { return "bad", nil })
-	wantStatus(t, f.send(owner, validBody), http.StatusInternalServerError)
+	wantStatus(t, f.sendAs(owner, validBody), http.StatusInternalServerError)
 
-	wantLimited(t, f.send(owner, validBody))
+	wantLimited(t, f.sendAs(owner, validBody))
 }
 
 // AC-LIM-02: the limit follows the account, not the address.
@@ -236,8 +236,8 @@ func TestCreationLimitFollowsTheAccount(t *testing.T) {
 	wantLimited(t, from(otherAccount, "192.0.2.1"))
 }
 
-// AC-LIM-02: the redirect and the other methods and paths are not limited, with
-// the limit used up.
+// AC-LIM-02: the redirect, the list, the details and the deactivation are not
+// limited, with the limit used up.
 func TestOnlyCreationIsLimited(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, newLimiter(t, testkit.RedisState(t).Addr, "1", "1h"))
@@ -245,21 +245,21 @@ func TestOnlyCreationIsLimited(t *testing.T) {
 	if got.status != http.StatusCreated {
 		t.Fatalf("status = %d", got.status)
 	}
-	wantLimited(t, f.send(owner, validBody))
+	wantLimited(t, f.sendAs(owner, validBody))
 	for range 30 {
 		if status, _ := f.location(t, *got.link.Key); status != http.StatusFound {
 			t.Fatalf("redirect = %d, want 302", status)
 		}
 	}
-	for _, test := range []struct{ method, path string }{
-		{http.MethodGet, "/api/v1/links"},
-		{http.MethodGet, "/api/v1/links/" + got.link.Id},
-		{http.MethodPost, "/api/v1/links/" + got.link.Id + "/deactivate"},
+	for _, test := range []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodGet, "/links", http.StatusOK},
+		{http.MethodGet, "/links/" + got.link.Id, http.StatusOK},
+		{http.MethodPost, "/links/" + got.link.Id + "/deactivate", http.StatusNoContent},
 	} {
-		rec := f.request(t, test.method, "app.localhost", test.path, "application/json", "")
-		if rec.Code == http.StatusTooManyRequests {
-			t.Errorf("%s %s = 429", test.method, test.path)
-		}
+		wantStatus(t, f.send(t, owner, test.method, test.path), test.status)
 	}
 }
 
