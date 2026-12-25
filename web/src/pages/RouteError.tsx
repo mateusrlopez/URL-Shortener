@@ -1,6 +1,6 @@
 import { useRouteError } from 'react-router'
 import { errorMessage } from '../api/messages'
-import { usePageTitle } from './usePageTitle'
+import { usePageTitle } from '../hooks/usePageTitle'
 
 export function RouteError() {
   const error = useRouteError()

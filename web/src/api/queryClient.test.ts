@@ -1,6 +1,6 @@
 import { onlineManager } from '@tanstack/react-query'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ApiError } from '../api/errors'
+import { ApiError } from './errors'
 import { createQueryClient, shouldRetry } from './queryClient'
 
 describe('query defaults', () => {
