@@ -16,8 +16,8 @@ import (
 )
 
 // AC-DSH-06, AC-LNK-12: with the real identity module and the two pools of an
-// instance, a dashboard over its time limit is 503 while a redirect answers,
-// no session is 401 and another host does not serve the routes.
+// instance, a dashboard reads nothing through the redirect pool and over its
+// time limit is 503 while a redirect answers, no session is 401 and another host does not serve the routes.
 func TestDashboardIsWired(t *testing.T) {
 	const account = "0190b3c4-0000-7000-8000-000000000001"
 	db := testkit.Postgres(t)
@@ -54,6 +54,8 @@ func TestDashboardIsWired(t *testing.T) {
 		"/api/v1/links/" + id + "/metrics/summary",
 		"/api/v1/links/" + id + "/metrics/timeseries?interval=day",
 	}
+	// Only the dashboard runs until the count is read again.
+	redirectReads := a.redirectDB.Stat().AcquireCount()
 	for _, path := range paths {
 		if rec := send(app, path, true); rec.Code != http.StatusOK {
 			t.Errorf("%s = %d %s, want 200", path, rec.Code, rec.Body)
@@ -65,6 +67,10 @@ func TestDashboardIsWired(t *testing.T) {
 		if rec := send("s.localhost:8080", path, true); rec.Code != http.StatusNotFound {
 			t.Errorf("%s on the short host = %d, want 404", path, rec.Code)
 		}
+	}
+
+	if got := a.redirectDB.Stat().AcquireCount(); got != redirectReads {
+		t.Errorf("the dashboard took %d connections of the redirect pool", got-redirectReads)
 	}
 
 	// The one connection of the management pool is taken.
