@@ -11,16 +11,20 @@ import { createRoutes } from './routes'
 
 const account = () => Response.json({ email: 'ana@mail.example', emailVerified: true })
 const failure = () => new Response('<html>', { status: 502 })
+const problem = (code: string) => () =>
+  Response.json({ title: code, status: 401, code }, { status: 401, headers: { 'Content-Type': 'application/problem+json' } })
+// What a visitor without a session gets.
+const visitor = { 'GET /account': problem('unauthenticated'), 'POST /auth/refresh': problem('session_ended') }
 
 // The app with a session, over answers that the test changes.
-function openApp(answers: Record<string, () => Response | Promise<Response>>) {
+function openApp(answers: Record<string, () => Response | Promise<Response>>, path = '/account') {
   vi.stubGlobal('fetch', async (request: Request) => {
     const answer = answers[`${request.method} ${new URL(request.url).pathname.replace('/api/v1', '')}`]
     return (await answer()).clone()
   })
   const client = createQueryClient()
   client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retryDelay: 0 } })
-  const router = createMemoryRouter(createRoutes(features), { initialEntries: ['/account'] })
+  const router = createMemoryRouter(createRoutes(features), { initialEntries: [path] })
   render(
     <StrictMode>
       <QueryClientProvider client={client}>
@@ -71,5 +75,112 @@ describe('AC-WEB-01: the toast of a failed logout', () => {
     await heading()
     expect(router.state.location.pathname).toBe('/account')
     expect(screen.queryByText(/Could not log out/)).toBeNull()
+  })
+})
+
+const login = () => screen.findByRole('heading', { level: 1, name: 'Log in' })
+const main = () => screen.getByRole('main')
+
+describe('AC-WEB-05: the focus on a redirect', () => {
+  it.each(['/', '/account', '/links/abc'])('stays on the body in a first load of %s without a session', async (path) => {
+    const { router } = openApp(visitor, path)
+    await login()
+
+    expect(router.state.location.pathname).toBe('/login')
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('stays on the body when the session fails once and is retried by itself', async () => {
+    let reads = 0
+    openApp({ ...visitor, 'GET /account': () => (reads++ === 0 ? failure() : problem('unauthenticated')()) })
+    await login()
+
+    expect(reads).toBeGreaterThan(1)
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('moves to the content on the navigations after the redirect, back and forward included', async () => {
+    const { router } = openApp(visitor)
+    await login()
+
+    await userEvent.click(screen.getByRole('link', { name: 'Create an account' }))
+    expect(document.activeElement).toBe(main())
+
+    for (const delta of [-1, 1]) {
+      screen.getByRole<HTMLAnchorElement>('link', { name: 'URL Shortener' }).focus()
+      await router.navigate(delta)
+      await waitFor(() => expect(document.activeElement).toBe(main()))
+    }
+  })
+
+  it('moves to the content when the session ends on a page that was shown', async () => {
+    const answers = { 'GET /account': account as () => Response | Promise<Response>, ...{ 'POST /auth/refresh': problem('session_ended') } }
+    const { client } = openApp(answers)
+    await heading()
+    expect(document.activeElement).toBe(document.body)
+
+    answers['GET /account'] = problem('unauthenticated')
+    void client.invalidateQueries()
+
+    await login()
+    expect(document.activeElement).toBe(main())
+  })
+
+  it('moves to the content on logout', async () => {
+    openApp({ 'GET /account': account, 'POST /auth/logout': () => new Response(null, { status: 204 }) })
+    await heading()
+
+    await userEvent.click(button('Log out'))
+
+    await login()
+    expect(document.activeElement).toBe(main())
+  })
+
+  it('moves to the content when the login leads to the requested page', async () => {
+    const answers = {
+      ...visitor,
+      'POST /auth/login': () => {
+        answers['GET /account'] = account
+        return new Response(null, { status: 204 })
+      },
+    }
+    openApp(answers)
+    await login()
+
+    await userEvent.type(screen.getByLabelText('Email'), 'ana@mail.example')
+    await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery')
+    await userEvent.click(button('Log in'))
+
+    await heading()
+    expect(document.activeElement).toBe(main())
+  })
+
+  it('stays on the body when the login redirects a session in its first load', async () => {
+    const { router } = openApp({ 'GET /account': account }, '/login')
+
+    await screen.findByRole('heading', { level: 1, name: 'Create a link' })
+    expect(router.state.location.pathname).toBe('/')
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('moves to the content after a login sent before the session was answered', async () => {
+    let answer!: (response: Response) => void
+    const slow = new Promise<Response>((resolve) => (answer = resolve))
+    const answers = {
+      'GET /account': (() => slow) as () => Response | Promise<Response>,
+      'POST /auth/login': () => {
+        answers['GET /account'] = account
+        return new Response(null, { status: 204 })
+      },
+    }
+    openApp(answers, '/login')
+
+    await userEvent.type(screen.getByLabelText('Email'), 'ana@mail.example')
+    await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery')
+    await userEvent.click(button('Log in'))
+
+    await screen.findByRole('heading', { level: 1, name: 'Create a link' })
+    expect(document.activeElement).toBe(main())
+    answer(account())
   })
 })
