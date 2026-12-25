@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../../../api/client'
 import { Button, Field, Notice } from '../../../components/ui'
 import { FooterLink, SoloCard } from '../components/SoloCard'
-import { useForm } from '../hooks/useForm'
+import { useForm } from '../../../hooks/useForm'
 import { email } from '../utils/fields'
 
 export function ForgotPasswordPage() {

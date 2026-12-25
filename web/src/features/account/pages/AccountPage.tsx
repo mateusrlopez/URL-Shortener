@@ -1,11 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
 import { api } from '../../../api/client'
-import { errorMessage } from '../../../api/messages'
+import { ResendVerification } from '../../../components/ResendVerification'
 import { Button, Card, Icon, Notice, PasswordField } from '../../../components/ui'
-import { useAction } from '../../../hooks/useAction'
 import { usePageTitle } from '../../../hooks/usePageTitle'
-import { useForm } from '../hooks/useForm'
+import { useForm } from '../../../hooks/useForm'
 import { useSession } from '../hooks/useSession'
 import { confirmation, existingPassword, newPassword } from '../utils/fields'
 import { endSession } from '../utils/session'
@@ -35,37 +33,10 @@ export function AccountPage() {
             </dd>
           </div>
         </dl>
-        {!account.emailVerified && <Resend email={account.email} />}
+        {!account.emailVerified && <ResendVerification email={account.email} />}
       </Card>
       <ChangePassword email={account.email} />
     </div>
-  )
-}
-
-function Resend({ email }: { email: string }) {
-  const resend = useAction()
-  const [sent, setSent] = useState(false)
-
-  return (
-    <>
-      <p className="text-muted">Open the verification email we sent you. It is valid for 24 hours after it was sent.</p>
-      {sent && <Notice variant="success">Verification email sent again.</Notice>}
-      {resend.error !== null && <Notice variant="error">{errorMessage(resend.error)}</Notice>}
-      <Button
-        variant="secondary"
-        className="sm:self-start"
-        pending={resend.pending}
-        onClick={() =>
-          void resend.run(async () => {
-            setSent(false)
-            await api.POST('/auth/resend-verification', { body: { email } })
-            setSent(true)
-          })
-        }
-      >
-        Resend email
-      </Button>
-    </>
   )
 }
 

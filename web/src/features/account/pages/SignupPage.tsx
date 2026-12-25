@@ -4,7 +4,7 @@ import { errorMessage } from '../../../api/messages'
 import { Button, Field, Notice, PasswordField } from '../../../components/ui'
 import { useAction } from '../../../hooks/useAction'
 import { FooterLink, SoloCard } from '../components/SoloCard'
-import { useForm } from '../hooks/useForm'
+import { useForm } from '../../../hooks/useForm'
 import { confirmation, email, newPassword } from '../utils/fields'
 import { resentWithoutSession } from '../utils/words'
 
