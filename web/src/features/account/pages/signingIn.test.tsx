@@ -1,5 +1,5 @@
 // The login and the verification screen, where they differ from the mockups.
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { button, empty, fakeApi, field, heading, held, offline, openApp, problem } from '../utils/testApp'
@@ -15,12 +15,19 @@ describe('AC-WEB-01: a verification email that expired or was used', () => {
     return api
   }
 
-  it('is information, not an error, and leads to the login first', async () => {
+  const notice = 'This verification email has expired or was already used.'
+  // Under the divider, so outside the form and the notice.
+  const footerLink = (name: string) => {
+    const link = screen.getByRole('link', { name })
+    expect(link.closest('form, [data-notice]')).toBeNull()
+    return link.getAttribute('href')
+  }
+
+  it('is information, not an error, and has the way to the login under the divider', async () => {
     await open()
 
-    const notice = screen.getByRole('status')
-    expect(notice.textContent).toMatch(/^Already verified\? Log in/)
-    expect(within(notice).getByRole('link', { name: 'Log in' }).getAttribute('href')).toBe('/login')
+    expect(screen.getByRole('status').textContent).toBe(notice)
+    expect(footerLink('Already verified? Log in')).toBe('/login')
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByRole('link', { name: 'Back to log in' })).toBeNull()
     expect(screen.queryByText(/is verified/)).toBeNull()
@@ -31,19 +38,33 @@ describe('AC-WEB-01: a verification email that expired or was used', () => {
   it('leads to the account with a session', async () => {
     await open('valid')
 
-    const link = await screen.findByRole('link', { name: 'Go to your account' })
-    expect(link.getAttribute('href')).toBe('/account')
-    expect(screen.queryByRole('link', { name: 'Log in' })).toBeNull()
+    await screen.findByRole('link', { name: 'Already verified? Go to your account' })
+    expect(footerLink('Already verified? Go to your account')).toBe('/account')
+    expect(screen.queryByRole('link', { name: 'Already verified? Log in' })).toBeNull()
   })
 
-  it('has the way to the login again once the notice gives way to another', async () => {
-    await open()
+  it.each([
+    ['succeeds', () => empty(202), resentWithoutSession],
+    ['fails', () => problem(503, 'internal_error'), 'Something failed on the server.'],
+  ])('keeps the same way out after a resend that %s', async (_, answer, message) => {
+    const api = await open()
+    api.on('POST /auth/resend-verification', answer)
     await userEvent.type(field('Email'), 'ana@mail.example')
 
     await userEvent.click(button('Resend email'))
 
-    await screen.findByText(resentWithoutSession)
-    expect(screen.getByRole('link', { name: 'Back to log in' })).toBeDefined()
+    await screen.findByText(message, { exact: false })
+    expect(footerLink('Already verified? Log in')).toBe('/login')
+    expect(screen.queryByRole('link', { name: 'Back to log in' })).toBeNull()
+  })
+
+  it('leaves "Back to log in" to the page without a token', async () => {
+    fakeApi()
+    openApp('/verify-email')
+    await screen.findByText('Open the verification email again, or ask for a new one.')
+
+    expect(footerLink('Back to log in')).toBe('/login')
+    expect(screen.queryByRole('link', { name: /Already verified/ })).toBeNull()
   })
 })
 

@@ -314,7 +314,7 @@ describe('AC-WEB-01: verification', () => {
     api.on('POST /auth/resend-verification', () => empty(202))
     openApp('/verify-email#token=used')
 
-    await screen.findByRole('link', { name: 'Log in' })
+    await screen.findByRole('link', { name: 'Already verified? Log in' })
     await fill({ Email: 'ana@mail.example' })
     await userEvent.click(button('Resend email'))
 

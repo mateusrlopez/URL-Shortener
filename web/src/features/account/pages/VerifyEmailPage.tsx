@@ -87,9 +87,9 @@ function Verification({ token }: { token: string }) {
     return (
       <NewEmail
         focusTitle={retried}
-        notice={<UsedEmail />}
+        notice={<Notice>This verification email has expired or was already used.</Notice>}
         lead="If your email is not verified yet, send a new one."
-        linksOut
+        footer={<AlreadyVerified />}
       />
     )
   }
@@ -119,20 +119,14 @@ function Verified({ focusTitle }: { focusTitle: boolean }) {
 }
 
 // The server answers the same for an email that expired and one already used, so
-// nothing here says that the account is verified.
-function UsedEmail() {
+// this asks and never says that the account is verified.
+function AlreadyVerified() {
   const loggedIn = !!useSession().data?.account
 
   return (
-    <Notice>
-      <p className="flex flex-wrap items-center gap-x-1">
-        Already verified?{' '}
-        <Link to={loggedIn ? '/account' : '/login'} className="inline-flex min-h-10 items-center">
-          {loggedIn ? 'Go to your account' : 'Log in'}
-        </Link>
-      </p>
-      <p>This verification email has expired or was already used.</p>
-    </Notice>
+    <FooterLink to={loggedIn ? '/account' : '/login'}>
+      {loggedIn ? 'Already verified? Go to your account' : 'Already verified? Log in'}
+    </FooterLink>
   )
 }
 
@@ -142,13 +136,12 @@ function NewEmail({
   notice,
   lead,
   focusTitle,
-  linksOut = false,
+  footer = <FooterLink to="/login">Back to log in</FooterLink>,
 }: {
   notice: ReactNode
   lead?: string
   focusTitle?: boolean
-  // The notice has its own way out, so the footer is not needed while it shows.
-  linksOut?: boolean
+  footer?: ReactNode
 }) {
   const [sent, setSent] = useState(false)
   const form = useForm({ email }, async (values) => {
@@ -156,14 +149,9 @@ function NewEmail({
     await api.POST('/auth/resend-verification', { body: values })
     setSent(true)
   })
-  const replaced = sent || !!form.failure
 
   return (
-    <SoloCard
-      title={title}
-      focusTitle={focusTitle}
-      footer={(!linksOut || replaced) && <FooterLink to="/login">Back to log in</FooterLink>}
-    >
+    <SoloCard title={title} focusTitle={focusTitle} footer={footer}>
       {sent ? (
         <Notice variant="success">{resentWithoutSession}</Notice>
       ) : form.failure ? (
