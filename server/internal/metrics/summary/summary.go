@@ -19,10 +19,6 @@ import (
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/summary/internal/db"
 )
 
-// windowDays is how many calendar days in UTC the series covers, today
-// included.
-const windowDays = 30
-
 // Module serves the summary and the time series.
 type Module struct {
 	queries *db.Queries
@@ -83,17 +79,17 @@ func intervalOf(rawQuery string) (metrics.TimeSeriesInterval, bool) {
 // series counts the visits of link by interval, in the window that now decides,
 // oldest first, with the empty periods as zero.
 //
-// The window starts at 00:00 UTC, 29 days before the day of now, and ends with
-// the hour of now, for both intervals, so that their sums agree. An event that
-// the clock of another instance put slightly after now counts if it is within
-// that hour, and is left out after it.
+// The window starts at metrics.WindowStart and ends with the hour of now, for
+// both intervals, so that their sums agree. An event that the clock of another
+// instance put slightly after now counts if it is within that hour, and is left
+// out after it.
 func (m *Module) series(ctx context.Context, link links.ID, interval metrics.TimeSeriesInterval,
 	now time.Time,
 ) ([]metrics.TimeSeriesPoint, error) {
 	// Truncate counts from the zero time in UTC, so these are whole hours and
 	// days of UTC, in which every day has 24 hours.
 	hour := now.UTC().Truncate(time.Hour)
-	since := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1-windowDays)
+	since := metrics.WindowStart(now)
 	before := hour.Add(time.Hour)
 	step := time.Hour
 	if interval == metrics.TimeSeriesIntervalDay {
