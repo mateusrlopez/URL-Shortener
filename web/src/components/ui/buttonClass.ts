@@ -5,8 +5,9 @@ const variants = {
   secondary: 'border-field text-text not-disabled:hover:border-text',
   // For what confirms a permanent action, and for nothing else.
   danger: 'border-transparent bg-danger text-background not-disabled:hover:brightness-110',
-  // Only for an icon button: no visible fill or border.
-  plain: 'border-transparent text-text',
+  // Only for an icon button: no visible fill or border, and the color of the
+  // text around it.
+  plain: 'border-transparent',
 }
 
 export type ButtonVariant = keyof typeof variants

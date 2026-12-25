@@ -57,8 +57,9 @@ export function useForm<Name extends string>(
     const found: Errors<Name> = {}
     for (const name of names) {
       const { repeats, check } = rules[name]
-      // An error of the first password comes before the difference.
-      if (repeats && found[repeats as Name]) {
+      // An error of the first password comes before the difference. When both
+      // are empty, each one says that it is missing.
+      if (repeats && found[repeats as Name] && (values[name] || values[repeats as Name])) {
         continue
       }
       const code = check(values[name], values)

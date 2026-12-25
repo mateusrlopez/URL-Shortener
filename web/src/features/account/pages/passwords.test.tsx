@@ -159,6 +159,16 @@ describe.each(screens)('AC-WEB-01: the passwords of $path', (page) => {
     expect(api.sent(page.route)).toEqual([])
   })
 
+  it('asks for each of the two when both are empty', async () => {
+    const api = await open()
+
+    await userEvent.click(button(page.submit))
+
+    expect(screen.getByText('Choose a password.')).toBeDefined()
+    expect(screen.getByText('Type the new password again.')).toBeDefined()
+    expect(api.sent(page.route)).toEqual([])
+  })
+
   it('asks for the second one', async () => {
     const api = await open()
     await type({ [page.first]: password })

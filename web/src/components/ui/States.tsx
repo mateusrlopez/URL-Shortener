@@ -10,8 +10,8 @@ export function Loading({ label = 'Loading…', page = false }: { label?: string
   const filled = useFilled()
   const content = filled && (
     <>
-      <Spinner large={page} />
-      {page ? <span>{label}</span> : label}
+      <Spinner large={page} className={page ? 'text-text' : undefined} />
+      {label}
     </>
   )
 
@@ -19,7 +19,7 @@ export function Loading({ label = 'Loading…', page = false }: { label?: string
     return (
       <PageState>
         {/* The height of both lines is taken before they arrive. */}
-        <p role="status" className="flex min-h-22 flex-col items-center gap-4 text-muted">
+        <p role="status" className="flex min-h-22 flex-col items-center gap-4 text-lg text-muted">
           {content}
         </p>
       </PageState>
