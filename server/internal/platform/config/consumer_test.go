@@ -14,6 +14,7 @@ func consumerEnv(more map[string]string) func(string) (string, bool) {
 		"REDIS_CACHE_ADDR": "localhost:6379",
 		"REDIS_STATE_ADDR": "localhost:6380",
 		"JWT_SECRET":       "a fictitious secret of at least 32 bytes",
+		"BLOCKLIST_FILE":   "blocklist.txt",
 	}
 	for name, value := range more {
 		env[name] = value

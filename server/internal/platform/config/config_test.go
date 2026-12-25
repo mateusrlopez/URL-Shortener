@@ -16,8 +16,10 @@ const redisStateAddr = "redis-state:6379"
 // jwtSecret is the other one, of exactly the smallest size.
 const jwtSecret = "0123456789abcdef0123456789abcdef"
 
-// env gives vars, and a REDIS_CACHE_ADDR, a JWT_SECRET and a REDIS_STATE_ADDR
-// when they have none.
+const blocklistFile = "blocklist.txt"
+
+// env gives vars, and a REDIS_CACHE_ADDR, a JWT_SECRET, a REDIS_STATE_ADDR and
+// a BLOCKLIST_FILE when they have none.
 func env(vars map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
 		v, ok := vars[name]
@@ -29,6 +31,9 @@ func env(vars map[string]string) func(string) (string, bool) {
 		}
 		if !ok && name == "REDIS_STATE_ADDR" {
 			return redisStateAddr, true
+		}
+		if !ok && name == "BLOCKLIST_FILE" {
+			return blocklistFile, true
 		}
 		return v, ok
 	}
@@ -53,6 +58,7 @@ func TestLoadDefaults(t *testing.T) {
 		},
 		AppURL:     "http://app.localhost:8080",
 		Mail:       Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
+		Links:      Links{ShortURL: "http://s.localhost:8080", BlocklistFile: blocklistFile},
 		RedisCache: Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
 		Protection: Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100},
 		JWTSecret:  NewSecret(jwtSecret),
@@ -96,6 +102,7 @@ func TestLoadValues(t *testing.T) {
 		LogLevel:        slog.LevelDebug,
 		AppURL:          "http://app.localhost:8080",
 		Mail:            Mail{SMTPAddr: "localhost:1025", From: "no-reply@app.localhost"},
+		Links:           Links{ShortURL: "http://s.localhost:8080", BlocklistFile: blocklistFile},
 		RedisCache:      Redis{Addr: redisAddr, PoolSize: 20, Timeout: 50 * time.Millisecond},
 		Protection:      Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100},
 		JWTSecret:       NewSecret(jwtSecret),

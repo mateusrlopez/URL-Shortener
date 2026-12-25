@@ -91,15 +91,15 @@ func TestOtherOriginsAreRefused(t *testing.T) {
 }
 
 // slowSMTPServer accepts every message, after a delay before its greeting. It
-// returns its address and a channel with one value for each message it took.
-func slowSMTPServer(t *testing.T, delay time.Duration) (string, <-chan struct{}) {
+// returns its address and a channel with the text of each message it took.
+func slowSMTPServer(t *testing.T, delay time.Duration) (string, <-chan string) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	messages := make(chan struct{}, 100)
+	messages := make(chan string, 100)
 	serve := func(conn net.Conn) {
 		defer func() { _ = conn.Close() }()
 		in := textproto.NewReader(bufio.NewReader(conn))
@@ -114,11 +114,12 @@ func slowSMTPServer(t *testing.T, delay time.Duration) (string, <-chan struct{})
 			switch line {
 			case "DATA":
 				_, _ = io.WriteString(conn, "354 go on\r\n")
-				if _, err := in.ReadDotBytes(); err != nil {
+				data, err := in.ReadDotBytes()
+				if err != nil {
 					return
 				}
-				// Counted before the reply that the client waits for.
-				messages <- struct{}{}
+				// Sent before the reply that the client waits for.
+				messages <- string(data)
 			case "QUIT":
 				reply = "221 bye"
 			}

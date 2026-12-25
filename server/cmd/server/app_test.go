@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +49,16 @@ func start(t *testing.T, shutdownTimeout time.Duration, register func(*app)) *ru
 	return startWith(t, testDatabase(downDatabase), shutdownTimeout, register)
 }
 
+// emptyBlocklist is a valid blocklist file that blocks nothing.
+func emptyBlocklist(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "blocklist.txt")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatalf("write the blocklist: %v", err)
+	}
+	return path
+}
+
 func build(t *testing.T, cfg config.Config) *app {
 	t.Helper()
 	if cfg.Database == (config.Database{}) {
@@ -57,6 +69,12 @@ func build(t *testing.T, cfg config.Config) *app {
 	}
 	if cfg.Protection == (config.Protection{}) {
 		cfg.Protection = config.Protection{BreakerFailures: 10, BreakerPause: time.Second, ReadLimit: 100}
+	}
+	if cfg.Links.BlocklistFile == "" {
+		cfg.Links.BlocklistFile = emptyBlocklist(t)
+	}
+	if cfg.Links.ShortURL == "" {
+		cfg.Links.ShortURL = "http://s.localhost:8080"
 	}
 	if cfg.JWTSecret == (config.Secret{}) {
 		cfg.JWTSecret = config.NewSecret(testJWTSecret)
@@ -350,8 +368,8 @@ func TestRunRefusesInvalidConfiguration(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &record); err != nil {
 		t.Fatalf("log is not one JSON record: %v: %s", err, &out)
 	}
-	if record.Level != "ERROR" || len(record.Problems) != 6 {
-		t.Errorf("record = %+v, want an ERROR with 6 problems", record)
+	if record.Level != "ERROR" || len(record.Problems) != 7 {
+		t.Errorf("record = %+v, want an ERROR with 7 problems", record)
 	}
 	if strings.Contains(out.String(), "secret") {
 		t.Errorf("log prints a value: %s", &out)
