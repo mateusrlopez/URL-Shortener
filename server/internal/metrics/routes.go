@@ -104,10 +104,6 @@ func NewRoutes(mux *http.ServeMux, appURL string, logger *slog.Logger, accounts 
 // that serve receives ends at the limit of the whole request.
 func (rt *Routes) Handle(view string, serve ViewFunc) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), rt.limit)
-		defer cancel()
-		r = r.WithContext(ctx)
-
 		account, ok := rt.accounts.AccountID(r.Context())
 		if !ok {
 			rt.fail(w, r, "read the account", errors.New("no account in the request"))
@@ -123,7 +119,16 @@ func (rt *Routes) Handle(view string, serve ViewFunc) {
 		}
 	})
 	// A pattern with a host matches that host only.
-	rt.mux.Handle("GET "+rt.host+basePath+"/links/{linkId}/metrics/"+view, rt.accounts.RequireAccount(handler))
+	rt.mux.Handle("GET "+rt.host+basePath+"/links/{linkId}/metrics/"+view, rt.accounts.RequireAccount(rt.bounded(handler)))
+}
+
+// bounded ends the context of the request at the limit of the whole request.
+func (rt *Routes) bounded(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), rt.limit)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 // WriteJSON answers 200 with body.
