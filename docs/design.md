@@ -2,7 +2,7 @@
 
 How the web app looks and behaves. What each screen must do is in the [requirements](requirements.md), and the tools are in [ADR 0010](adr/0010-api-contract-frontend.md).
 
-**Status:** decided by Mateus on 2026-12-24, and reviewed by them the same day over mockups of the account, the links and one link
+**Status:** decided by Mateus on 2026-12-24, and reviewed by them the same day over mockups of the account, the links and one link, and then of every account screen
 
 **Values:** Mateus settled the colors, sizes and corners under [Colors](#colors) and [Type and shape](#type-and-shape) in slice 59, seeing the running app, and in that review. Any new value must follow the quality rules.
 
@@ -57,7 +57,7 @@ Defined once in the Tailwind theme and used by role. Screens never use a raw col
 - Body text of 16 px, secondary text of 14 px and never below 13 px.
 - Two texts stand out, and no other uses their sizes: the address just created, of 40 px (28 px on the narrow screen), and the sentence that opens a link, of 32 px (28 px).
 - Line heights are whole pixels. A fraction makes the browser round the icon, the shape and the text of one row to different sides.
-- The header fills the window. Content is at most 960 px wide, and a single centered card at most 480 px.
+- The header fills the window. Content is at most 960 px wide, and a single centered card at most 480 px. That card sits at the top of the page, so that it does not move when a notice or an error appears.
 - Corners of 12 px on cards and dialogs, and of 8 px on controls and notices.
 - Fields fill the width of their form. From `sm:` up, buttons have the width of their text, except in a single centered card. On the narrow screen the button of a form fills the width.
 
@@ -69,13 +69,13 @@ The first ones were built in slice 59, and slices 60 to 62 add the rest. They li
 |---|---|
 | Button | Main, secondary and danger, each with an in-progress state |
 | Icon button | Only the icon, with no visible fill or border, in an area of at least 40 x 40 px. It has an accessible name, a tooltip on hover and on focus, and the same visible focus as the rest |
-| Icon | One handmade set of inline SVG, in the color of the text, each centered in its box |
+| Icon | One handmade set of inline SVG, in the color of the text except where this document says otherwise, each centered in its box |
 | Field | Label, hint and error, linked to the input for screen readers |
 | Password field | A Field with an icon button inside it that shows or hides what was typed, hidden at first. What was typed never runs under the icon. Used wherever a password is set or changed, not in the login |
 | Card | Groups a form or a list |
 | Status | Shape and name: filled dot for active, ring for expired, dash for deactivated |
-| Notice | Information, success or error, each with its own fill and icon and with no border, so that it never looks like a field. Announced to screen readers |
-| Toast | For the failure of an action that has no place on the page, such as the logout. Over the content, announced, and closed by the person |
+| Notice | Information, success or error, each with its own fill and icon and with no border, so that it never looks like a field. The icon is in `muted`, `accent-strong` or `danger`, in that order, and centered on the whole message. Announced to screen readers |
+| Toast | For the failure of an action that has no place on the page, such as the logout. At the top of the window and centered, over the header and the content. Announced, and closed by the person |
 | Dialog | Native `<dialog>`. Starts with the focus on the safe option, and Esc cancels. While the action runs, neither Esc nor the safe option closes it, because the request was already sent |
 | Copy button | With text, or only the icon in a list. Confirms on the button itself, where the icon becomes a check for a moment. If copying fails, it says so |
 | Loading, empty and error states | The empty state says what to do next, and the error offers a retry. When they fill a page, they are larger and centered in it, the error with a warning icon |
@@ -90,13 +90,13 @@ The first ones were built in slice 59, and slices 60 to 62 add the rest. They li
 | `/verify-email`, `/reset-password` | Opened from an email | 60 |
 | `/account` | Email, verification status and password change | 60 |
 
-There is no landing page. Without a session, `/`, `/links/{id}` and `/account` lead to the login, which returns to the requested page. The header shows the email, which opens `/account`, and the logout, or the login without a session, both as icon buttons. The login page does not show the login icon.
+There is no landing page. Without a session, `/`, `/links/{id}` and `/account` lead to the login, which returns to the requested page. The header shows the email, which opens `/account`, and the logout, or the login without a session, both as icon buttons. The login page does not show the login icon, and while the session is not known the header shows only the name.
 
 Sign-up, reset and password change ask for the new password twice, and say next to the second field when they differ. Only the first is sent.
 
 ### Words
 
-- "Link" is only a short link. What is sent to confirm an account is a "verification email", and sending it again says "Verification email sent again."
+- "Link" is only a short link. What is sent to confirm an account is a "verification email", and sending it again says "Verification email sent again." Without a session, it says "If this address is waiting for verification, we sent it a new verification email.", because the address may have nothing to receive.
 - An error says what failed and what it means for the person. A failed logout says "Could not log out. You are still logged in."
 
 ### Links
