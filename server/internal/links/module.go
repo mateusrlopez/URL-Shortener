@@ -3,6 +3,7 @@ package links
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -43,6 +44,7 @@ type Settings struct {
 type Module struct {
 	store    *Store
 	accounts Accounts
+	limiter  Limiter
 	logger   *slog.Logger
 	shortURL string
 	rules    destinationRules
@@ -54,10 +56,15 @@ type Module struct {
 }
 
 // Register adds the operations on links of the contract to mux, on the host name
-// of the application only. pool is the management pool.
+// of the application only. pool is the management pool. limiter holds the limit
+// of creation, per account, the only operation that is limited, and there is no
+// module without one.
 func Register(mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger,
-	accounts Accounts, settings Settings,
+	accounts Accounts, limiter Limiter, settings Settings,
 ) (*Module, error) {
+	if limiter == nil {
+		return nil, errors.New("no limiter for the creation of links")
+	}
 	app, err := url.Parse(settings.AppURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse the address of the application: %w", err)
@@ -80,6 +87,7 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger,
 	m := &Module{
 		store:    NewStore(pool),
 		accounts: accounts,
+		limiter:  limiter,
 		logger:   logger,
 		shortURL: strings.TrimSuffix(settings.ShortURL, "/"),
 		rules:    destinationRules{own: own, blocked: settings.Blocklist.domains},
@@ -87,7 +95,7 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool, logger *slog.Logger,
 		newKey:   func() (string, error) { return newKey(rand.Reader) },
 	}
 	// A pattern with a host matches that host only.
-	mux.Handle("POST "+app.Hostname()+basePath+"/links", accounts.RequireAccount(http.HandlerFunc(m.create)))
+	mux.Handle("POST "+app.Hostname()+basePath+"/links", accounts.RequireAccount(m.limited(http.HandlerFunc(m.create))))
 	m.registerManagement(mux, app.Hostname())
 	return m, nil
 }

@@ -70,6 +70,7 @@ func TestLoadDefaults(t *testing.T) {
 		PartitionInterval: time.Hour,
 
 		RateLimit: RateLimit{AuthRequests: 5, AuthWindow: 15 * time.Minute,
+			LinkRequests: 20, LinkWindow: time.Hour,
 			Timeout: 50 * time.Millisecond, PoolSize: 10, LocalCounters: 10_000},
 	}
 	if cfg != want {
@@ -114,6 +115,7 @@ func TestLoadValues(t *testing.T) {
 		PartitionInterval: time.Hour,
 
 		RateLimit: RateLimit{AuthRequests: 5, AuthWindow: 15 * time.Minute,
+			LinkRequests: 20, LinkWindow: time.Hour,
 			Timeout: 50 * time.Millisecond, PoolSize: 10, LocalCounters: 10_000},
 	}
 	if cfg != want {
