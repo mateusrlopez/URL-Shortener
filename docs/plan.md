@@ -210,23 +210,23 @@ Sequential. Can run in parallel with phases A and B.
 
 ## Phase E: Dashboard API
 
-The three slices can run in parallel, each in its own files.
+Slice 50 goes first, with what the three share. Then 51 and 52 can run in parallel, each in its own files.
 
 - [ ] **50 · Summary and time series**
   - Goal: total, last visit, and series by hour or day.
   - Depends on: 22, 42
-  - Owns: `server/internal/metrics/summary/`
+  - Owns: `server/internal/metrics/summary/`, the files directly in `server/internal/metrics/` for what the three slices share, such as the session, the owner check and the errors, `server/internal/links/` only for the read that tells whether a link belongs to an account, and the wiring in `server/cmd/server/`
   - Criteria: AC-DSH-01, AC-DSH-02, AC-DSH-06, AC-ALI-06
   - Verify: empty periods appear as zero, and a query over the time limit returns `503`.
 - [ ] **51 · Referrers and agents**
   - Goal: rankings of domains, browsers, operating systems and devices.
-  - Depends on: 22, 42
+  - Depends on: 22, 42, 50
   - Owns: `server/internal/metrics/breakdown/`
   - Criteria: AC-DSH-03, AC-DSH-06
   - Verify: response time measured with one million events on a single link.
 - [ ] **52 · Event list**
   - Goal: cursor-paginated list with masked IPs.
-  - Depends on: 22, 42
+  - Depends on: 22, 42, 50
   - Owns: `server/internal/metrics/eventlist/`
   - Criteria: AC-DSH-04, AC-DSH-05
   - Verify: no repeated or skipped rows with new events and equal timestamps, and no response contains a full IP.
