@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	limit = 300 * time.Millisecond
+	limit = time.Second
 
 	timeoutBody = "{\"code\":\"query_timeout\",\"status\":503,\"title\":\"Service Unavailable\"}\n"
 )
