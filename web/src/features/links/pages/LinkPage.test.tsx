@@ -65,6 +65,7 @@ describe('AC-WEB-02: the page of a link', () => {
       undefined,
       when,
     ],
+    ['deactivated without the date', { status: 'deactivated' as const }, undefined, undefined, undefined],
   ])('AC-LNK-11: when %s, shows the right dates and actions', async (_, extra, expires, expired, ended) => {
     vi.stubEnv('TZ', 'Pacific/Auckland')
     server([{ ...link, ...extra }])

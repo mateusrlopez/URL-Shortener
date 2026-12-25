@@ -99,6 +99,14 @@ describe('AC-WEB-02: the list', () => {
     }
   })
 
+  it('AC-LNK-11: shows only the creation of a deactivated link that comes without the date', async () => {
+    fakeApi({ links: [aLink('1', { status: 'deactivated' })] })
+    openApp()
+    await screen.findByRole('list', { name: 'Your links' })
+
+    expect(within(rows()[0]).getByText(/24 Dec 2026/).parentElement?.textContent).toBe('Created 24 Dec 2026')
+  })
+
   it('AC-LNK-11: dates a deactivation in UTC in a browser behind it, just after midnight', async () => {
     vi.stubEnv('TZ', 'America/Sao_Paulo')
     fakeApi({ links: [aLink('1', { status: 'deactivated', deactivatedAt: '2027-01-01T00:30:00Z' })] })
