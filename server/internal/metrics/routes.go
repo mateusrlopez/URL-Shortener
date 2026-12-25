@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -32,6 +33,13 @@ const (
 	// which is what statement_timeout does.
 	queryCanceled = "57014"
 )
+
+// requestLimit bounds a whole dashboard request, the owner check and the view
+// together. The limit of the pool is per step, so the steps could add up past
+// the 10 s that NGINX waits for an answer and that the HTTP server takes to
+// write one. A request that long makes NGINX mark the instances as failed,
+// which the redirects share (AC-DSH-06). Over this limit, the answer is 503.
+const requestLimit = 8 * time.Second
 
 // ErrInvalidRequest is what a route returns for a parameter that it refuses,
 // answered as 400 invalid_request.
@@ -70,6 +78,8 @@ type Routes struct {
 	logger   *slog.Logger
 	accounts Accounts
 	links    Links
+	// limit is requestLimit. Tests shorten it before any request.
+	limit time.Duration
 }
 
 // NewRoutes returns the Routes that add to mux, on the host name of appURL
@@ -84,15 +94,20 @@ func NewRoutes(mux *http.ServeMux, appURL string, logger *slog.Logger, accounts 
 	if app.Hostname() == "" {
 		return nil, errors.New("the address of the application has no host")
 	}
-	return &Routes{mux: mux, host: app.Hostname(), logger: logger, accounts: accounts, links: linkStore}, nil
+	return &Routes{mux: mux, host: app.Hostname(), logger: logger, accounts: accounts, links: linkStore, limit: requestLimit}, nil
 }
 
 // Handle registers GET /api/v1/links/{linkId}/metrics/{view}. serve runs only
 // for a request with a session whose account owns the link: without one the
 // answer is 401, and for any other link 404, the same as of the routes of the
-// links (AC-LNK-12). No verified email is needed.
+// links (AC-LNK-12). No verified email is needed. The context of the request
+// that serve receives ends at the limit of the whole request.
 func (rt *Routes) Handle(view string, serve ViewFunc) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), rt.limit)
+		defer cancel()
+		r = r.WithContext(ctx)
+
 		account, ok := rt.accounts.AccountID(r.Context())
 		if !ok {
 			rt.fail(w, r, "read the account", errors.New("no account in the request"))
