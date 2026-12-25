@@ -229,7 +229,7 @@ func TestCooldown(t *testing.T) {
 			t.Errorf("at %s: %d, want 409", at, got.status)
 		}
 	}
-	c.set(free.Add(1000 * ninetyDays / 100))
+	c.set(free.Add(10 * ninetyDays))
 	if got := f.claim(t, "forever", "https://example.com/", time.Time{}); got.status != http.StatusConflict {
 		t.Errorf("without expiration: %d, want 409", got.status)
 	}
@@ -454,8 +454,8 @@ func TestConcurrentClaims(t *testing.T) {
 	}
 }
 
-// A database that fails is a 500, with nothing of the request in the log, and
-// no key instead of the alias.
+// AC-ALI-01, AC-LNK-02: a database that fails is a 500, with nothing of the
+// request in the log, and no key instead of the alias.
 func TestAliasCreationFailure(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

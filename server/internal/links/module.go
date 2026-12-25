@@ -47,8 +47,8 @@ type Module struct {
 	shortURL string
 	rules    destinationRules
 
-	// now is the clock of the expiration and of the cooldown, and newKey draws a key. Tests replace
-	// them before any request.
+	// now is the clock of the expiration and of the cooldown, and newKey draws
+	// a key. Tests replace them before any request.
 	now    func() time.Time
 	newKey func() (string, error)
 }
