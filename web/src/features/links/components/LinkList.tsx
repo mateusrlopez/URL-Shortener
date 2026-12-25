@@ -128,7 +128,9 @@ function Row({ link, onCopyFailure }: { link: Link; onCopyFailure: (button: HTML
             {shortDate(link.createdAt)}
             {expires && ','}
           </span>
-          {expires && <span className="inline-block"> {`expires ${shortDate(expires)}`}</span>}
+          {/* The space is outside, where it is not collapsed. */}
+          {expires && ' '}
+          {expires && <span className="inline-block">expires {shortDate(expires)}</span>}
         </p>
       </div>
       {/* One width, so that shapes, names and icons line up from row to row. */}

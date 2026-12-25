@@ -62,7 +62,7 @@ describe('AC-WEB-02: the list', () => {
     // "https://" is apart, for the narrow screen to leave out.
     expect(active.textContent).toContain('https://cafe.example/1')
     expect(within(active).getByText('https://').className).toContain('hidden sm:inline')
-    expect(active.textContent).toContain('24 Dec 2026, expires 31 Jan 2127')
+    expect(within(active).getByText(/24 Dec 2026/).parentElement?.textContent).toBe('24 Dec 2026, expires 31 Jan 2127')
     expect(within(active).getByText('Active')).toBeDefined()
     expect(within(expired).getByText('Expired')).toBeDefined()
     expect(within(expired).getByText('http://forms.example/r')).toBeDefined()

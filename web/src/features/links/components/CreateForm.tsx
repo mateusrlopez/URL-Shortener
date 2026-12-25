@@ -106,13 +106,23 @@ function DestinationHint({ value }: { value: string }) {
     <>
       Goes to{' '}
       <span className="text-text">
-        <bdi>{parts.before}</bdi>
-        <bdi className="font-semibold">{parts.domain}</bdi>
-        <bdi>{parts.after}</bdi>
+        <Isolated text={parts.before} />
+        <b className="font-semibold">
+          <Isolated text={parts.domain} />
+        </b>
+        <Isolated text={parts.after} />
       </span>
       . It cannot be changed later.
     </>
   )
+}
+
+// Letters written from right to left must not move what is around them, the
+// domain above all. Only text outside ASCII can have them, and isolating the
+// rest would only add places to break the line.
+function Isolated({ text }: { text: string }) {
+  // eslint-disable-next-line no-control-regex
+  return /[^\x00-\x7f]/.test(text) ? <bdi>{text}</bdi> : text
 }
 
 function AliasHint({ value }: { value: string }) {
