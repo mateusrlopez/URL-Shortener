@@ -17,6 +17,7 @@ import (
 	"github.com/mateusrlopez/URL-Shortener/server/internal/identity"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/links"
 	dashboard "github.com/mateusrlopez/URL-Shortener/server/internal/metrics"
+	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/breakdown"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/consume"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/ingest"
 	"github.com/mateusrlopez/URL-Shortener/server/internal/metrics/retention"
@@ -148,6 +149,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 		return nil, fmt.Errorf("dashboard: %w", err)
 	}
 	summary.Register(routes, managementDB)
+	breakdown.Register(routes, managementDB)
 	redisCache := redis.NewClient(cfg.RedisCache)
 	cache := redirect.NewCache(links.NewStore(redirectDB), redisCache, cfg.RedisCache.Timeout, metrics,
 		cfg.Protection, logger)
