@@ -252,7 +252,7 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Owns: `web/src/features/account/`, the shared directories of `web/src/` for the components, the theme, the header, the existing pages and what the account screens share, `web/src/app/` for what the header shows by session and for leading to the login without one, and for the end-to-end tests: `web/e2e/`, Playwright in `web/package.json` and `web/package-lock.json`, its configuration and what the other web tools need to know about it in `web/`, the `e2e` target of the `Makefile` with its line in `AGENTS.md`, and their job in `.github/`, and what its review decided in `docs/design.md`
   - Criteria: AC-WEB-01, AC-WEB-06 (partial)
   - Verify: every flow against the real API, including two open tabs. The end-to-end tests run in CI against the full environment, and a broken account screen fails them.
-- [ ] **61 · Links**
+- [x] **61 · Links**
   - Goal: create, copy, list and deactivate, with one or two end-to-end tests of the main flow.
   - Depends on: 42, 60
   - Owns: `web/src/features/links/`, the shared directories of `web/src/` for what its screens add to them, `web/src/features/account/` only to move to those directories what both use, such as the form and the resend of the verification email, with no change in behavior, `web/src/app/` and `web/src/pages/` for replacing the home page with the links, and its tests in `web/e2e/`
