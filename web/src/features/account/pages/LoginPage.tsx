@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { Button, Field, Notice } from '../../../components/ui'
 import { FooterLink, SoloCard } from '../components/SoloCard'
 import { useForm } from '../hooks/useForm'
@@ -35,24 +35,26 @@ export function LoginPage() {
   return (
     <SoloCard
       title="Log in"
-      footer={
-        <>
-          <FooterLink to="/forgot-password">Forgot your password?</FooterLink>
-          <FooterLink to="/signup">Create an account</FooterLink>
-        </>
-      }
+      footer={<FooterLink to="/signup">Create an account</FooterLink>}
     >
       {notice && !form.failure && <Notice variant={notice.variant}>{notice.text}</Notice>}
       {form.failure && <Notice variant="error">{form.failure}</Notice>}
       <form {...form.props} className="flex flex-col gap-4">
         <Field label="Email" name="email" type="email" autoComplete="username" error={form.errors.email} />
-        <Field
-          label="Password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          error={form.errors.password}
-        />
+        <div className="flex flex-col">
+          <Field
+            label="Password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            error={form.errors.password}
+          />
+          {/* The margin takes back part of the gap, which the area to touch
+              already gives. */}
+          <Link to="/forgot-password" className="-mb-3 inline-flex min-h-10 items-center self-start">
+            Forgot your password?
+          </Link>
+        </div>
         <Button type="submit" pending={form.pending}>
           Log in
         </Button>

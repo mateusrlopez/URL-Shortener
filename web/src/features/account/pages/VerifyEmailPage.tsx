@@ -33,8 +33,8 @@ function Verification({ token }: { token: string }) {
   const client = useQueryClient()
   const request = useRef<Promise<unknown>>(null)
   const [attempt, setAttempt] = useState(0)
-  const [retrying, setRetrying] = useState(false)
   const [result, setResult] = useState<Result>()
+  const retryButton = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     let listening = true
@@ -46,7 +46,6 @@ function Verification({ token }: { token: string }) {
     function settle(next: Result) {
       if (listening) {
         setResult(next)
-        setRetrying(false)
       }
     }
     request.current.then(
@@ -58,23 +57,28 @@ function Verification({ token }: { token: string }) {
     }
   }, [token, attempt, client])
 
-  function retry() {
-    if (!retrying) {
-      request.current = null
-      setRetrying(true)
-      setAttempt((count) => count + 1)
+  // After a retry that failed again, the focus goes back to where it was.
+  useEffect(() => {
+    if (attempt > 0 && result) {
+      retryButton.current?.focus()
     }
+  }, [attempt, result])
+
+  function retry() {
+    request.current = null
+    setResult(undefined)
+    setAttempt((count) => count + 1)
   }
 
+  // After a retry the button is gone, and the focus with it.
+  const retried = attempt > 0
   if (!result) {
     return (
-      <SoloCard title={title}>
+      <SoloCard title={title} focusTitle={retried}>
         <Loading label="Verifying your email…" />
       </SoloCard>
     )
   }
-  // After a retry the button is gone, and the focus with it.
-  const retried = attempt > 0
   if (result.error === undefined) {
     return <Verified focusTitle={retried} />
   }
@@ -83,19 +87,18 @@ function Verification({ token }: { token: string }) {
     return (
       <NewEmail
         focusTitle={retried}
-        notice={
-          <Notice variant="error">This verification email is no longer valid. It has expired or was already used.</Notice>
-        }
+        notice={<UsedEmail />}
         lead="If your email is not verified yet, send a new one."
+        linksOut
       />
     )
   }
   // The token was not used up: the same one can be sent again.
   return (
     <SoloCard title={title}>
-      {/* Leaves while retrying, so that the same failure is announced again. */}
-      {!retrying && <Notice variant="error">{errorMessage(error)}</Notice>}
-      <Button pending={retrying} onClick={retry}>
+      {/* New after each attempt, so that the same failure is announced again. */}
+      <Notice variant="error">{errorMessage(error)}</Notice>
+      <Button ref={retryButton} onClick={retry}>
         Try again
       </Button>
     </SoloCard>
@@ -115,18 +118,52 @@ function Verified({ focusTitle }: { focusTitle: boolean }) {
   )
 }
 
+// The server answers the same for an email that expired and one already used, so
+// nothing here says that the account is verified.
+function UsedEmail() {
+  const loggedIn = !!useSession().data?.account
+
+  return (
+    <Notice>
+      <p className="flex flex-wrap items-center gap-x-1">
+        Already verified?{' '}
+        <Link to={loggedIn ? '/account' : '/login'} className="inline-flex min-h-10 items-center">
+          {loggedIn ? 'Go to your account' : 'Log in'}
+        </Link>
+      </p>
+      <p>This verification email has expired or was already used.</p>
+    </Notice>
+  )
+}
+
 // Asks for another verification email. What it says takes the place of the
 // notice that brought the person here, so that two never pile up.
-function NewEmail({ notice, lead, focusTitle }: { notice: ReactNode; lead?: string; focusTitle?: boolean }) {
+function NewEmail({
+  notice,
+  lead,
+  focusTitle,
+  linksOut = false,
+}: {
+  notice: ReactNode
+  lead?: string
+  focusTitle?: boolean
+  // The notice has its own way out, so the footer is not needed while it shows.
+  linksOut?: boolean
+}) {
   const [sent, setSent] = useState(false)
   const form = useForm({ email }, async (values) => {
     setSent(false)
     await api.POST('/auth/resend-verification', { body: values })
     setSent(true)
   })
+  const replaced = sent || !!form.failure
 
   return (
-    <SoloCard title={title} focusTitle={focusTitle} footer={<FooterLink to="/login">Back to log in</FooterLink>}>
+    <SoloCard
+      title={title}
+      focusTitle={focusTitle}
+      footer={(!linksOut || replaced) && <FooterLink to="/login">Back to log in</FooterLink>}
+    >
       {sent ? (
         <Notice variant="success">{resentWithoutSession}</Notice>
       ) : form.failure ? (
