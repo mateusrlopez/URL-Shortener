@@ -141,20 +141,16 @@ export function Visits({ query, onGone }: { query: ReturnType<typeof useEvents>;
     if (!query.data) {
       return (
         <Card>
-          <div className="min-h-40">
+          <div className="grid min-h-40">
             {first.failure ? (
-              <div className="min-h-40 content-center">
-                <ErrorState
-                  place="fill"
-                  message={`Could not load the visits. ${errorMessage(first.failure)}`}
-                  pending={first.pending}
-                  onRetry={first.retry}
-                />
-              </div>
+              <ErrorState
+                place="fill"
+                message={`Could not load the visits. ${errorMessage(first.failure)}`}
+                pending={first.pending}
+                onRetry={first.retry}
+              />
             ) : (
-              <div className="h-40">
-                <Loading place="fill" label="Loading the visits…" />
-              </div>
+              <Loading place="fill" label="Loading the visits…" />
             )}
           </div>
         </Card>

@@ -47,7 +47,8 @@ export function LinkMetrics({ owner, linkId, onGone }: LinkMetricsProps) {
         {/* The total is that of the series, and of no other answer. */}
         <p className="min-h-12 sm:min-h-6">
           {total === undefined ? (
-            range ? `From ${range}, in UTC.` : 'In UTC.'
+            // Nothing to say yet: the line keeps its height.
+            range && `From ${range}, in UTC.`
           ) : (
             <>
               {total === 0 ? 'No visits' : <strong className="font-semibold tabular-nums">{count(total)} {total === 1 ? 'visit' : 'visits'}</strong>} from {range}, in UTC.

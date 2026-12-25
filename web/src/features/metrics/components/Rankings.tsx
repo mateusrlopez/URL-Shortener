@@ -92,7 +92,7 @@ export function RankingCards({
     if (failure) {
       return (
         <Card>
-          <div className="min-h-40">
+          <div className="grid min-h-40">
             <ErrorState
               place="fill"
               message={`Could not load the rankings. ${errorMessage(failure)}`}

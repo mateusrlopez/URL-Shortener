@@ -11,6 +11,15 @@ const Plot = lazy(() => import('./Plot'))
 
 const loading = <Loading place="fill" label="Loading the chart…" />
 
+// Its message is narrower than the card.
+function Failure(props: { message: string; pending?: boolean; onRetry: () => void }) {
+  return (
+    <div className="mx-auto h-full max-w-card">
+      <ErrorState place="fill" {...props} />
+    </div>
+  )
+}
+
 // The code of the chart may fail to arrive, and only a new load of the page asks
 // for it again.
 class PlotBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -25,8 +34,7 @@ class PlotBoundary extends Component<{ children: ReactNode }, { failed: boolean 
       return this.props.children
     }
     return (
-      <ErrorState
-        place="fill"
+      <Failure
         message={`Could not load the chart. ${errorMessage(undefined)}`}
         onRetry={() => window.location.reload()}
       />
@@ -91,8 +99,7 @@ export function ChartCard({ owner, linkId, days, place, onGone }: ChartCardProps
   function content() {
     if (!points) {
       return part.failure ? (
-        <ErrorState
-          place="fill"
+        <Failure
           message={`Could not load the chart. ${errorMessage(part.failure)}`}
           pending={part.pending}
           onRetry={part.retry}

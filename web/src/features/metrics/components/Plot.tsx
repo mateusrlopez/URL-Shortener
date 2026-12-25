@@ -38,6 +38,25 @@ function useSize() {
   return { box, ...size }
 }
 
+// The hours that have not come, hatched and named. Late in the day there is
+// little room, and the name is written upwards.
+function NotYet({ x, y, width, height }: { x: number; y: number; width: number; height: number }) {
+  const cx = x + width / 2
+  const cy = y + height / 2
+  const upwards = width < 60
+  return (
+    <g data-not-yet>
+      <rect x={x} y={y} width={width} height={height} fill="url(#not-yet)" />
+      <g transform={upwards ? `rotate(-90 ${cx} ${cy})` : undefined}>
+        <rect x={cx - 30} y={cy - 11} width="60" height={Math.min(22, upwards ? width : 22)} rx="4" className="fill-surface" />
+        <text x={cx} y={cy + 4} textAnchor="middle" className="fill-muted text-xs">
+          Not yet
+        </text>
+      </g>
+    </g>
+  )
+}
+
 // The bars, drawn by Recharts. The drawing is hidden from screen readers, which
 // get the list below. The value of one bar shows on hover, touch and the arrow
 // keys.
@@ -134,7 +153,7 @@ export default function Plot({ name, bars, ticks, empty }: PlotProps) {
                 <rect width="1" height="8" fill="var(--color-line)" />
               </pattern>
             </defs>
-            <CartesianGrid vertical={false} stroke="var(--color-line)" />
+            <CartesianGrid vertical={false} syncWithTicks stroke="var(--color-line)" />
             <XAxis
               dataKey="i"
               height={bottom}
@@ -166,28 +185,15 @@ export default function Plot({ name, bars, ticks, empty }: PlotProps) {
               axisLine={false}
               tickLine={false}
               tickFormatter={axisCount}
-              tick={{ className: 'fill-muted text-xs' }}
+              tick={{ fill: 'var(--color-muted)', className: 'text-xs' }}
             />
             {reached < bars.length && (
-              <g data-not-yet>
-                <rect x={left + reached * slot} y={top} width={(bars.length - reached) * slot} height={plotHeight} fill="url(#not-yet)" />
-                <rect
-                  x={left + reached * slot + ((bars.length - reached) * slot) / 2 - 30}
-                  y={top + plotHeight / 2 - 12}
-                  width="60"
-                  height="22"
-                  rx="4"
-                  className="fill-surface"
-                />
-                <text
-                  x={left + reached * slot + ((bars.length - reached) * slot) / 2}
-                  y={top + plotHeight / 2 + 4}
-                  textAnchor="middle"
-                  className="fill-muted text-xs"
-                >
-                  Not yet
-                </text>
-              </g>
+              <NotYet
+                x={left + reached * slot}
+                y={top}
+                width={(bars.length - reached) * slot}
+                height={plotHeight}
+              />
             )}
             {shown && <rect x={left + at! * slot} y={top} width={slot} height={plotHeight} className="fill-line" />}
             <Bar
