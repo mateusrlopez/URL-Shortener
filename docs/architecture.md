@@ -172,6 +172,11 @@ Referrer and user agent are truncated to 2,048 and 512 † characters.
 - **Authentication routes:** counted by IP, the one NGINX sees, and separately for each route. A request that the limit accepts counts whatever its answer, so an invalid one counts too. Those from another origin, and a password change without a valid session, are refused before the limit and do not count.
 - **`redis-state` down:** a call has 50 ms †. If it fails, the instance counts that request in its own memory, which holds at most 10,000 † counters and discards the oldest one when full.
 
+### Destinations
+
+- A destination that could not be sent byte for byte in `Location` is refused at creation.
+- To compare it with the shortener's own domains and with the blocklist, its host is converted to the form a browser uses. The stored destination does not change. See [ADR 0013](adr/0013-destination-checks.md).
+
 ### Aliases
 
 `alias_claims` has one row per alias, with its current link and the time it becomes available:
@@ -255,7 +260,7 @@ JSON logs with a request ID and without passwords, tokens, cookies or client IPs
 
 ## Configuration
 
-All through environment variables, validated at startup. The blocklist is a file with one domain per line. Ports and the Compose project name are configurable, so worktrees can run at the same time.
+All through environment variables, validated at startup. The blocklist is a file with one domain per line, read at startup, and a missing or invalid one prevents it. Ports and the Compose project name are configurable, so worktrees can run at the same time.
 
 ## Decisions
 
@@ -273,3 +278,4 @@ All through environment variables, validated at startup. The blocklist is a file
 | [0010](adr/0010-api-contract-frontend.md) | OpenAPI first and a React SPA |
 | [0011](adr/0011-testing-load-observability.md) | Testing, load and observability |
 | [0012](adr/0012-agent-workflow.md) | Agent workflow and integration |
+| [0013](adr/0013-destination-checks.md) | Checks of a destination |

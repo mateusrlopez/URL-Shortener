@@ -184,11 +184,11 @@ Sequential. Can run in parallel with phases A and B.
 ## Phase D: Links
 
 - [ ] **40 · Create links**
-  - Goal: creation with a random key, destination validation, blocklist and expiration.
+  - Goal: creation with a random key, destination validation, blocklist and expiration. Until slice 41, a request with an alias is refused with `422`, and never gets a key instead.
   - Depends on: 10, 31
-  - Owns: `server/internal/links/`, `deploy/blocklist.txt`
+  - Owns: `server/internal/links/`, `deploy/blocklist.txt`, the short address and the blocklist file in `server/internal/platform/config/` and `deploy/compose.yaml`, the `up` target of the `Makefile` for restarting the instances when the blocklist changes, the wiring in `server/cmd/server/`, the new required settings in the test of `server/cmd/seed/`, and `server/go.mod` and `server/go.sum` for `golang.org/x/net/idna`
   - Criteria: AC-LNK-01 to AC-LNK-08
-  - Verify: a forced collision is resolved, and variations in case, port and subdomain do not bypass the blocklist.
+  - Verify: a forced collision is resolved, and variations in case, port, subdomain, final dot and letters outside ASCII do not bypass the blocklist.
 - [ ] **41 · Aliases**
   - Goal: creation with an alias instead of a key, and a 90-day cooldown.
   - Depends on: 40
