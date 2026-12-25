@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { cx } from './cx'
-import { useFilled } from './useFilled'
+import { cx } from '../../utils/cx'
+import { useFilled } from '../../hooks/useFilled'
 
 const variants = {
   info: { border: 'border-field', icon: 'text-muted', symbol: 'i' },

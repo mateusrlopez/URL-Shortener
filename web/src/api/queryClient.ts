@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
-import { ApiError } from '../api/errors'
+import { ApiError } from './errors'
 
 // One more attempt, and only for what may succeed the next time: no answer at
 // all, or a failure of the server. A query that exceeded its time limit would

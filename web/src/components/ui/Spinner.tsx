@@ -1,4 +1,4 @@
-import { cx } from './cx'
+import { cx } from '../../utils/cx'
 
 // A ring with a gap, which still reads as "in progress" when it does not turn.
 export function Spinner({ className }: { className?: string }) {

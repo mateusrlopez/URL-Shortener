@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router'
-import type { Feature } from './feature'
+import type { Feature } from '../../app/feature'
 
 export function Layout({ navigation }: { navigation: Feature['navigation'] }) {
   const main = useRef<HTMLElement>(null)

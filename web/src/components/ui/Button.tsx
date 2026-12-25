@@ -1,5 +1,5 @@
 import type { ComponentProps, MouseEvent } from 'react'
-import { cx } from './cx'
+import { cx } from '../../utils/cx'
 import { Spinner } from './Spinner'
 
 const variants = {

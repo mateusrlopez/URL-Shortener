@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { cx } from './cx'
+import { cx } from '../../utils/cx'
 
 export interface CardProps extends ComponentProps<'div'> {
   // Without padding, for a list whose rows bring their own.

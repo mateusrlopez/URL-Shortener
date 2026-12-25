@@ -1,10 +1,10 @@
 import type { RouteObject } from 'react-router'
 import type { Feature } from './feature'
-import { Layout } from './Layout'
-import { HomePage } from './pages/HomePage'
-import { NotFoundPage } from './pages/NotFoundPage'
-import { ReloadingPage } from './pages/ReloadingPage'
-import { RouteError } from './RouteError'
+import { Layout } from '../components/layout/Layout'
+import { HomePage } from '../pages/HomePage'
+import { NotFoundPage } from '../pages/NotFoundPage'
+import { ReloadingPage } from '../pages/ReloadingPage'
+import { RouteError } from '../pages/RouteError'
 
 export function createRoutes(features: Feature[]): RouteObject[] {
   return [
