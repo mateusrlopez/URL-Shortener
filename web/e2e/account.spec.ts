@@ -90,7 +90,7 @@ test('AC-WEB-01, AC-AUT-10, AC-AUT-11: change the password', async ({ page, brow
   await reopenWithoutAccessToken(copy)
   await expect(copy.getByText('No links yet')).toBeVisible()
 
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: account.email }).click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: `${account.firstName} ${account.lastName}` }).click()
   await page.getByLabel('Current password', { exact: true }).fill(account.password)
   await page.getByLabel('New password', { exact: true }).fill(password)
   await page.getByLabel('Confirm new password', { exact: true }).fill(password)
