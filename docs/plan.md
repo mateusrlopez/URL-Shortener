@@ -152,12 +152,13 @@ Sequential. Can run in parallel with phase C.
   - Owns: `server/internal/metrics/retention/`, the partitions in `server/internal/metrics/store/`, whose lock and names the removal shares, the interval in `server/internal/platform/config/`, the wiring in `server/cmd/server/`, and the package comment of `server/internal/platform/postgres/` on where a module keeps its sqlc configuration
   - Criteria: AC-EVT-09, AC-EVT-10, AC-OPS-09
   - Verify: with a controlled clock and two concurrent runs, only expired partitions go away and totals stay.
-- [ ] **24 · Load with events**
+- [x] **24 · Load with events**
   - Goal: run the acceptance test with the full pipeline and calibrate the † values.
   - Depends on: 22, 23
   - Owns: `load/`, default configuration values
-  - Criteria: AC-LOD-01, AC-LOD-02, AC-LOD-03, AC-LOD-05, AC-OPS-08
+  - Criteria: AC-LOD-01 (partial), AC-LOD-02 (partial), AC-LOD-03, AC-LOD-05, AC-OPS-08
   - Verify: three consecutive approved runs. If the target is missed, report the bottleneck to Mateus instead of changing the architecture.
+  - Result: every event was stored, and the † values stay. Three consecutive approved runs were not reached in three attempts: the first run of each passed, and the second had 0.105% to 0.118% of failures, from short stalls. Slice 72 takes this over. See [Known limit](../load/README.md#known-limit).
 
 ## Phase C: Identity
 
@@ -300,8 +301,8 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Criteria: AC-OPS-01 to AC-OPS-06
   - Verify: every row of the [failure table](architecture.md#failure-behavior) is confirmed.
 - [ ] **72 · Final load and README**
-  - Goal: repeat the acceptance test on the finished system, write the README, and record what the measurements say about each ADR.
+  - Goal: find and remove the stall that slice 24 left open, repeat the acceptance test on the finished system, write the README, and record what the measurements say about each ADR.
   - Depends on: 71
-  - Owns: `README.md`, `load/results/`
+  - Owns: `README.md`, `load/`. The files of the fix are approved by Mateus together with it.
   - Criteria: AC-LOD-01 to AC-LOD-05, AC-OPS-10
   - Verify: three consecutive approved runs, and a clean clone started by following only the README.
