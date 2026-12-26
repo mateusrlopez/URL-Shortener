@@ -68,6 +68,36 @@ make load SCENARIOS=realistic,single RATE=1000 WARMUP=5 DURATION=20 VUS=100
 
 A report of such a run says it is not a baseline and goes to `results/dev/`, which Git ignores. So does a run on a dirty tree, on battery at the start or after any window, or with a problem. Untracked reports of earlier runs in `results/` do not make the tree dirty.
 
+## Short run with events already stored
+
+The long stall of the [known limit](#known-limit) comes with millions of events stored. This procedure starts from them, so that one run takes about 9 minutes and every run starts from the same state. It was made to compare settings of PostgreSQL, and it is not the acceptance test.
+
+```sh
+docker compose -f deploy/compose.yaml down --volumes   # deletes the data of this project
+make up
+make seed
+node load/fill.js            # stores the events
+node load/fill.js save       # stops the environment and copies the database
+
+# For each run:
+node load/fill.js restore    # stops the environment and puts the copy back
+make up
+# Wait for the machine to settle.
+SCENARIOS=realistic node load/run.js
+```
+
+The report goes to `results/dev/`, as that of any [shorter run](#shorter-runs).
+
+| What `fill.js` leaves | Why |
+|---|---|
+| 4,950,000 events of the seeded links, in the partition of today | What one full run stores |
+| The links of a third by the Zipf draw, a third to one link, a third in turn, in this order | As the three scenarios store them |
+| The last 450,000 stored after the vacuum of the table | An autovacuum of the events becomes due during the measured window, as in the second run of a sequence |
+| `link_totals` added in the statement that stores the events | It agrees with them, as the server keeps it |
+| A checkpoint, then a clean stop | No run starts with dirty pages or with a checkpoint under way. The statistics that autovacuum decides with are kept |
+
+`ROWS` and `BACKLOG` change the two numbers. The events carry dates of today in UTC, so a state saved on another day cannot be restored: fill again. The copy is in the volume `<project>_postgres-saved`, which `down --volumes` does not remove: `docker volume rm` does.
+
 ## One run at a time
 
 A run holds `/tmp/load-<project>.lock` from start to end. A run that was killed leaves it, and may leave its k6 container generating load. The next run then stops and says which command removes each.
