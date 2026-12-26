@@ -56,11 +56,17 @@ test('AC-WEB-04: a visit of a link shows in the sentence, the chart, the ranking
     .toBe(1)
   await page.reload()
 
-  await expect(page.getByText(/^1 visit since .*,\stoday\sat\s\d\d:\d\d\sUTC\.$/)).toBeVisible()
+  await expect(page.getByText(/^1 visit since .*:\sit\swas\stoday\sat\s\d\d:\d\d\sUTC\.$/)).toBeVisible()
   await expect(page.getByText(/^1 visit from .* to .*, in UTC\.$/)).toBeVisible()
   await expect(page.getByRole('list', { name: 'Visits per day' }).getByRole('listitem').last()).toHaveText(
     /: 1 visit so far$/,
   )
+  // The value over the last bar, which is at the edge, stays inside the chart.
+  const chart = page.getByRole('group', { name: /^Visits per day\./ })
+  await chart.focus()
+  const value = (await chart.locator('[data-value]').boundingBox())!
+  const bounds = (await chart.boundingBox())!
+  expect(value.x + value.width).toBeLessThanOrEqual(bounds.x + bounds.width)
   await page.getByRole('button', { name: 'By hour' }).click()
   await expect(
     page

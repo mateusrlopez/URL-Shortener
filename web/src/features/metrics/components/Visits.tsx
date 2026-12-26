@@ -19,6 +19,10 @@ const columns = [
 const cell = 'border-b border-line px-3 py-2.5 text-left align-top font-normal'
 // The time stays in place while the rest scrolls.
 const first = 'sticky left-0 z-1 border-r border-r-line bg-surface pl-4 whitespace-nowrap sm:border-r-0 sm:pl-6'
+// The ring of a focused row is drawn by its time, which stays in place: it goes
+// around what shows of the row, however far the table is scrolled.
+const ring =
+  '[tr:focus-visible>&]:after:pointer-events-none [tr:focus-visible>&]:after:absolute [tr:focus-visible>&]:after:inset-y-0 [tr:focus-visible>&]:after:left-0 [tr:focus-visible>&]:after:w-[100cqw] [tr:focus-visible>&]:after:border-2 [tr:focus-visible>&]:after:border-accent-strong [tr:last-child:focus-visible>&]:after:rounded-b-[calc(var(--radius-box)-1px)]'
 
 function Value({ value, none }: { value?: string; none: string }) {
   return <td className={cx(cell, value === undefined && 'text-muted')}>{value === undefined ? none : <Name>{value}</Name>}</td>
@@ -57,7 +61,7 @@ function Table({ rows }: { rows: Event[] }) {
         role="region"
         aria-label="Individual visits"
         onScroll={measure}
-        className="scrollbar-persistent overflow-x-auto rounded-[calc(var(--radius-box)-1px)] focus-visible:outline-0"
+        className="peer scrollbar-persistent @container overflow-x-auto rounded-[calc(var(--radius-box)-1px)] focus-visible:outline-0"
       >
         <table className="w-full min-w-225 table-fixed border-separate border-spacing-0 text-sm tabular-nums">
           <colgroup>
@@ -76,8 +80,8 @@ function Table({ rows }: { rows: Event[] }) {
           </thead>
           <tbody className="[&>tr:last-child>*]:border-b-0">
             {rows.map((row, i) => (
-              <tr key={i} tabIndex={-1} data-row={i}>
-                <th scope="row" className={cx(cell, first)}>
+              <tr key={i} tabIndex={-1} data-row={i} className="focus-visible:outline-0">
+                <th scope="row" className={cx(cell, first, ring)}>
                   {eventTime(row.occurredAt)}
                 </th>
                 <td className={cx(cell, 'whitespace-nowrap')}>{row.maskedIp}</td>
@@ -93,7 +97,7 @@ function Table({ rows }: { rows: Event[] }) {
       {more && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-px right-px bottom-[0.6875rem] w-6 rounded-r-[calc(var(--radius-box)-1px)] bg-linear-to-l from-background to-transparent"
+          className="pointer-events-none peer-has-[tr:focus-visible]:hidden absolute top-px right-px bottom-[0.6875rem] w-6 rounded-r-[calc(var(--radius-box)-1px)] bg-linear-to-l from-background to-transparent"
         />
       )}
     </Card>

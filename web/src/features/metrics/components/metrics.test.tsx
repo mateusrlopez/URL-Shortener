@@ -42,7 +42,9 @@ const byHour = () => userEvent.click(button('By hour'))
 describe('AC-WEB-04: the sentence that opens a link', () => {
   it.each([
     [{ totalVisits: 4812, lastVisitAt: '2026-12-24T14:32:00Z' }, '4,812 visits since 3 November, the last one today at 14:32 UTC.'],
-    [{ totalVisits: 1, lastVisitAt: '2026-12-24T14:32:00Z' }, '1 visit since 3 November, today at 14:32 UTC.'],
+    [{ totalVisits: 1, lastVisitAt: '2026-12-24T14:32:00Z' }, '1 visit since 3 November: it was today at 14:32 UTC.'],
+    [{ totalVisits: 1, lastVisitAt: '2026-12-23T23:58:00Z' }, '1 visit since 3 November: it was yesterday at 23:58 UTC.'],
+    [{ totalVisits: 1, lastVisitAt: '2026-12-13T09:05:00Z' }, '1 visit since 3 November: it was on 13 December at 09:05 UTC.'],
     [{ totalVisits: 2, lastVisitAt: '2026-12-23T23:58:00Z' }, '2 visits since 3 November, the last one yesterday at 23:58 UTC.'],
     [{ totalVisits: 2, lastVisitAt: '2026-12-22T00:00:00Z' }, '2 visits since 3 November, the last one on 22 December at 00:00 UTC.'],
     [{ totalVisits: 9_876_543_210, lastVisitAt: '2026-12-24T00:00:00Z' }, '9,876,543,210 visits since 3 November, the last one today at 00:00 UTC.'],
@@ -197,6 +199,13 @@ describe('AC-WEB-04: the last 30 days', () => {
     expect(screen.queryByRole('list', { name: 'Visits per day' })).toBeNull()
   })
 
+  it.each(['sentence', 'list'])('tells that the link is gone from the %s alone', async (part) => {
+    fakeApi().on(part === 'sentence' ? 'summary' : 'events', () => problem(404, 'not_found'))
+    const { onGone } = show()
+
+    await waitFor(() => expect(onGone).toHaveBeenCalled())
+  })
+
   it('keeps nothing once the page is left', async () => {
     fakeApi()
     const { client, unmount } = show()
@@ -299,6 +308,11 @@ describe('AC-WEB-04: the chart', () => {
     expect(said()).toBe('14:00 to 14:59: 4 visits so far')
     fireEvent.keyDown(plot, { key: 'Escape' })
     expect(value()).toBeUndefined()
+
+    // A finger leaves the chart as soon as it is lifted: the value stays.
+    fireEvent.pointerDown(plot, { clientX: 590, pointerType: 'touch' })
+    fireEvent.pointerLeave(plot, { pointerType: 'touch' })
+    expect(value()).toBe('23:00 to 23:59Not yet')
 
     // A pointer reaches the hours that have not come too.
     fireEvent.pointerMove(plot, { clientX: 590 })
@@ -474,5 +488,67 @@ describe('AC-WEB-04, AC-WEB-06: the individual visits', () => {
     slow.answer(json({ items: [] }))
 
     expect(await screen.findByText('No visits to list.')).toBeDefined()
+  })
+})
+
+describe('AC-WEB-06: trying again on a link with no visits in the 30 days', () => {
+  const quiet = (totalVisits: number) => {
+    const api = fakeApi()
+    api.on('summary', () => json({ totalVisits }))
+    api.on('timeseries?interval=day', () => json(daily()))
+    api.on('events', () => problem(503, 'query_timeout'))
+    return api
+  }
+  const recent = () => screen.getByRole('region', { name: 'Last 30 days' })
+
+  it.each([
+    ['that never had a visit', 0],
+    ['with only old visits', 7],
+  ])('keeps the list, its failure and the focus on a link %s', async (_, totalVisits) => {
+    const api = quiet(totalVisits)
+    show()
+    await nothing()
+    const again = await findButton('Try again')
+    const slow = held()
+    api.on('events', slow.handler)
+
+    await userEvent.click(again)
+
+    await waitFor(() => expect(again.getAttribute('aria-busy')).toBe('true'))
+    expect(screen.getByRole('heading', { name: 'Individual visits' })).toBeDefined()
+    expect(alerts()).toHaveLength(1)
+    expect(document.activeElement).toBe(again)
+
+    slow.answer(problem(503, 'query_timeout'))
+    await waitFor(() => expect(again.getAttribute('aria-busy')).not.toBe('true'))
+    expect(button('Try again')).toBe(again)
+    expect(document.activeElement).toBe(again)
+  })
+
+  it('moves the focus to the last 30 days when the list comes empty', async () => {
+    const api = quiet(0)
+    show()
+    await nothing()
+    const again = await findButton('Try again')
+    api.on('events', () => json({ items: [] }))
+
+    await userEvent.click(again)
+
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Individual visits' })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(recent()))
+  })
+
+  it('moves the focus to the last 30 days when the series comes all zero', async () => {
+    const api = fakeApi()
+    api.on('timeseries?interval=day', () => problem(503, 'query_timeout'))
+    show()
+    const again = await findButton('Try again')
+    api.on('timeseries?interval=day', () => json(daily()))
+
+    await userEvent.click(again)
+
+    await nothing()
+    expect(screen.queryByRole('group', { name: 'Group visits' })).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(recent()))
   })
 })

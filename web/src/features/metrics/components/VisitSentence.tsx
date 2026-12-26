@@ -34,7 +34,7 @@ export function VisitSentence({ owner, linkId, createdAt, onGone }: VisitSentenc
               <strong className="font-semibold whitespace-nowrap text-accent-strong">{visitCount(totalVisits)}</strong>
               {` since ${since}`}
               {lastVisitAt &&
-                `, ${totalVisits === 1 ? '' : 'the last one '}${dayWords(lastVisitAt, now)} at\u00a0${hourMinute(lastVisitAt)}\u00a0UTC`}
+                `${totalVisits === 1 ? ': it was' : ', the last one'} ${dayWords(lastVisitAt, now)} at\u00a0${hourMinute(lastVisitAt)}\u00a0UTC`}
               .
             </>
           )}
