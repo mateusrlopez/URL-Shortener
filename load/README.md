@@ -8,21 +8,25 @@ The checks of the script's own logic are part of `make check`.
 
 ## Baseline procedure
 
-### Compression of the container logs
+### Compression of the logs and the volumes
 
-On a btrfs disk mounted with compression (`findmnt -no OPTIONS -T /var/lib/docker`), turn it off for the logs of the containers, once:
+These are two settings of the reference machine. On a btrfs disk mounted with compression (`findmnt -no OPTIONS -T /var/lib/docker`), turn it off for the logs of the containers and for the volumes, once:
 
 ```sh
 sudo btrfs property set /var/lib/docker/containers compression none
+sudo btrfs property set /var/lib/docker/volumes compression none
 ```
 
-To undo it:
+To undo them:
 
 ```sh
 sudo btrfs property set /var/lib/docker/containers compression ""
+sudo btrfs property set /var/lib/docker/volumes compression ""
 ```
 
-It needs `sudo`. It affects only files created from then on, so it applies to containers created afterwards, as those of the procedure below are. It covers the logs of **every container of the machine**, not only those of this project, and they take more space.
+They need `sudo`. They affect only files created from then on, so they apply to containers and volumes created afterwards, as those of the procedure below are. They cover the logs of **every container** and the data of **every volume of the machine**, not only those of this project, which then take more space.
+
+#### The logs
 
 **Why.** On the reference machine (`compress=zstd:3`), short stalls came about every 31 s, the pace at which the kernel writes dirty data. They opened the circuit breaker, the limit of concurrent reads then refused some requests, and k6 could not start others. Realistic scenario, with the logs on:
 
@@ -38,7 +42,13 @@ A full run with compression also missed the target, with 0.113% of requests fail
 
 **It does not make a run pass.** With the setting, two full runs of `877d06a` had no 31 s rhythm, but the second one missed the target, with 0.118% of requests failed: all its refused reads came in one stall of about 3 s, of unknown cause.
 
-**The report does not record this setting.** Runs with and without it are not comparable, even when `compare.js` does not say so. The reports of `7dffd35` were made with compression.
+#### The volumes
+
+With the logs uncompressed, longer stalls still came at the same point of the sequence in every attempt. In a diagnosis run, each of the three expensive autovacuums of `access_events` (3.5 to 4.7 s each, once the table is much larger than `shared_buffers`) was followed 9 to 22 s later by one of the three large bursts of `503`, 686 of the 779 of the run. The eight cheap ones had none. At those flushes, the compression workers of btrfs were busy, CPU pressure went to 52 to 79%, calls to `redis-cache` timed out, the breaker opened and the limit of concurrent reads refused requests.
+
+**Not proven:** that the compression of the volumes is what takes the CPU. Most flushes had no `503`, and 93 of the `503` fall at no large flush.
+
+**The report records neither setting.** Runs with and without them are not comparable, even when `compare.js` does not say so. The reports of `7dffd35` were made with both compressed, and those of `877d06a` with the volumes compressed.
 
 ### The run
 
