@@ -10,8 +10,19 @@ import (
 	"testing"
 )
 
-// The testkit repeats what the environment runs. These tests fail when one side
-// changes without the other.
+// The testkit repeats what the environment runs, except the settings of
+// PostgreSQL below. These tests fail when one side changes without the other.
+
+// postgresSettings is the command of PostgreSQL in the environment. The testkit
+// does not run it, and its databases keep the defaults: these settings answer a
+// stall under load with millions of events stored, which no test stores. See
+// docs/architecture.md, "PostgreSQL settings".
+var postgresSettings = []string{
+	"postgres",
+	"-c", "shared_buffers=1GB",
+	"-c", "autovacuum_vacuum_insert_threshold=200000",
+	"-c", "autovacuum_vacuum_insert_scale_factor=0",
+}
 
 func readFile(t *testing.T, path ...string) string {
 	t.Helper()
@@ -61,7 +72,7 @@ func TestImagesAndRedisSettingsMatchCompose(t *testing.T) {
 		service, image string
 		command        []string
 	}{
-		{"postgres", postgresImage, nil},
+		{"postgres", postgresImage, postgresSettings},
 		{"redis-cache", redisImage, cacheRole.command},
 		{"redis-state", redisImage, stateRole.command},
 	} {
@@ -70,7 +81,7 @@ func TestImagesAndRedisSettingsMatchCompose(t *testing.T) {
 			t.Errorf("%s: compose.yaml runs %q, the testkit %q", test.service, image, test.image)
 		}
 		if !slices.Equal(command, test.command) {
-			t.Errorf("%s: compose.yaml runs %q, the testkit %q", test.service, command, test.command)
+			t.Errorf("%s: compose.yaml runs %q, the test expects %q", test.service, command, test.command)
 		}
 	}
 }
