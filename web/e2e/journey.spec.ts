@@ -44,12 +44,21 @@ test('AC-WEB-01, AC-WEB-02, AC-WEB-04, AC-EVT-04: from sign-up to a visit on the
   const answered = Date.now()
   // The page reads once, so the API is asked until it has the visit, which is
   // what the page reads when it is opened again.
+  let visitedAt = ''
   await expect
-    .poll(async () => ((await (await page.request.get(summary)).json()) as { totalVisits: number }).totalVisits, {
-      // Longer than the limit, so that a late visit is measured and reported.
-      timeout: 10_000,
-      intervals: [50],
-    })
+    .poll(
+      async () => {
+        const response = await page.request.get(summary)
+        const { totalVisits, lastVisitAt } = (await response.json()) as { totalVisits: number; lastVisitAt?: string }
+        visitedAt = lastVisitAt ?? ''
+        return totalVisits
+      },
+      {
+        // Longer than the limit, so that a late visit is measured and reported.
+        timeout: 10_000,
+        intervals: [50],
+      },
+    )
     .toBe(1)
   const shown = Date.now() - answered
   console.log(`AC-EVT-04: the visit showed in the metrics ${shown} ms after the redirect`)
@@ -70,17 +79,32 @@ test('AC-WEB-01, AC-WEB-02, AC-WEB-04, AC-EVT-04: from sign-up to a visit on the
   const bounds = (await chart.boundingBox())!
   expect(value.x + value.width).toBeLessThanOrEqual(bounds.x + bounds.width)
   await page.getByRole('button', { name: 'By hour' }).click()
-  // Apart, because the hour may have turned between the visit and this read.
   const hours = page.getByRole('list', { name: /^Visits per hour on / }).getByRole('listitem')
-  await expect(hours.filter({ hasText: /: 1 visit( so far)?$/ })).toHaveCount(1)
+  // The hour of the visit, by the clock of the server. It is no longer the one in
+  // progress if the hour turned before this read.
+  const hour = String(new Date(visitedAt).getUTCHours()).padStart(2, '0')
+  await expect(hours.filter({ hasText: `${hour}:00 to ${hour}:59` })).toHaveText(/: 1 visit( so far)?$/)
   await expect(hours.filter({ hasText: / so far$/ })).toHaveCount(1)
   await expect(page.getByRole('list', { name: 'Referrer domains' }).getByRole('listitem')).toHaveText(/No referrer.*1/)
-  for (const name of ['Browsers', 'Operating systems', 'Devices']) {
-    await expect(page.getByRole('list', { name }).getByRole('listitem')).toHaveCount(1)
+  // The visitor is the browser of the test, see playwright.config.ts.
+  for (const [list, name] of [
+    ['Browsers', 'Chrome'],
+    ['Operating systems', 'Windows'],
+    ['Devices', 'Desktop'],
+  ]) {
+    await expect(page.getByRole('list', { name: list }).getByRole('listitem')).toHaveText([
+      new RegExp(`^${name}\\s*1$`),
+    ])
   }
   const row = page.getByRole('region', { name: 'Individual visits' }).getByRole('row').nth(1)
   // The address is masked: what is hidden is an x (AC-DSH-05).
-  await expect(row.getByRole('cell').first()).toHaveText(/^(\d+\.\d+\.\d+\.x|[0-9a-f:]+::x|x)$/)
+  await expect(row.getByRole('cell')).toHaveText([
+    /^(\d+\.\d+\.\d+\.x|[0-9a-f:]+::x|x)$/,
+    'No referrer',
+    'Chrome',
+    'Windows',
+    'Desktop',
+  ])
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: account.email }).click()
   await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible()
