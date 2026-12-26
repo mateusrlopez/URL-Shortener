@@ -412,6 +412,12 @@ func TestNameMigrationOnADatabaseWithAccounts(t *testing.T) {
 		"INSERT INTO users (email, password_hash) VALUES ('c@example.com', '$argon2id$x')"); err == nil {
 		t.Error("an account without names was stored")
 	}
+	for _, column := range []string{"first_name", "last_name"} {
+		if _, err := conn.ExecContext(t.Context(),
+			"INSERT INTO users (email, password_hash, "+column+") VALUES ('c@example.com', '$argon2id$x', 'Ana')"); err == nil {
+			t.Errorf("an account with only %s was stored", column)
+		}
+	}
 	down()
 	up()
 	if got := read(); got != want {

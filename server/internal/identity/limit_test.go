@@ -41,7 +41,7 @@ var limitedRoutes = []struct{ method, path, valid string }{
 	{http.MethodPost, signUpPath, `{"firstName":"A","lastName":"B","email":"new@example.com","password":"` + password + `"}`},
 	{http.MethodPost, verifyPathAPI, `{"token":"unknown"}`},
 	{http.MethodPost, resendPath, `{"email":"new@example.com"}`},
-	{http.MethodPost, loginPath, `{"firstName":"A","lastName":"B","email":"new@example.com","password":"` + password + `"}`},
+	{http.MethodPost, loginPath, `{"email":"new@example.com","password":"` + password + `"}`},
 	{http.MethodPost, "/api/v1/auth/password-recovery", `{"email":"new@example.com"}`},
 	{http.MethodPost, "/api/v1/auth/password-reset", `{"token":"unknown","password":"` + password + `"}`},
 	{http.MethodPut, "/api/v1/account/password", `{"currentPassword":"a","newPassword":"` + password + `"}`},

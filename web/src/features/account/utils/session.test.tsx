@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../../api/client'
 import { App } from '../../../app/App'
 import { returnPath } from './returnTo'
-import { logIn, logOut, refreshTimeLimit } from './session'
+import { accountSaved, logIn, logOut, readSession, refreshTimeLimit, sessionKey } from './session'
 import { button, empty, fakeApi, field, heading, held, offline, openApp, problem } from './testApp'
 
 const account = () => api.GET('/account')
@@ -689,4 +689,40 @@ describe('AC-WEB-06 (partial): after a retry', () => {
     expect(document.activeElement).toBe(button('Try again'))
   })
 
+})
+
+describe('AC-WEB-01: the account that a save answered, in the cache', () => {
+  const ana = { firstName: 'Ana', lastName: 'Souza', email: 'ana@mail.example', emailVerified: true }
+  const renamed = { ...ana, lastName: 'Lima' }
+
+  it('does not take the place of another account', async () => {
+    const client = new QueryClient()
+    const other = { account: { ...ana, email: 'bia@mail.example' } }
+    client.setQueryData(sessionKey, other)
+
+    await accountSaved(client, renamed)
+
+    expect(client.getQueryData(sessionKey)).toEqual(other)
+  })
+
+  it('is not undone by a read that was on its way', async () => {
+    const server = fakeApi({ session: 'valid' })
+    const slow = held()
+    server.on('GET /account', slow.handler)
+    const client = new QueryClient()
+    client.setQueryData(sessionKey, { account: ana })
+    const read = client.fetchQuery({
+      queryKey: sessionKey,
+      queryFn: ({ signal }) => readSession(client, signal),
+      staleTime: 0,
+    })
+    await waitFor(() => expect(server.sent('GET /account')).toHaveLength(1))
+
+    await accountSaved(client, renamed)
+    slow.answer(Response.json(ana))
+    await read.catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(client.getQueryData(sessionKey)).toEqual({ account: renamed })
+  })
 })
