@@ -86,6 +86,9 @@ test('AC-WEB-01, AC-AUT-10, AC-AUT-11: change the password', async ({ page, brow
   const copy = await context.newPage()
   await copy.goto('/')
   await expect(copy.getByText('No links yet')).toBeVisible()
+  // It holds what renews the session, and not only the access token.
+  await reopenWithoutAccessToken(copy)
+  await expect(copy.getByText('No links yet')).toBeVisible()
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: account.email }).click()
   await page.getByLabel('Current password', { exact: true }).fill(account.password)
