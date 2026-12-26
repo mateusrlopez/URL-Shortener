@@ -83,7 +83,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-AUT-13**: Passwords are stored with Argon2id, and email and refresh tokens only as hashes. None of them appear in logs.
 - **AC-AUT-14**: A session created on one instance works on the others.
 - **AC-AUT-15**: An authenticated user can read their own account: first name, last name, email and whether it is verified. Without a valid session, the response is `401`.
-- **AC-AUT-16**: The first and the last name are both required, with 1 to 50 characters each. They accept only letters of any script, with their accents, spaces, hyphens and apostrophes, and need at least one letter. Spaces at the ends are removed, and the case is kept as typed.
+- **AC-AUT-16**: The first and the last name are both required, with 1 to 50 characters each. They accept only letters of any script, with their accents, spaces, hyphens and apostrophes, straight or curly, and need at least one letter. Spaces at the ends are removed, and the case is kept as typed.
 - **AC-AUT-17**: An authenticated user can change their first and last name, without the password. Sessions go on.
 - **AC-AUT-18**: The emails to an account greet it by the first name it has stored.
 

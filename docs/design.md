@@ -95,7 +95,7 @@ There is no landing page. Without a session, `/`, `/links/{id}` and `/account` l
 
 The name in the header is the first and the last one, as in "Mariana Costa". When both, with the space between them, have more than 24 characters, or more than 18 on the narrow screen, the last name becomes its first letter, in uppercase and with a point: "Maria Fernanda A." What still does not fit is cut with an ellipsis. Screen readers always get the full name, and there is no tooltip.
 
-Sign-up asks for the first and the last name. `/account` changes them, in a card of its own, with "Save name": the header changes at once, and the session goes on. Their errors are "Enter your first name.", "Enter your last name.", "Use at least one letter.", "Use at most 50 characters." and "Use only letters, spaces, hyphens and apostrophes."
+Sign-up asks for the first and the last name, before the email, each with the full width of the form, one below the other. `/account` changes them, in a card of its own, with "Save name": the header changes at once, and the session goes on. After saving, a success notice above the fields says "Name saved." and stays until the next save. "Save name" stays active when nothing changed. Their errors are "Enter your first name.", "Enter your last name.", "Use at least one letter.", "Use at most 50 characters." and "Use only letters, spaces, hyphens and apostrophes."
 
 Sign-up, reset and password change ask for the new password twice, and say next to the second field when they differ. Only the first is sent.
 
@@ -107,6 +107,10 @@ A used or expired verification email is an information notice, never says that t
 
 - "Link" is only a short link. What is sent to confirm an account is a "verification email", and sending it again says "Verification email sent again." Without a session, it says "If this address is waiting for verification, we sent it a new verification email.", because the address may have nothing to receive.
 - An error says what failed and what it means for the person. A failed logout says "Could not log out. You are still logged in."
+
+### Emails
+
+Each email opens with "Hi {first name}," and a blank line.
 
 ### Links
 
