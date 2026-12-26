@@ -249,7 +249,7 @@ func bodyOf(t testing.TB, got received) (mail.Header, string) {
 	if err != nil {
 		t.Fatalf("parse the message: %v", err)
 	}
-	var reader io.Reader = msg.Body
+	reader := msg.Body
 	switch encoding := msg.Header.Get("Content-Transfer-Encoding"); encoding {
 	case "":
 	case "quoted-printable":
