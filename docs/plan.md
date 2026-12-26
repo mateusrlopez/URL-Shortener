@@ -187,6 +187,12 @@ Sequential. Can run in parallel with phases A and B.
   - Owns: `server/internal/platform/ratelimit/`, the limited routes in `server/internal/identity/`, the limits and their settings in `server/internal/platform/config/` and `deploy/compose.yaml`, and the wiring in `server/cmd/server/`
   - Criteria: AC-LIM-01, AC-LIM-03, AC-LIM-04, AC-LIM-05, AC-OPS-05 (partial)
   - Verify: the same test suite passes on both implementations, and the limit holds across two instances.
+- [ ] **34 · Account name** (runs between 70 and 24)
+  - Goal: first and last name at sign-up, in the account, in the header and in the emails, and their change in `/account`. The change of the contract and the mockups are approved by Mateus before the code.
+  - Depends on: 33, 60, 70
+  - Owns: the sign-up, the account and the name change in `api/openapi.yaml` and the code generated from it, `server/internal/identity/`, its migration in `server/migrations/`, the sign-ups in the tests of `server/cmd/server/`, `web/src/features/account/`, `web/src/app/` for the header, the shared directories of `web/src/` for what these screens add to them, the accounts in the tests of the other web features, and `web/e2e/` for the sign-ups and the name
+  - Criteria: AC-AUT-01, AC-AUT-15, AC-AUT-16, AC-AUT-17, AC-AUT-18, AC-WEB-01, AC-WEB-07
+  - Verify: the migration runs on a database with accounts, signing up again with an existing email changes no name, a refused character gives the same error in the form and in the API, no log has a name, and the header is right at both widths for names of 18, 19, 24 and 25 characters.
 
 ## Phase D: Links
 
@@ -272,7 +278,7 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Owns: `web/src/features/links/`, the shared directories of `web/src/` for what its screens add to them, `web/src/features/account/` only to move to those directories what both use, such as the form and the resend of the verification email, with no change in behavior, `web/src/app/` and `web/src/pages/` for replacing the home page with the links, and its tests in `web/e2e/`
   - Criteria: AC-WEB-02, AC-WEB-03, AC-WEB-06 (partial)
   - Verify: `409`, `429` and validation errors show clear messages.
-- [ ] **62 · Metrics**
+- [x] **62 · Metrics**
   - Goal: summary, chart, rankings and event list, with one or two end-to-end tests of the main flow.
   - Depends on: 50, 51, 52, 61
   - Owns: `web/src/features/metrics/`, the shared directories of `web/src/` for what its screens add to them, its tests in `web/e2e/`, and `web/package.json` and `web/package-lock.json` for Recharts only
@@ -289,7 +295,7 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Verify: runs in CI against the full environment.
 - [ ] **71 · Failure tests**
   - Goal: one script that stops each component in turn and checks the failure table.
-  - Depends on: 24, 70
+  - Depends on: 24, 34, 70
   - Owns: `load/failures/`
   - Criteria: AC-OPS-01 to AC-OPS-06
   - Verify: every row of the [failure table](architecture.md#failure-behavior) is confirmed.

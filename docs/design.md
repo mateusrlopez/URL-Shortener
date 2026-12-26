@@ -78,6 +78,7 @@ The first ones were built in slice 59, and slices 60 to 62 add the rest. They li
 | Toast | For the failure of an action that has no place on the page, such as the logout. At the top of the window and centered, over the header and the content. Announced, and closed by the person |
 | Dialog | Native `<dialog>`. Starts with the focus on the safe option, and Esc cancels. While the action runs, neither Esc nor the safe option closes it, because the request was already sent |
 | Copy button | With text, or only the icon in a list. Confirms on the button itself, where the icon becomes a check for a moment. If copying fails, it says so |
+| Toggle | Options side by side, of which the chosen one is filled with the color of the text. The group has an accessible name |
 | Loading, empty and error states | The empty state says what to do next, and the error offers a retry. When they fill a page, they are larger and centered in it, the error with a warning icon |
 
 ## Screens
@@ -88,9 +89,13 @@ The first ones were built in slice 59, and slices 60 to 62 add the rest. They li
 | `/links/{id}` | One link: summary, actions and metrics | 61, 62 |
 | `/login`, `/signup`, `/forgot-password` | One centered card each | 60 |
 | `/verify-email`, `/reset-password` | Opened from an email | 60 |
-| `/account` | Email, verification status and password change | 60 |
+| `/account` | Email, verification status, name change and password change | 60, 34 |
 
-There is no landing page. Without a session, `/`, `/links/{id}` and `/account` lead to the login, which returns to the requested page. The header shows the email, which opens `/account`, and the logout, or the login without a session, both as icon buttons. The login page does not show the login icon, and while the session is not known the header shows only the name.
+There is no landing page. Without a session, `/`, `/links/{id}` and `/account` lead to the login, which returns to the requested page. The header shows the name of the account, which opens `/account`, and the logout, or the login without a session, both as icon buttons. The login page does not show the login icon, and while the session is not known the header shows only "URL Shortener".
+
+The name in the header is the first and the last one, as in "Mariana Costa". When both, with the space between them, have more than 24 characters, or more than 18 on the narrow screen, the last name becomes its first letter, in uppercase and with a point: "Maria Fernanda A." What still does not fit is cut with an ellipsis. Screen readers always get the full name, and there is no tooltip.
+
+Sign-up asks for the first and the last name. `/account` changes them, in a card of its own, with "Save name": the header changes at once, and the session goes on. Their errors are "Enter your first name.", "Enter your last name.", "Use at least one letter.", "Use at most 50 characters." and "Use only letters, spaces, hyphens and apostrophes."
 
 Sign-up, reset and password change ask for the new password twice, and say next to the second field when they differ. Only the first is sent.
 
@@ -122,10 +127,11 @@ A used or expired verification email is an information notice, never says that t
 ### One link
 
 - In order: "Your links" with an arrow to the left, in `muted` and at least 40 px tall, which leads to `/`; then the short address, of 24 px with a line of 32 px at both widths, with its status, the opening sentence, "Copy address" and "Deactivate", then the destination, the creation and the expiration, and the metrics. Slice 61 builds it without the sentence and the metrics, which slice 62 adds in their places. A deactivated link has its deactivation below the creation, "Deactivated" with "2 December 2026 at 16:40 UTC", and shows no expiration.
-- The opening sentence sums up the visits, as in "4,812 visits since 3 November, the last one today at 14:32 UTC". It uses the whole width of the content before it breaks. A link with no visits says "No visits since 3 November." and shows no metrics.
+- The opening sentence sums up the visits, as in "4,812 visits since 3 November, the last one today at 14:32 UTC". With one visit, it says "1 visit since 3 November: it was on 13 December at 09:05 UTC", or "it was today at" and "it was yesterday at". It uses the whole width of the content before it breaks. A link with no visits says "No visits since 3 November." and shows no metrics.
 - "Deactivate" exists only here, and only for an active link. Its dialog names the address that stops working, and says that it is permanent and may take up to 5 s. For an alias, it also says that anyone can use it in a new link after 90 days. When the deactivation fails, the dialog grows upwards only, and its buttons stay where they were. With no room above, it fits in the window and scrolls inside.
 - "Last 30 days" is a separate section with its own total, so that it is never confused with the total since creation: "1,948 visits from 25 November to 24 December, in UTC." It holds the chart and the rankings. With no visits in those days, one sentence replaces both.
 - The metrics, in order: chart, rankings, individual visits. If one of them fails, the others stay on the screen.
+- The numbers of the page are those of the moment each part was read: nothing refreshes by time, and reloading the page reads them again.
 - Each ranking has the name, the bar and the count on one line, with no percentage. The bar compares with the largest of its own list, and a list of 10 says "Top 10". A long name wraps and is never cut.
 - Visits without a value are "No referrer", "Unknown browser", "Unknown system" and "Unknown device", in `muted`.
 - "Individual visits" is a section of its own, outside the last 30 days. It says that part of each IP address is hidden, and that visits are kept for about 30 days. On the narrow screen its time column stays in place while the rest scrolls.

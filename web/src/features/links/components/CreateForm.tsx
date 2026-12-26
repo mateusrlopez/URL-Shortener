@@ -4,7 +4,7 @@ import { cx } from '../../../utils/cx'
 import type { CreateForm as State } from '../hooks/useCreateForm'
 import { addressParts, trimDestination } from '../utils/destination'
 import { localInstant, zoneName } from '../utils/expiration'
-import { longDate } from '../utils/dates'
+import { longDate } from '../../../utils/dates'
 
 const marked = 'font-semibold text-text'
 

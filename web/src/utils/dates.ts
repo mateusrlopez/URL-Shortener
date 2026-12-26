@@ -1,5 +1,5 @@
 // Dates are shown in UTC, with the day first and the month in words.
-const months = [
+export const months = [
   'January',
   'February',
   'March',
