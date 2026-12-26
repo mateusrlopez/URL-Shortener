@@ -162,7 +162,8 @@ Referrer and user agent are truncated to 2,048 and 512 † characters.
 - **Requests from another origin:** refused by `http.CrossOriginProtection`, of the Go standard library. A request with neither `Origin` nor `Sec-Fetch-Site` does not come from a current browser, and passes.
 - **Verified account:** read from the database when creating a link, never taken from the JWT.
 - **Argon2id:** concurrent computations are limited, so logins do not take the redirect's CPU.
-- **Sign-up with an existing email:** the response is the same and the password never changes. An unverified account gets a new verification link, and a verified one gets a notice that the account exists.
+- **Sign-up with an existing email:** the response is the same, and neither the password nor the name changes. An unverified account gets a new verification link, and a verified one gets a notice that the account exists.
+- **Name:** the emails greet the first name stored in the account, in the body and never in a header such as the subject. Changing the name is not an authentication route, so it has no rate limit. Names never appear in logs.
 - **Sending email:** in the background, so the response time reveals nothing. A crash can lose an email, and the person asks for another.
 - **Email links:** open an SPA page that confirms with `POST`, so an automatic preview does not consume the token. A new link cancels the earlier ones of that account with the same purpose, verification or recovery. Changing the password also cancels a recovery link already sent and not used.
 
@@ -204,7 +205,7 @@ erDiagram
 
 | Table | Key points |
 |---|---|
-| `users` | Unique normalized email, verification time |
+| `users` | Unique normalized email, first and last name, verification time. The accounts created before the names existed are "Unnamed Account" until their owner changes it |
 | `sessions` | Start, last use, revocation |
 | `refresh_tokens` | Unique hash, session, time of use |
 | `email_tokens` | Hash, purpose, expiration, time of use |
