@@ -111,7 +111,7 @@ A full run writes `results/<date and time>-<commit>.md`, for people, and `.json`
 
 ## Known limit
 
-**The target of AC-LOD-01 and AC-LOD-02 is not met in three consecutive runs** on the reference machine. Slice 72 of [the plan](../docs/plan.md) takes this over.
+**The target of AC-LOD-01 and AC-LOD-02 is not met in three consecutive runs** on the reference machine. In [the plan](../docs/plan.md), slice 25 takes over the stall, and slice 72 the three runs.
 
 ### What fails
 
@@ -162,6 +162,8 @@ Calls to `redis-cache` time out (50 ms), 10 failures in a row open the circuit b
 | Read limit 1000, two runs of 5 min | No `503`, 0.015% and 0.018% of failures. The breaker still opened |
 | Breaker pause 100 ms, two runs of 5 min | 0.003% and 0.079% of failures: no clear gain |
 
+The three values of the breaker and of the read limit were measured at `7dffd35`, with the logs compressed, where the present values gave 0.024% to 0.058%. None was tried on a full sequence of two runs, so their effect on the long stalls is unknown. All three stay as they were.
+
 #### The setting of the volumes
 
 It is not part of the procedure, but it **may still be on** in the reference machine. Check it before measuring. To read it:
@@ -177,8 +179,6 @@ sudo btrfs property set /var/lib/docker/volumes compression ""
 ```
 
 Undoing it affects only files created from then on, so create the volumes again, as the baseline procedure does.
-
-The three values were measured at `7dffd35`, with the logs compressed, where the present values gave 0.024% to 0.058%. None was tried on a full sequence of two runs, so their effect on the long stalls is unknown. All three stay as they were.
 
 ### Not proven
 

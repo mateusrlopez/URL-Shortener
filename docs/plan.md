@@ -158,7 +158,13 @@ Sequential. Can run in parallel with phase C.
   - Owns: `load/`, default configuration values
   - Criteria: AC-LOD-01 (partial), AC-LOD-02 (partial), AC-LOD-03, AC-LOD-05, AC-OPS-08
   - Verify: three consecutive approved runs. If the target is missed, report the bottleneck to Mateus instead of changing the architecture.
-  - Result: every event was stored, and the † values stay. Three consecutive approved runs were not reached in three attempts: the first run of each passed, and the second had 0.105% to 0.118% of failures, from short stalls. Slice 72 takes this over. See [Known limit](../load/README.md#known-limit).
+  - Result: every event was stored, and the † values stay. Three consecutive approved runs were not reached in three attempts: the first run of each passed, and the second had 0.105% to 0.118% of failures, from short stalls. Slice 25 takes over the stall, and slice 72 the three runs. See [Known limit](../load/README.md#known-limit).
+- [ ] **25 · Long stall under load** (runs between 24 and 71)
+  - Goal: find a short way to reproduce the long stall that slice 24 left open, starting with millions of events already stored, and remove it with the checkpoint, autovacuum or memory settings of PostgreSQL.
+  - Depends on: 24
+  - Owns: `load/`, the settings of PostgreSQL in `deploy/compose.yaml`, and their values in [architecture.md](architecture.md)
+  - Criteria: AC-LOD-01 (partial), AC-LOD-02 (partial)
+  - Verify: the stall comes with the present settings, and does not come with the ones Mateus approves, in two repetitions of the same procedure. The three consecutive runs stay in slice 72. If no setting removes it, report to Mateus instead of changing the architecture.
 
 ## Phase C: Identity
 
@@ -296,13 +302,13 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Verify: runs in CI against the full environment.
 - [ ] **71 · Failure tests**
   - Goal: one script that stops each component in turn and checks the failure table.
-  - Depends on: 24, 34, 70
+  - Depends on: 25, 34, 70
   - Owns: `load/failures/`
   - Criteria: AC-OPS-01 to AC-OPS-06
   - Verify: every row of the [failure table](architecture.md#failure-behavior) is confirmed.
 - [ ] **72 · Final load and README**
-  - Goal: find and remove the stall that slice 24 left open, repeat the acceptance test on the finished system, write the README, and record what the measurements say about each ADR.
+  - Goal: repeat the acceptance test on the finished system, write the README, and record what the measurements say about each ADR.
   - Depends on: 71
-  - Owns: `README.md`, `load/`. The files of the fix are approved by Mateus together with it.
+  - Owns: `README.md`, `load/results/`, and the state of the target in `load/README.md`
   - Criteria: AC-LOD-01 to AC-LOD-05, AC-OPS-10
   - Verify: three consecutive approved runs, and a clean clone started by following only the README.
