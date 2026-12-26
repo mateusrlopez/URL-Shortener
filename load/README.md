@@ -36,6 +36,8 @@ It needs `sudo`. It affects only files created from then on, so it applies to co
 
 A full run with compression also missed the target, with 0.113% of requests failed. **The mechanism is not proven:** that the kernel compressing the logs in one burst causes the stall is an inference from this one setting. Samples of CPU pressure once a second showed no difference, and the runs without compression were not interleaved with runs with it.
 
+**It does not make a run pass.** With the setting, two full runs of `877d06a` had no 31 s rhythm, but the second one missed the target, with 0.118% of requests failed: all its refused reads came in one stall of about 3 s, of unknown cause.
+
 **The report does not record this setting.** Runs with and without it are not comparable, even when `compare.js` does not say so. The reports of `7dffd35` were made with compression.
 
 ### The run
