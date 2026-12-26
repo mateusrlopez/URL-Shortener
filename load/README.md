@@ -1,6 +1,6 @@
 # Load test
 
-`make load` brings the environment up to date (`make up`), so that the images match the tree, runs three k6 scenarios, one after the other, through NGINX, and writes a report. It needs a seeded environment (`make seed`), Docker and Node. A full run takes about 18 minutes. Run it on the reference machine, plugged in and otherwise idle, never in CI ([ADR 0011](../docs/adr/0011-testing-load-observability.md)).
+`make load` brings the environment up to date (`make up`), so that the images match the tree, runs three k6 scenarios, one after the other, through NGINX, and writes a report. It needs a seeded environment (`make seed`), Docker and Node. A full run takes about 19 minutes, more when a drain waits (see [Events](#events)). Run it on the reference machine, plugged in and otherwise idle, never in CI ([ADR 0011](../docs/adr/0011-testing-load-observability.md)).
 
 `node load/run.js` measures whatever is already running, without `make up`: use it only when you know that the images match the tree.
 
@@ -20,7 +20,7 @@ make load
 
 | Scenario | Each request asks for | Can fail the run |
 |---|---|---|
-| `realistic` | A link drawn by Zipf with exponent 1.0 | Yes: p99 < 20 ms, failures < 0.1%, the rate sustained |
+| `realistic` | A link drawn by Zipf with exponent 1.0 | Yes: p99 < 20 ms, failures < 0.1%, the rate sustained, at most 1% of the events not stored |
 | `single` | The same link | No |
 | `norepeat` | The next of the 100,000 links, in sequence | No |
 
@@ -39,6 +39,16 @@ A report of such a run says it is not a baseline and goes to `results/dev/`, whi
 A run holds `/tmp/load-<project>.lock` from start to end. A run that was killed leaves it, and may leave its k6 container generating load. The next run then stops and says which command removes each.
 
 The lock is taken after `make up`, so do not start `make load` while another run is in progress: a changed image would restart the instances under it, and that run would be marked invalid.
+
+## Events
+
+AC-LOD-03 compares the `302` responses that k6 received with the events stored, counted in PostgreSQL itself: a crash loses the counters of the instances, which the report shows beside it as a second reading.
+
+After the warm-up and after the window, the run waits until the pipeline is empty: the length of the stream, asked of `redis-state`, is 0 and no instance has an event accepted and not yet published or dropped, twice in a row. The count then takes only the events from the time the database had after the first drain, so the warm-up is in no number. The limit of a drain is 120 s. What is pending then counts as not stored, and the report says so.
+
+The report also gives, over the window, the drops by location and reason, duplicate deliveries, the most events pending, how long the drain took, the changes of state of the circuit breaker and the reads refused by the limit. A server without a metric gives "not available". The header of the report says whether each instance has the metrics of AC-OPS-08 and NGINX hides `/metrics`.
+
+Each stored event takes about 220 bytes with its indexes. A full run stores about 5 million, about 1.1 GB, in the volume of PostgreSQL, where they stay until `down --volumes`.
 
 ## Cache
 
