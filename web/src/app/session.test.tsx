@@ -9,7 +9,7 @@ import { createQueryClient } from '../api/queryClient'
 import { features } from './features'
 import { createRoutes } from './routes'
 
-const account = () => Response.json({ email: 'ana@mail.example', emailVerified: true })
+const account = () => Response.json({ firstName: 'Ana', lastName: 'Souza', email: 'ana@mail.example', emailVerified: true })
 const failure = () => new Response('<html>', { status: 502 })
 const problem = (code: string) => () =>
   Response.json({ title: code, status: 401, code }, { status: 401, headers: { 'Content-Type': 'application/problem+json' } })

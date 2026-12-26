@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { buttonClass, Icon, IconButton, Toast } from '../components/ui'
 import { logOut, useSession } from '../features/account'
 import { useAction } from '../hooks/useAction'
+import { headerName } from './headerName'
 
 // The end of the header. Nothing until the session is known.
 export function SessionNav() {
@@ -34,10 +35,23 @@ export function SessionNav() {
     )
   }
 
+  const name = headerName(session.account.firstName, session.account.lastName)
+
   return (
     <>
-      <Link to="/account" title={session.account.email} className="min-w-0 truncate py-2">
-        {session.account.email}
+      {/* Named by the full name, whatever is shown of it. */}
+      <Link to="/account" aria-label={name.full} className="min-w-0 py-2">
+        {/* The direction is that of the name, so that the ellipsis is at its end. */}
+        <span dir="auto" className="block truncate">
+          {name.narrow === name.wide ? (
+            name.wide
+          ) : (
+            <>
+              <span className="sm:hidden">{name.narrow}</span>
+              <span className="hidden sm:inline">{name.wide}</span>
+            </>
+          )}
+        </span>
       </Link>
       <IconButton
         ref={logoutButton}

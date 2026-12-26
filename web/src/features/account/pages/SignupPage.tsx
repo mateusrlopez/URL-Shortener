@@ -5,15 +5,18 @@ import { Button, Field, Notice, PasswordField } from '../../../components/ui'
 import { useAction } from '../../../hooks/useAction'
 import { FooterLink, SoloCard } from '../components/SoloCard'
 import { useForm } from '../../../hooks/useForm'
-import { confirmation, email, newPassword } from '../utils/fields'
+import { confirmation, email, firstName, lastName, newPassword } from '../utils/fields'
 import { resentWithoutSession } from '../utils/words'
 
 export function SignupPage() {
   const [address, setAddress] = useState<string>()
-  const form = useForm({ email, password: newPassword, confirmPassword: confirmation('password') }, async (values) => {
-    await api.POST('/auth/signup', { body: values })
-    setAddress(values.email.trim())
-  })
+  const form = useForm(
+    { firstName, lastName, email, password: newPassword, confirmPassword: confirmation('password') },
+    async (values) => {
+      await api.POST('/auth/signup', { body: values })
+      setAddress(values.email.trim())
+    },
+  )
 
   if (address !== undefined) {
     return <CheckEmail address={address} />
@@ -23,6 +26,8 @@ export function SignupPage() {
     <SoloCard title="Sign up" footer={<FooterLink to="/login">Already have an account? Log in</FooterLink>}>
       {form.failure && <Notice variant="error">{form.failure}</Notice>}
       <form {...form.props} className="flex flex-col gap-4">
+        <Field label="First name" name="firstName" autoComplete="given-name" error={form.errors.firstName} />
+        <Field label="Last name" name="lastName" autoComplete="family-name" error={form.errors.lastName} />
         <Field label="Email" name="email" type="email" autoComplete="username" error={form.errors.email} />
         <PasswordField
           label="Password"

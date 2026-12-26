@@ -58,7 +58,7 @@ describe('AC-WEB-01: the refresh of an expired access token', () => {
         return late.handler()
       }
       return server.state.session === 'valid'
-        ? Response.json({ email: 'ana@mail.example', emailVerified: true })
+        ? Response.json({ firstName: 'Ana', lastName: 'Souza', email: 'ana@mail.example', emailVerified: true })
         : problem(401, 'unauthenticated')
     })
     const slowOne = account()
@@ -96,7 +96,7 @@ describe('AC-WEB-01: the refresh of an expired access token', () => {
     // The cache tells the screens in a later task.
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
     expect(address()).toBe('/account')
-    expect(screen.getByRole('link', { name: 'ana@mail.example' })).toBeDefined()
+    expect(screen.getByRole('link', { name: 'Ana Souza' })).toBeDefined()
 
     server.on('POST /auth/refresh', () => {
       server.state.session = 'valid'
@@ -181,7 +181,7 @@ describe('AC-WEB-01: the return address of the login', () => {
 
       await userEvent.click(button('Log in'))
 
-      await screen.findByRole('link', { name: 'ana@mail.example' })
+      await screen.findByRole('link', { name: 'Ana Souza' })
       expect(address()).toBe('/')
     },
   )
@@ -209,7 +209,7 @@ describe('AC-WEB-01: logout', () => {
     const slow = held()
     server.on('POST /auth/logout', slow.handler)
     openApp('/')
-    await screen.findByRole('link', { name: 'ana@mail.example' })
+    await screen.findByRole('link', { name: 'Ana Souza' })
 
     await userEvent.click(button('Log out'))
     await userEvent.click(button('Log out'))
@@ -217,10 +217,10 @@ describe('AC-WEB-01: logout', () => {
     slow.answer(problem(500, 'internal_error'))
 
     expect((await screen.findByRole('alert')).textContent).toContain('Could not log out. You are still logged in.')
-    expect(screen.getByRole('link', { name: 'ana@mail.example' })).toBeDefined()
+    expect(screen.getByRole('link', { name: 'Ana Souza' })).toBeDefined()
 
     // The message stays on the page where it happened.
-    await userEvent.click(screen.getByRole('link', { name: 'ana@mail.example' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Ana Souza' }))
     await heading('Account')
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -231,7 +231,7 @@ describe('AC-WEB-06 (partial): the toast of a failed logout', () => {
     const server = fakeApi({ session: 'valid' })
     server.on('POST /auth/logout', () => problem(500, 'internal_error'))
     const app = openApp('/')
-    await screen.findByRole('link', { name: 'ana@mail.example' })
+    await screen.findByRole('link', { name: 'Ana Souza' })
     await userEvent.click(button('Log out'))
     await screen.findByRole('alert')
     return { server, ...app }
@@ -286,7 +286,7 @@ describe('AC-WEB-06 (partial): the toast of a failed logout', () => {
   it('leaves when the page changes', async () => {
     await fail()
 
-    await userEvent.click(screen.getByRole('link', { name: 'ana@mail.example' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Ana Souza' }))
 
     await heading('Account')
     expect(toast()).toBeNull()
@@ -331,7 +331,7 @@ describe('AC-WEB-01: the header', () => {
     const slow = held()
     server.on('POST /auth/logout', slow.handler)
     openApp('/')
-    await screen.findByRole('link', { name: 'ana@mail.example' })
+    await screen.findByRole('link', { name: 'Ana Souza' })
     expect(button('Log out').querySelector('[data-icon="log-out"]')).not.toBeNull()
     expect(button('Log out').getAttribute('title')).toBeNull()
 
@@ -408,10 +408,11 @@ describe('AC-WEB-01: what another tab does', () => {
     client.setQueryData(['links'], ['of ana'])
     await userEvent.type(field('Current password'), 'typed by ana')
     server.state.email = 'bia@mail.example'
+    server.state.firstName = 'Bia'
 
     otherTab()
 
-    await screen.findByRole('link', { name: 'bia@mail.example' })
+    await screen.findByRole('link', { name: 'Bia Souza' })
     expect(screen.queryByText('ana@mail.example')).toBeNull()
     expect(field('Current password').value).toBe('')
     expect(client.getQueryData(['links'])).toBeUndefined()
@@ -519,7 +520,7 @@ describe('AC-WEB-01: nothing of before comes back', () => {
   it('ignores an account that was on its way when the person logged out', async () => {
     const server = fakeApi({ session: 'valid' })
     const { client } = openApp('/')
-    await screen.findByRole('link', { name: 'ana@mail.example' })
+    await screen.findByRole('link', { name: 'Ana Souza' })
     const slow = held()
     server.on('GET /account', slow.handler)
     act(() => void client.refetchQueries())
@@ -527,10 +528,10 @@ describe('AC-WEB-01: nothing of before comes back', () => {
 
     await userEvent.click(button('Log out'))
     await heading('Log in')
-    slow.answer(Response.json({ email: 'ana@mail.example', emailVerified: true }))
+    slow.answer(Response.json({ firstName: 'Ana', lastName: 'Souza', email: 'ana@mail.example', emailVerified: true }))
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
 
-    expect(screen.queryByRole('link', { name: 'ana@mail.example' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Ana Souza' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull()
   })
 
@@ -543,7 +544,7 @@ describe('AC-WEB-01: nothing of before comes back', () => {
 
     await userEvent.click(button('Log in'))
 
-    await screen.findByRole('link', { name: 'ana@mail.example' })
+    await screen.findByRole('link', { name: 'Ana Souza' })
     expect(client.getQueryData(['links'])).toBeUndefined()
   })
 })
@@ -660,7 +661,7 @@ describe('AC-WEB-06 (partial): after a retry', () => {
     server.on('GET /account', () => problem(503, 'internal_error'))
     openApp('/account')
     await screen.findByRole('alert')
-    server.on('GET /account', () => Response.json({ email: 'ana@mail.example', emailVerified: true }))
+    server.on('GET /account', () => Response.json({ firstName: 'Ana', lastName: 'Souza', email: 'ana@mail.example', emailVerified: true }))
 
     await userEvent.click(button('Try again'))
 

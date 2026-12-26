@@ -24,6 +24,7 @@ const fieldMessages: Record<FieldErrorCode, string> = {
   invalid_format: 'The format is not valid.',
   too_short: 'This is too short.',
   too_long: 'This is too long.',
+  no_letter: 'Use at least one letter.',
   not_in_future: 'This must be in the future.',
   own_domain: 'Links to this service are not accepted.',
   blocked_domain: 'This domain is blocked.',

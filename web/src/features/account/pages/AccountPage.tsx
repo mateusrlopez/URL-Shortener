@@ -1,12 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { api } from '../../../api/client'
 import { ResendVerification } from '../../../components/ResendVerification'
-import { Button, Card, Icon, Notice, PasswordField } from '../../../components/ui'
+import { Button, Card, Field, Icon, Notice, PasswordField } from '../../../components/ui'
 import { usePageTitle } from '../../../hooks/usePageTitle'
 import { useForm } from '../../../hooks/useForm'
 import { useSession } from '../hooks/useSession'
-import { confirmation, existingPassword, newPassword } from '../utils/fields'
-import { endSession } from '../utils/session'
+import { confirmation, existingPassword, firstName, lastName, newPassword } from '../utils/fields'
+import { accountSaved, endSession, type Account } from '../utils/session'
 
 export function AccountPage() {
   usePageTitle('Account')
@@ -35,8 +36,64 @@ export function AccountPage() {
         </dl>
         {!account.emailVerified && <ResendVerification email={account.email} />}
       </Card>
+      <ChangeName account={account} />
       <ChangePassword email={account.email} />
     </div>
+  )
+}
+
+function ChangeName({ account }: { account: Account }) {
+  const client = useQueryClient()
+  // Stays until the next save.
+  const [saved, setSaved] = useState(false)
+  const card = useRef<HTMLDivElement>(null)
+  const form = useForm({ firstName, lastName }, async (values) => {
+    const { data } = await api.PUT('/account/name', { body: values })
+    await accountSaved(client, data!)
+    // The fields show what was stored, unless something else was typed meanwhile.
+    for (const name of ['firstName', 'lastName'] as const) {
+      const input = card.current?.querySelector<HTMLInputElement>(`input[name="${name}"]`)
+      if (input && input.value === values[name]) {
+        input.value = data![name]
+      }
+    }
+    setSaved(true)
+  })
+
+  return (
+    <Card ref={card} className="flex flex-col gap-4">
+      <h2>Name</h2>
+      {saved && <Notice variant="success">Name saved.</Notice>}
+      {form.failure && <Notice variant="error">{form.failure}</Notice>}
+      <form
+        {...form.props}
+        onSubmit={(event) => {
+          if (!form.pending) {
+            setSaved(false)
+          }
+          form.props.onSubmit(event)
+        }}
+        className="flex flex-col gap-4"
+      >
+        <Field
+          label="First name"
+          name="firstName"
+          autoComplete="given-name"
+          defaultValue={account.firstName}
+          error={form.errors.firstName}
+        />
+        <Field
+          label="Last name"
+          name="lastName"
+          autoComplete="family-name"
+          defaultValue={account.lastName}
+          error={form.errors.lastName}
+        />
+        <Button type="submit" className="sm:self-start" pending={form.pending}>
+          Save name
+        </Button>
+      </form>
+    </Card>
   )
 }
 

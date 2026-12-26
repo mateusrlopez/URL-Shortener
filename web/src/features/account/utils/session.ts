@@ -4,7 +4,7 @@ import { api } from '../../../api/client'
 import { ApiError } from '../../../api/errors'
 import type { components } from '../../../api/schema.gen'
 
-type Account = components['schemas']['Account']
+export type Account = components['schemas']['Account']
 
 // Why there is no session, to say so on the login screen.
 export type SessionEnd = 'logged-out' | 'password-changed' | 'ended'
@@ -133,6 +133,16 @@ export function onOtherTab(listener: (message: Message) => void): () => void {
 export function accountVerified(client: QueryClient) {
   void client.invalidateQueries({ queryKey: sessionKey })
   tellOtherTabs('verified')
+}
+
+// Shows the account as the server saved it, without reading it again. A read
+// still on its way would bring what was there before. Nothing happens if the
+// session of that account is over meanwhile.
+export async function accountSaved(client: QueryClient, account: Account) {
+  await client.cancelQueries({ queryKey: sessionKey })
+  client.setQueryData<Session>(sessionKey, (known) =>
+    known?.account?.email === account.email ? { account } : known,
+  )
 }
 
 // The session is over in this tab: nothing of the account stays in the cache.
