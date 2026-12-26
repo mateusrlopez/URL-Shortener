@@ -272,7 +272,12 @@ func TestTwoPublishersNearTheCap(t *testing.T) {
 // nothing of the events or of the server.
 func failedOnce(t *testing.T, p publisher, addr, cause string) {
 	t.Helper()
+	// The line is written after the events are counted: wait for it.
 	out := p.logs.String()
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(out, "events not published") &&
+		time.Now().Before(deadline); out = p.logs.String() {
+		time.Sleep(time.Millisecond)
+	}
 	if strings.Count(out, "events not published") != 1 || !strings.Contains(out, cause) {
 		t.Errorf("log = %s, want one line with %q", out, cause)
 	}
