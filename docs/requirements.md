@@ -68,7 +68,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 
 ### Accounts and sessions (`AUT`)
 
-- **AC-AUT-01**: Users can sign up with an email and a password of 12 to 128 characters, with no composition rules.
+- **AC-AUT-01**: Users can sign up with a first name, a last name, an email and a password of 12 to 128 characters, with no composition rules for the password.
 - **AC-AUT-02**: Sign-up sends a single-use verification link, valid for 24 h, which can be resent.
 - **AC-AUT-03**: Sign-up, resend, login and recovery do not reveal, each response on its own, whether an email has an account.
 - **AC-AUT-04**: Login issues a 15-minute access token and a refresh token, both in `HttpOnly` cookies.
@@ -82,7 +82,10 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-AUT-12**: State-changing requests from another origin are refused with `403`.
 - **AC-AUT-13**: Passwords are stored with Argon2id, and email and refresh tokens only as hashes. None of them appear in logs.
 - **AC-AUT-14**: A session created on one instance works on the others.
-- **AC-AUT-15**: An authenticated user can read their own account: email and whether it is verified. Without a valid session, the response is `401`.
+- **AC-AUT-15**: An authenticated user can read their own account: first name, last name, email and whether it is verified. Without a valid session, the response is `401`.
+- **AC-AUT-16**: The first and the last name are both required, with 1 to 50 characters each. They accept only letters of any script, with their accents, spaces, hyphens and apostrophes, and need at least one letter. Spaces at the ends are removed, and the case is kept as typed.
+- **AC-AUT-17**: An authenticated user can change their first and last name, without the password. Sessions go on.
+- **AC-AUT-18**: The emails to an account greet it by the first name it has stored.
 
 ### Rate limiting (`LIM`)
 
@@ -116,12 +119,13 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 
 ### Web interface (`WEB`)
 
-- **AC-WEB-01**: The interface covers every account flow: sign-up, verification, login, logout, recovery and password change.
+- **AC-WEB-01**: The interface covers every account flow: sign-up, verification, login, logout, recovery, password change and name change.
 - **AC-WEB-02**: The interface lets users create, copy, list and deactivate links.
 - **AC-WEB-03**: On deactivation, the interface warns that it is permanent and may take up to 5 s.
 - **AC-WEB-04**: The interface shows every dashboard view.
 - **AC-WEB-05**: Reloading any application page works.
 - **AC-WEB-06**: Every action shows a loading state and understandable errors.
+- **AC-WEB-07**: The header shows the name of the account in place of the email. A long name has its last name shortened to the initial.
 
 ### Failures and operation (`OPS`)
 
@@ -169,6 +173,7 @@ Nothing on this list may be implemented, not even partially. Adding an item requ
 - Signing up and then logging in with the same password reveals whether the email already had an account, because unverified accounts can log in. The rate limit only slows this down.
 - A new email link cancels the earlier ones just before it is sent. If sending fails, no link works until another one is requested. If two are requested almost at once, the last email to arrive may carry the canceled one.
 - Someone can sign up with another person's email and a password of their own. If the owner later verifies that account, that person can log in to it until the owner recovers the password.
+- Whoever signs up with another person's email also chooses the name that the emails to that address greet. The accepted characters leave no way to write a web address, but not every misleading text is refused.
 - Ended sessions and their refresh tokens, kept only as hashes, are never removed from the database.
 - Expired events are removed by the clock of each instance. One that is more than about 31 days ahead also removes current events.
 - The removal of expired events gives way to reads and vacuums of the same table, so it may take longer than 1 day while they last.

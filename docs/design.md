@@ -89,9 +89,13 @@ The first ones were built in slice 59, and slices 60 to 62 add the rest. They li
 | `/links/{id}` | One link: summary, actions and metrics | 61, 62 |
 | `/login`, `/signup`, `/forgot-password` | One centered card each | 60 |
 | `/verify-email`, `/reset-password` | Opened from an email | 60 |
-| `/account` | Email, verification status and password change | 60 |
+| `/account` | Email, verification status, name change and password change | 60, 34 |
 
-There is no landing page. Without a session, `/`, `/links/{id}` and `/account` lead to the login, which returns to the requested page. The header shows the email, which opens `/account`, and the logout, or the login without a session, both as icon buttons. The login page does not show the login icon, and while the session is not known the header shows only the name.
+There is no landing page. Without a session, `/`, `/links/{id}` and `/account` lead to the login, which returns to the requested page. The header shows the name of the account, which opens `/account`, and the logout, or the login without a session, both as icon buttons. The login page does not show the login icon, and while the session is not known the header shows only "URL Shortener".
+
+The name in the header is the first and the last one, as in "Mariana Costa". When both, with the space between them, have more than 24 characters, or more than 18 on the narrow screen, the last name becomes its first letter, in uppercase and with a point: "Maria Fernanda A." What still does not fit is cut with an ellipsis. Screen readers always get the full name, and there is no tooltip.
+
+Sign-up asks for the first and the last name. `/account` changes them, in a card of its own, with "Save name": the header changes at once, and the session goes on. Their errors are "Enter your first name.", "Enter your last name.", "Use at least one letter.", "Use at most 50 characters." and "Use only letters, spaces, hyphens and apostrophes."
 
 Sign-up, reset and password change ask for the new password twice, and say next to the second field when they differ. Only the first is sent.
 
