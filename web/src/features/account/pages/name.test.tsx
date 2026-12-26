@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { button, empty, fakeApi, field, heading, held, invalid, offline, openApp, problem } from '../utils/testApp'
 import { firstName, lastName } from '../utils/fields'
+import { sessionKey } from '../utils/session'
 
 const long = 'Wolfeschlegelsteinhausenbergerdorffvoralternwareng'
 
@@ -185,7 +186,10 @@ describe('AC-WEB-01, AC-AUT-17: the change of name', () => {
     expect(api.sent('GET /account')).toHaveLength(reads)
   })
 
-  it('saves twice, with nothing changed too', async () => {
+  const saved = () =>
+    Response.json({ firstName: 'Mariana', lastName: 'Costa', email: 'ana@mail.example', emailVerified: true })
+
+  it('saves twice, keeping the notice while the second is on its way', async () => {
     const { api } = await openAccount()
     await userEvent.click(button('Save name'))
     await screen.findByText('Name saved.')
@@ -193,13 +197,114 @@ describe('AC-WEB-01, AC-AUT-17: the change of name', () => {
     const slow = held()
     api.on('PUT /account/name', slow.handler)
     await userEvent.click(button('Save name'))
-    // The notice of the last save leaves with the next one.
-    expect(screen.queryByText('Name saved.')).toBeNull()
-    slow.answer(
-      Response.json({ firstName: 'Mariana', lastName: 'Costa', email: 'ana@mail.example', emailVerified: true }),
-    )
-    expect(await screen.findByText('Name saved.')).toBeDefined()
+    expect(button('Save name').getAttribute('aria-busy')).toBe('true')
+    screen.getByText('Name saved.')
+    slow.answer(saved())
+    await waitFor(() => expect(button('Save name').getAttribute('aria-busy')).toBeNull())
+    screen.getByText('Name saved.')
     expect(api.sent('PUT /account/name')).toHaveLength(2)
+  })
+
+  it('keeps the notice while the fields are edited', async () => {
+    await openAccount()
+    await userEvent.click(button('Save name'))
+    await screen.findByText('Name saved.')
+
+    await replace('Last name', 'Lima')
+
+    screen.getByText('Name saved.')
+  })
+
+  it('puts the failure of a later save in the place of the notice', async () => {
+    const { api } = await openAccount()
+    await userEvent.click(button('Save name'))
+    await screen.findByText('Name saved.')
+    api.on('PUT /account/name', () => problem(500, 'internal_error'))
+
+    await userEvent.click(button('Save name'))
+
+    await screen.findByRole('alert')
+    expect(screen.queryByText('Name saved.')).toBeNull()
+    // It does not come back with the next try.
+    const slow = held()
+    api.on('PUT /account/name', slow.handler)
+    await userEvent.click(button('Save name'))
+    expect(screen.queryByText('Name saved.')).toBeNull()
+    slow.answer(saved())
+    await screen.findByText('Name saved.')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['the form', 'Lima2', undefined],
+    ['the server', 'Lima', () => invalid('lastName', 'invalid_format')],
+  ])('drops the notice when %s refuses a field', async (_, value, handler) => {
+    const { api } = await openAccount()
+    await userEvent.click(button('Save name'))
+    await screen.findByText('Name saved.')
+    if (handler) {
+      api.on('PUT /account/name', handler)
+    }
+    await replace('Last name', value)
+
+    await userEvent.click(button('Save name'))
+
+    await waitFor(() => expect(errorOf('Last name')).toBeDefined())
+    expect(screen.queryByText('Name saved.')).toBeNull()
+  })
+
+  it('keeps what is typed while the save is on its way', async () => {
+    const { api } = await openAccount()
+    const slow = held()
+    api.on('PUT /account/name', slow.handler)
+    await replace('First name', ' Ana ')
+    await userEvent.click(button('Save name'))
+    await replace('Last name', 'Lima')
+
+    slow.answer(
+      Response.json({ firstName: 'Ana', lastName: 'Costa', email: 'ana@mail.example', emailVerified: true }),
+    )
+
+    await screen.findByText('Name saved.')
+    expect(field('First name').value).toBe('Ana')
+    expect(field('Last name').value).toBe('Lima')
+  })
+
+  // A read of the session, after a change in another tab or device.
+  async function changedElsewhere(
+    { api, client }: Awaited<ReturnType<typeof openAccount>>,
+    firstName: string,
+    lastName: string,
+  ) {
+    Object.assign(api.state, { firstName, lastName })
+    await client.invalidateQueries({ queryKey: sessionKey })
+    await waitFor(() => header(`${firstName} ${lastName}`))
+  }
+
+  it('brings a change made elsewhere to the fields nobody edited, so that saving keeps it', async () => {
+    const app = await openAccount()
+    // Typed and undone.
+    await replace('Last name', 'Lima')
+    await replace('Last name', 'Costa')
+
+    await changedElsewhere(app, 'Bia', 'Nunes')
+
+    expect(field('First name').value).toBe('Bia')
+    expect(field('Last name').value).toBe('Nunes')
+    await userEvent.click(button('Save name'))
+    await screen.findByText('Name saved.')
+    expect(app.api.sent('PUT /account/name')[0].body).toEqual({ firstName: 'Bia', lastName: 'Nunes' })
+  })
+
+  it('leaves a field with something else typed, at each change made elsewhere', async () => {
+    const app = await openAccount()
+    await replace('First name', 'Typed')
+
+    await changedElsewhere(app, 'Bia', 'Nunes')
+    await changedElsewhere(app, 'Carla', 'Prado')
+
+    expect(field('First name').value).toBe('Typed')
+    expect(field('Last name').value).toBe('Prado')
   })
 
   it.each([

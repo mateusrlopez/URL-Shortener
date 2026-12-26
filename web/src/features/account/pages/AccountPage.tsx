@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../../../api/client'
 import { ResendVerification } from '../../../components/ResendVerification'
 import { Button, Card, Field, Icon, Notice, PasswordField } from '../../../components/ui'
@@ -44,7 +44,6 @@ export function AccountPage() {
 
 function ChangeName({ account }: { account: Account }) {
   const client = useQueryClient()
-  // Stays until the next save.
   const [saved, setSaved] = useState(false)
   const card = useRef<HTMLDivElement>(null)
   const form = useForm({ firstName, lastName }, async (values) => {
@@ -60,21 +59,34 @@ function ChangeName({ account }: { account: Account }) {
     setSaved(true)
   })
 
+  // Stays while another save is on its way, and leaves with a failure or a
+  // refused field.
+  if (saved && (form.error !== null || Object.values(form.errors).some(Boolean))) {
+    setSaved(false)
+  }
+
+  // A change made elsewhere, seen at the next read of the session, reaches each
+  // field that still has the name stored before. Otherwise saving would put it
+  // back.
+  const { firstName: first, lastName: last } = account
+  const stored = useRef({ firstName: first, lastName: last })
+  useLayoutEffect(() => {
+    const now = { firstName: first, lastName: last }
+    for (const name of ['firstName', 'lastName'] as const) {
+      const input = card.current?.querySelector<HTMLInputElement>(`input[name="${name}"]`)
+      if (input && input.value === stored.current[name]) {
+        input.value = now[name]
+      }
+    }
+    stored.current = now
+  }, [first, last])
+
   return (
     <Card ref={card} className="flex flex-col gap-4">
       <h2>Name</h2>
       {saved && <Notice variant="success">Name saved.</Notice>}
       {form.failure && <Notice variant="error">{form.failure}</Notice>}
-      <form
-        {...form.props}
-        onSubmit={(event) => {
-          if (!form.pending) {
-            setSaved(false)
-          }
-          form.props.onSubmit(event)
-        }}
-        className="flex flex-col gap-4"
-      >
+      <form {...form.props} className="flex flex-col gap-4">
         <Field
           label="First name"
           name="firstName"
