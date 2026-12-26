@@ -287,7 +287,7 @@ Can start from the contract, using simulated responses. Merging requires the rea
 
 ## Phase G: Closing
 
-- [ ] **70 · End-to-end tests**
+- [x] **70 · End-to-end tests**
   - Goal: the full journey, from sign-up to a visit appearing on the dashboard, and the recovery flow, on the Playwright setup of slice 60.
   - Depends on: 43, 62
   - Owns: `web/e2e/`
