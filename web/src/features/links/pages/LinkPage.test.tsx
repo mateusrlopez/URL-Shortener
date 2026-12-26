@@ -488,6 +488,11 @@ describe('AC-WEB-03: deactivation', () => {
 })
 
 describe('AC-WEB-04, AC-WEB-06: the metrics on the page of a link', () => {
+  // The code of the chart loads where there is one, and slowly on a loaded
+  // machine. A test that ends before it arrives would leave that work to the
+  // next one, inside the time of its first wait.
+  beforeAll(() => import('../../metrics/components/Plot'))
+
   it('shows the link as not found when a metric says that it is gone', async () => {
     const api = server()
     api.on('GET /links/1/metrics/rankings', () => problem(404, 'not_found'))
