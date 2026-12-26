@@ -455,7 +455,10 @@ func backToRedis(t *testing.T, l *Limiter, c *goredis.Client) {
 func TestOutagesOfRedisState(t *testing.T) {
 	state := testkit.DedicatedRedisState(t)
 	var out logs
-	l := New(client(t, state.Addr), callLimit, 100, slog.New(slog.NewJSONHandler(&out, nil)))
+	// The time of a call is callLimit only during an outage. Elsewhere Redis has
+	// to answer, and a call that a busy machine holds past callLimit is counted
+	// in memory.
+	l := New(client(t, state.Addr), promptly, 100, slog.New(slog.NewJSONHandler(&out, nil)))
 	now := &clock{now: time.Now()}
 	l.state.now = now.Now
 	// nextLine lets the next change of state be logged.
@@ -471,10 +474,12 @@ func TestOutagesOfRedisState(t *testing.T) {
 		nextLine()
 		before := strings.Count(out.String(), toMemory)
 		breakIt()
+		l.timeout = callLimit
 		five(t, l, name)
 		if got := strings.Count(out.String(), toMemory) - before; got != 1 {
 			t.Errorf("%s: %d lines about memory, want 1: %s", name, got, out.String())
 		}
+		l.timeout = promptly
 		mend()
 		nextLine()
 		before = strings.Count(out.String(), toShared)
