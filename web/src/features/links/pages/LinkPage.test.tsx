@@ -19,6 +19,13 @@ const failure = async () => (await within(dialog()).findByRole('alert')).textCon
 
 function server(links = [link]) {
   const api = fakeApi({ links })
+  // The page shows the metrics of the link: here, of one never visited.
+  api.on('GET /links/1/metrics/summary', () => Response.json({ totalVisits: 0 }))
+  api.on('GET /links/1/metrics/timeseries', () => Response.json({ interval: 'day', points: [] }))
+  api.on('GET /links/1/metrics/rankings', () =>
+    Response.json({ referrerDomains: [], browsers: [], operatingSystems: [], devices: [] }),
+  )
+  api.on('GET /links/1/metrics/events', () => Response.json({ items: [] }))
   api.on('POST /links/1/deactivate', () => {
     api.state.links = [deactivated]
     return new Response(null, { status: 204 })
@@ -477,5 +484,31 @@ describe('AC-WEB-03: deactivation', () => {
 
     expect(await screen.findByRole('heading', { name: 'Link not found' })).toBeDefined()
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('AC-WEB-04, AC-WEB-06: the metrics on the page of a link', () => {
+  it('shows the link as not found when a metric says that it is gone', async () => {
+    const api = server()
+    api.on('GET /links/1/metrics/rankings', () => problem(404, 'not_found'))
+    api.on('GET /links/1/metrics/timeseries', () =>
+      Response.json({ interval: 'day', points: [{ start: '2026-12-24T00:00:00Z', visits: 1 }] }),
+    )
+    openApp('/links/1')
+
+    expect(await screen.findByRole('heading', { name: 'Link not found' })).toBeDefined()
+  })
+
+  it('leads to the login when the session ends while a metric is read', async () => {
+    const api = server()
+    const events = held()
+    api.on('GET /links/1/metrics/events', events.handler)
+    const { address } = openApp('/links/1')
+
+    // The page of the link first, and then what takes its place.
+    await heading()
+    events.answer(problem(401, 'unauthenticated'))
+    await screen.findByRole('heading', { name: 'Log in' })
+    expect(address()).toBe('/login?returnTo=%2Flinks%2F1')
   })
 })

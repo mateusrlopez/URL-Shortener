@@ -19,12 +19,13 @@ import {
 import { useAction } from '../../../hooks/useAction'
 import { usePageTitle } from '../../../hooks/usePageTitle'
 import { useSession } from '../../account'
+import { LinkMetrics, VisitSentence } from '../../metrics'
 import { DeactivateDialog } from '../components/DeactivateDialog'
 import { ShortAddress } from '../components/ShortAddress'
-import { useHeldError } from '../hooks/useHeldError'
+import { useHeldError } from '../../../hooks/useHeldError'
 import { deactivate, readAgain, useLink, type Link } from '../hooks/useLinks'
 import { useReadAtExpiry } from '../hooks/useReadAtExpiry'
-import { longDate } from '../utils/dates'
+import { longDate } from '../../../utils/dates'
 import { shownAddress } from '../utils/address'
 import { visible } from '../utils/destination'
 import { focusContent } from '../utils/focus'
@@ -151,6 +152,7 @@ function Details({ owner, link, onGone }: { owner: string; link: Link; onGone: (
         </h1>
         <Status status={link.status} />
       </div>
+      <VisitSentence owner={owner} linkId={link.id} createdAt={link.createdAt} onGone={onGone} />
       {done && <Notice variant="success">Link deactivated. It stops redirecting within 5 seconds.</Notice>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
         <CopyButton
@@ -175,6 +177,7 @@ function Details({ owner, link, onGone }: { owner: string; link: Link; onGone: (
           {link.status === 'expired' && link.expiresAt && <Fact name="Expired">{longDate(link.expiresAt)}</Fact>}
         </dl>
       </Card>
+      <LinkMetrics owner={owner} linkId={link.id} onGone={onGone} />
       <DeactivateDialog
         link={link}
         open={open}

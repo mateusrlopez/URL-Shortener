@@ -272,7 +272,7 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Owns: `web/src/features/links/`, the shared directories of `web/src/` for what its screens add to them, `web/src/features/account/` only to move to those directories what both use, such as the form and the resend of the verification email, with no change in behavior, `web/src/app/` and `web/src/pages/` for replacing the home page with the links, and its tests in `web/e2e/`
   - Criteria: AC-WEB-02, AC-WEB-03, AC-WEB-06 (partial)
   - Verify: `409`, `429` and validation errors show clear messages.
-- [ ] **62 · Metrics**
+- [x] **62 · Metrics**
   - Goal: summary, chart, rankings and event list, with one or two end-to-end tests of the main flow.
   - Depends on: 50, 51, 52, 61
   - Owns: `web/src/features/metrics/`, the shared directories of `web/src/` for what its screens add to them, its tests in `web/e2e/`, and `web/package.json` and `web/package-lock.json` for Recharts only
