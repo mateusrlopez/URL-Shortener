@@ -94,7 +94,7 @@ The report gives the cache hit rate of each scenario from the counters of both i
 node load/compare.js load/results/<before>.json load/results/<after>.json
 ```
 
-It prints, for each scenario, throughput, latency, the use of the redirect pool, the CPU of PostgreSQL, redis-cache and Go, and the cache hit rate. Runs on another machine, at another rate or for another duration, and runs that are not full and valid, are marked **NOT COMPARABLE** and the command exits with 1. The baseline of commit `b9a940e`, without a cache, measured latency with an older formula, and the output says so.
+It prints, for each scenario, throughput, latency, failed and not started requests, the use of the redirect pool, the CPU of PostgreSQL, redis-cache and Go, the cache hit rate, the share of `302` without a stored event, the drops by location, duplicate deliveries, the most events pending, the drain time, the openings of the circuit breaker and the reads refused by the limit. Runs on another machine, at another rate or for another duration, and runs that are not full and valid, are marked **NOT COMPARABLE** and the command exits with 1. The baseline of commit `b9a940e`, without a cache, measured latency with an older formula, and the output says so.
 
 ## Reports
 
@@ -123,7 +123,7 @@ Three attempts, each with full runs on one commit and one set of volumes, seeded
 | `877d06a` | 189 | 1,582 | 0.118% | 4,994.1 | 12.39 |
 | `4d05976` | 183 | 1,396 | 0.105% | 4,994.7 | 13.96 |
 
-p99 stayed below 20 ms and every `302` was stored in every run. No repetition, which cannot fail the run, had 0.153% to 0.285% of failures in every run of the three attempts.
+p99 of the realistic scenario stayed below 20 ms in every run, and every `302` was stored. No repetition, which cannot fail the run, had 0.153% to 0.285% of failures in every run of the three attempts.
 
 ### Where the long stalls come
 
@@ -132,8 +132,8 @@ They come back at about the same second of the sequence, counted from the date o
 | Scenario and run | Second |
 |---|---|
 | No repetition, run 1 | 936 to 939 |
-| Realistic, run 2 (the one that fails) | 128, 128 and 134 in the attempts, 158 in the diagnosis run |
-| No repetition, run 2 | about 793 (first two attempts) |
+| Realistic, run 2 (the one that fails) | 129, 128 and 134 in the attempts, 158 in the diagnosis run |
+| No repetition, run 2 | about 793 (all three attempts) |
 
 So they seem to follow the volume stored, or the time since the start.
 
@@ -146,7 +146,7 @@ Calls to `redis-cache` time out (50 ms), 10 failures in a row open the circuit b
 **Diagnosis run** (`f050e87`, its reports not committed, PostgreSQL logging autovacuum, checkpoints and lock waits, samples once a second). Run 1 passed, and the realistic scenario of run 2 had 0.121% of failures.
 
 - Each of the three expensive autovacuums of `access_events` (3.5 to 4.7 s, 7,000 to 14,000 pages read, 56 to 86 MB of WAL) was followed 9 to 22 s later by a burst of `503`: 74, 329 and 283, which is 686 of the 779 of the run. The eight cheap ones (under 0.5 s) had none. The expensive ones come once the table is much larger than `shared_buffers` (128 MB), triggered by the rows inserted.
-- At the bursts the compression workers of btrfs were busy, CPU pressure went to 52 to 79%, and both Redis logged `Slow command off-CPU (starvation)`. The machine was already at about 4.5 cores and 98 to 100 °C.
+- At the bursts the compression workers of btrfs were busy, CPU pressure went to 52 to 79%. `redis-state` logged `Slow command off-CPU (starvation)` at the three bursts, but also many times away from them. `redis-cache`, whose timeouts start the chain, logged it three times in the run: 11 s before the second burst, at the third, and once with no burst. The machine was already at about 4.5 cores and 98 to 100 °C.
 - Not the cause by themselves: a checkpoint (9 started, most without a burst), the rewrite of the append-only file of `redis-state`, lock waits, pauses of the Go garbage collector, and the container logs, which were not compressed.
 
 **Last run** (`4d05976`, the burst at second 134). Dirty memory reached 230 MB, was flushed at 114 MB/s and CPU pressure went from about 20% to 67%. A time checkpoint (`checkpoint_timeout` 300 s, `max_wal_size` 1 GB) started 0.1 s before. Autovacuum was not logged in this run.
@@ -157,10 +157,26 @@ Calls to `redis-cache` time out (50 ms), 10 failures in a row open the circuit b
 |---|---|
 | Non-blocking container logs (`mode: non-blocking`, 16 MB), one run | Stalled every 31 s as before (149 `503`, 168 not started). No log line lost. Not adopted |
 | Compression off for the logs | The 31 s rhythm went away. Adopted, see [above](#compression-of-the-container-logs). Longer stalls remain |
-| Compression off for the volumes (`btrfs property set /var/lib/docker/volumes compression none`), in the runs of `4d05976` | No sign of effect: run 1 wrote 8.40 GB against 8.32 GB in run 1 of the diagnosis run, and run 2 still failed. Either it did not reach the files of the volumes or it changes little of what is written. Not part of the procedure |
+| Compression off for the volumes (`btrfs property set /var/lib/docker/volumes compression none`), in the runs of `4d05976` | No sign of effect: run 1 wrote 8.40 GB against 8.32 GB in run 1 of the diagnosis run, and run 2 still failed. Either it did not reach the files of the volumes or it changes little of what is written. Not part of the procedure, but [maybe still set](#the-setting-of-the-volumes) |
 | Breaker failures 1000, two runs of 5 min | No `503` and no opening, 0.039% and 0.026% of failures, all not started |
 | Read limit 1000, two runs of 5 min | No `503`, 0.015% and 0.018% of failures. The breaker still opened |
 | Breaker pause 100 ms, two runs of 5 min | 0.003% and 0.079% of failures: no clear gain |
+
+#### The setting of the volumes
+
+It is not part of the procedure, but it **may still be on** in the reference machine. Check it before measuring. To read it:
+
+```sh
+sudo btrfs property get /var/lib/docker/volumes compression
+```
+
+To undo it:
+
+```sh
+sudo btrfs property set /var/lib/docker/volumes compression ""
+```
+
+Undoing it affects only files created from then on, so create the volumes again, as the baseline procedure does.
 
 The three values were measured at `7dffd35`, with the logs compressed, where the present values gave 0.024% to 0.058%. None was tried on a full sequence of two runs, so their effect on the long stalls is unknown. All three stay as they were.
 
