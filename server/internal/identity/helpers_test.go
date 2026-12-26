@@ -47,6 +47,14 @@ const (
 	signUpPath    = "/api/v1/auth/signup"
 	verifyPathAPI = "/api/v1/auth/verify-email"
 	resendPath    = "/api/v1/auth/resend-verification"
+	namePath      = "/api/v1/account/name"
+)
+
+// The names of the accounts that a test does not care about, recognizable
+// wherever they leak.
+const (
+	firstName = "Grimhilde"
+	lastName  = "Oddvarsson"
 )
 
 // received is a message that the SMTP server accepted.
@@ -61,6 +69,8 @@ type smtpServer struct {
 	stuck bool
 	// rejectRecipient answers RCPT with an error that quotes the address.
 	rejectRecipient bool
+	// eightBit announces 8BITMIME.
+	eightBit bool
 	// delay comes before every reply.
 	delay time.Duration
 
@@ -121,6 +131,12 @@ func (s *smtpServer) serve(conn net.Conn) {
 		}
 		command, argument, _ := strings.Cut(line, " ")
 		switch strings.ToUpper(command) {
+		case "EHLO":
+			if s.eightBit {
+				reply("250-test\r\n250 8BITMIME")
+				continue
+			}
+			reply("250 ok")
 		case "RCPT":
 			to = strings.Trim(strings.TrimPrefix(argument, "TO:"), "<>")
 			if s.rejectRecipient {
@@ -327,7 +343,20 @@ func jsonBody(t testing.TB, fields map[string]any) string {
 
 func (in *instance) signUp(t testing.TB, email, password string) response {
 	t.Helper()
-	return in.send(t, http.MethodPost, signUpPath, jsonBody(t, map[string]any{"email": email, "password": password}))
+	return in.signUpAs(t, firstName, lastName, email, password)
+}
+
+func (in *instance) signUpAs(t testing.TB, first, last, email, password string) response {
+	t.Helper()
+	return in.send(t, http.MethodPost, signUpPath, jsonBody(t, map[string]any{
+		"firstName": first, "lastName": last, "email": email, "password": password,
+	}))
+}
+
+func (in *instance) changeName(t testing.TB, access *http.Cookie, first, last string) response {
+	t.Helper()
+	return in.do(t, http.MethodPut, namePath, jsonBody(t, map[string]any{"firstName": first, "lastName": last}),
+		map[string]string{"Content-Type": "application/json"}, access)
 }
 
 func (in *instance) resend(t testing.TB, email string) response {

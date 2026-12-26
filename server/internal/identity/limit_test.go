@@ -38,7 +38,7 @@ func limitedInstance(t testing.TB) *instance {
 }
 
 var limitedRoutes = []struct{ method, path, valid string }{
-	{http.MethodPost, signUpPath, `{"email":"new@example.com","password":"` + password + `"}`},
+	{http.MethodPost, signUpPath, `{"firstName":"A","lastName":"B","email":"new@example.com","password":"` + password + `"}`},
 	{http.MethodPost, verifyPathAPI, `{"token":"unknown"}`},
 	{http.MethodPost, resendPath, `{"email":"new@example.com"}`},
 	{http.MethodPost, loginPath, `{"email":"new@example.com","password":"` + password + `"}`},

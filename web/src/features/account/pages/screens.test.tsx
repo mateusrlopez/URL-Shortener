@@ -5,6 +5,7 @@ import { button, empty, fakeApi, field, heading, held, invalid, offline, openApp
 import { resentWithoutSession } from '../utils/words'
 
 const password = 'a-password-of-12'
+const names = { 'First name': 'Ana', 'Last name': 'Souza' }
 
 async function fill(values: Record<string, string>) {
   for (const [label, value] of Object.entries(values)) {
@@ -36,9 +37,9 @@ const forms: Form[] = [
     path: '/signup',
     title: 'Sign up',
     route: 'POST /auth/signup',
-    values: { Email: 'ana@mail.example', Password: password, 'Confirm password': password },
+    values: { 'First name': 'Ana', 'Last name': 'Souza', Email: 'ana@mail.example', Password: password, 'Confirm password': password },
     submit: 'Create account',
-    body: { email: 'ana@mail.example', password },
+    body: { firstName: 'Ana', lastName: 'Souza', email: 'ana@mail.example', password },
   },
   {
     path: '/forgot-password',
@@ -136,7 +137,7 @@ describe('AC-WEB-06 (partial): the errors of each field', () => {
   ])('are found before sending', async (address, secret, emailError, passwordError) => {
     const api = fakeApi()
     openApp('/signup')
-    await fill({ Email: address, Password: secret, 'Confirm password': secret })
+    await fill({ 'First name': 'Ana', 'Last name': 'Souza', Email: address, Password: secret, 'Confirm password': secret })
 
     await userEvent.click(button('Create account'))
 
@@ -148,7 +149,13 @@ describe('AC-WEB-06 (partial): the errors of each field', () => {
   it('counts characters as the server does, not UTF-16 units', async () => {
     fakeApi()
     openApp('/signup')
-    await fill({ Email: 'ana@mail.example', Password: '😀'.repeat(11), 'Confirm password': '😀'.repeat(11) })
+    await fill({
+      'First name': 'Ana',
+      'Last name': 'Souza',
+      Email: 'ana@mail.example',
+      Password: '😀'.repeat(11),
+      'Confirm password': '😀'.repeat(11),
+    })
 
     await userEvent.click(button('Create account'))
 
@@ -163,7 +170,7 @@ describe('AC-WEB-06 (partial): the errors of each field', () => {
     const api = fakeApi()
     api.on(route, () => invalid(name, code))
     openApp(path)
-    await fill({ Email: 'ana@mail.example', Password: password, 'Confirm password': password })
+    await fill({ ...names, Email: 'ana@mail.example', Password: password, 'Confirm password': password })
 
     await userEvent.click(button(submit))
 
@@ -178,10 +185,10 @@ describe('AC-WEB-06 (partial): the errors of each field', () => {
 describe('AC-WEB-01: fields that password managers understand', () => {
   it.each([
     ['/login', { Email: 'username', Password: 'current-password' }],
-    ['/signup', { Email: 'username', Password: 'new-password', 'Confirm password': 'new-password' }],
+    ['/signup', { 'First name': 'given-name', 'Last name': 'family-name', Email: 'username', Password: 'new-password', 'Confirm password': 'new-password' }],
     ['/forgot-password', { Email: 'email' }],
     ['/reset-password#token=t', { 'New password': 'new-password', 'Confirm new password': 'new-password' }],
-    ['/account', { 'Current password': 'current-password', 'New password': 'new-password', 'Confirm new password': 'new-password' }],
+    ['/account', { 'First name': 'given-name', 'Last name': 'family-name', 'Current password': 'current-password', 'New password': 'new-password', 'Confirm new password': 'new-password' }],
   ])('%s', async (path, expected) => {
     fakeApi({ session: path === '/account' ? 'valid' : 'none' })
     openApp(path)
@@ -216,7 +223,7 @@ describe('AC-WEB-01: log in', () => {
 
     await userEvent.click(button('Log in'))
 
-    expect((await screen.findByRole('link', { name: 'ana@mail.example' })).getAttribute('href')).toBe('/account')
+    expect((await screen.findByRole('link', { name: 'Ana Souza' })).getAttribute('href')).toBe('/account')
     expect(address()).toBe('/')
   })
 
@@ -236,7 +243,7 @@ describe('AC-AUT-03: nothing says whether an email has an account', () => {
     api.on('POST /auth/signup', () => empty(202))
     api.on('POST /auth/resend-verification', () => empty(202))
     openApp('/signup')
-    await fill({ Email: 'ana@mail.example', Password: password, 'Confirm password': password })
+    await fill({ ...names, Email: 'ana@mail.example', Password: password, 'Confirm password': password })
 
     await userEvent.click(button('Create account'))
 
@@ -267,7 +274,7 @@ describe('AC-AUT-03: nothing says whether an email has an account', () => {
     api.on('POST /auth/signup', () => empty(202))
     api.on('POST /auth/resend-verification', () => problem(429, 'rate_limited', {}, { 'Retry-After': '30' }))
     openApp('/signup')
-    await fill({ Email: 'ana@mail.example', Password: password, 'Confirm password': password })
+    await fill({ ...names, Email: 'ana@mail.example', Password: password, 'Confirm password': password })
     await userEvent.click(button('Create account'))
     await heading('Check your email')
 
@@ -358,7 +365,7 @@ describe('AC-WEB-01: a new password with the link', () => {
     })
     const { client, address } = openApp('/reset-password#token=the-token')
     await heading('Choose a new password')
-    await screen.findByRole('link', { name: 'ana@mail.example' })
+    await screen.findByRole('link', { name: 'Ana Souza' })
     expect(address()).toBe('/reset-password')
     client.setQueryData(['links'], ['of ana'])
     await fill({ 'New password': password, 'Confirm new password': password })
@@ -367,7 +374,7 @@ describe('AC-WEB-01: a new password with the link', () => {
 
     expect(await screen.findByText(/every session has ended/)).toBeDefined()
     expect(address()).toBe('/login')
-    expect(screen.queryByRole('link', { name: 'ana@mail.example' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Ana Souza' })).toBeNull()
     expect(client.getQueryData(['links'])).toBeUndefined()
   })
 
@@ -400,7 +407,7 @@ describe('AC-WEB-01: the account', () => {
     openApp('/account')
     expect(await screen.findByText('Loading your account…')).toBeDefined()
 
-    slow.answer(Response.json({ email: 'ana@mail.example', emailVerified: true }))
+    slow.answer(Response.json({ firstName: 'Ana', lastName: 'Souza', email: 'ana@mail.example', emailVerified: true }))
 
     await heading('Account')
     expect(screen.getByText('Verified')).toBeDefined()
@@ -419,7 +426,7 @@ describe('AC-WEB-01: the account', () => {
 
     expect(button('Try again').getAttribute('aria-busy')).toBe('true')
     expect(document.activeElement).toBe(button('Try again'))
-    slow.answer(Response.json({ email: 'ana@mail.example', emailVerified: true }))
+    slow.answer(Response.json({ firstName: 'Ana', lastName: 'Souza', email: 'ana@mail.example', emailVerified: true }))
     await heading('Account')
   })
 

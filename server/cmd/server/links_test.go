@@ -64,7 +64,7 @@ func TestLinkCreationIsWired(t *testing.T) {
 
 	want(create("https://example.com/"), http.StatusUnauthorized, `"unauthenticated"`)
 
-	const account = `{"email":"person@example.com","password":"a long fictitious password"}`
+	const account = `{"firstName":"Ana","lastName":"Lima","email":"person@example.com","password":"a long fictitious password"}`
 	want(send(app, "/api/v1/auth/signup", account, ""), http.StatusAccepted, "")
 	token := regexp.MustCompile(`#token=([A-Za-z0-9_-]+)`).FindStringSubmatch(receive(t, messages))
 	if token == nil {

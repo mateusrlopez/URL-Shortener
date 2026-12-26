@@ -274,7 +274,7 @@ func TestShutdownClosesAccountsWhilePublishing(t *testing.T) {
 	signUp := func(i int) {
 		t.Helper()
 		rec := serveHost(a, http.MethodPost, "app.localhost", "/api/v1/auth/signup",
-			`{"email":"person`+strconv.Itoa(i)+`@example.com","password":"a long fictitious password"}`)
+			`{"firstName":"Ana","lastName":"Lima","email":"person`+strconv.Itoa(i)+`@example.com","password":"a long fictitious password"}`)
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("sign-up = %d %s, want 202", rec.Code, rec.Body)
 		}

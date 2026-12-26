@@ -1,16 +1,16 @@
 -- name: UpsertUser :one
 -- Creates the account, or returns the one that has the email, in one atomic
--- statement. The update changes nothing, the password included: it makes both
+-- statement. The update changes nothing, the password and names included: it makes both
 -- cases write a row and commit, so that they take the same time. It sets a
 -- column outside every unique index: setting one inside would take the
 -- strongest row lock, which also waits for inserts that refer to the account.
-INSERT INTO users (email, password_hash)
-VALUES (@email, @password_hash)
+INSERT INTO users (email, password_hash, first_name, last_name)
+VALUES (@email, @password_hash, @first_name, @last_name)
 ON CONFLICT (email) DO UPDATE SET verified_at = users.verified_at
-RETURNING id, verified_at;
+RETURNING id, verified_at, first_name;
 
 -- name: GetUserByEmail :one
-SELECT id, verified_at FROM users WHERE email = @email;
+SELECT id, verified_at, first_name FROM users WHERE email = @email;
 
 -- name: ReplaceEmailToken :execrows
 -- Creates the token of a new link and cancels the earlier ones of the account
@@ -47,7 +47,13 @@ RETURNING users.id;
 SELECT id, password_hash FROM users WHERE email = @email;
 
 -- name: GetAccount :one
-SELECT email, verified_at FROM users WHERE id = @id;
+SELECT email, verified_at, first_name, last_name FROM users WHERE id = @id;
+
+-- name: ChangeName :one
+-- Changes nothing but the names: the sessions go on.
+UPDATE users SET first_name = @first_name, last_name = @last_name
+WHERE id = @id
+RETURNING email, verified_at, first_name, last_name;
 
 -- name: CreateSession :one
 -- Creates the session and its first refresh token in one atomic statement,

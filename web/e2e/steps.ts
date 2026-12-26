@@ -3,6 +3,8 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import { emailLink } from './mailpit'
 
 export interface Account {
+  firstName: string
+  lastName: string
   email: string
   password: string
 }
@@ -13,12 +15,15 @@ export function newPassword(): string {
 }
 
 export function newAccount(): Account {
-  return { email: `e2e-${crypto.randomUUID()}@mail.example`, password: newPassword() }
+  return { firstName: 'Mariana', lastName: 'Costa', email: `e2e-${crypto.randomUUID()}@mail.example`, password: newPassword() }
 }
 
 // Ends on the page that says that the email is verified, without a session.
-export async function signUp(page: Page, request: APIRequestContext, { email, password }: Account) {
+export async function signUp(page: Page, request: APIRequestContext, account: Account) {
+  const { firstName, lastName, email, password } = account
   await page.goto('/signup')
+  await page.getByRole('textbox', { name: 'First name' }).fill(firstName)
+  await page.getByRole('textbox', { name: 'Last name' }).fill(lastName)
   await page.getByRole('textbox', { name: 'Email' }).fill(email)
   // A password field has no role.
   await page.getByLabel('Password', { exact: true }).fill(password)
@@ -32,7 +37,7 @@ export async function signUp(page: Page, request: APIRequestContext, { email, pa
 
 // Sends the login form of the page, which may be refused: the caller says what
 // it expects next.
-export async function logIn(page: Page, { email, password }: Account) {
+export async function logIn(page: Page, { email, password }: Pick<Account, 'email' | 'password'>) {
   await page.getByRole('textbox', { name: 'Email' }).fill(email)
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Log in' }).click()

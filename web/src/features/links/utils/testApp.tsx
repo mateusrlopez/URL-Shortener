@@ -64,7 +64,7 @@ export function fakeApi(initial: { verified?: boolean; links?: Link[] } = {}) {
   const handlers = new Map<string, Handler>()
   handlers.set('GET /account', () =>
     state.session
-      ? Response.json({ email: state.email, emailVerified: state.verified })
+      ? Response.json({ firstName: 'Ana', lastName: 'Souza', email: state.email, emailVerified: state.verified })
       : problem(401, 'unauthenticated'),
   )
   handlers.set('POST /auth/refresh', () => problem(401, 'session_ended'))

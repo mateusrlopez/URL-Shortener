@@ -27,11 +27,11 @@ const screens: Screen[] = [
     session: 'none',
     first: 'Password',
     second: 'Confirm password',
-    others: { Email: 'ana@mail.example' },
+    others: { 'First name': 'Ana', 'Last name': 'Souza', Email: 'ana@mail.example' },
     passwords: ['Password', 'Confirm password'],
     submit: 'Create account',
     route: 'POST /auth/signup',
-    body: { email: 'ana@mail.example', password },
+    body: { firstName: 'Ana', lastName: 'Souza', email: 'ana@mail.example', password },
   },
   {
     path: '/reset-password#token=the-token',
@@ -197,7 +197,7 @@ describe('AC-WEB-01: correcting the second password', () => {
     fakeApi()
     openApp('/signup')
     await heading('Sign up')
-    await type({ Password: password, 'Confirm password': password.slice(0, -1) })
+    await type({ 'First name': 'Ana', 'Last name': 'Souza', Password: password, 'Confirm password': password.slice(0, -1) })
     await userEvent.click(button('Create account'))
     expect(document.activeElement).toBe(field('Email'))
 

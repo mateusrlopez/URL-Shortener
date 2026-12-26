@@ -152,7 +152,8 @@ func TestMigrationUpDownAndUp(t *testing.T) {
 func TestConstraints(t *testing.T) {
 	db := testkit.Postgres(t)
 	const hash = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$a2V5"
-	const addUser = "INSERT INTO users (email, password_hash) VALUES ($1, $2)"
+	const addUser = `INSERT INTO users (email, password_hash, first_name, last_name)
+		VALUES ($1, $2, 'Grimhilde', 'Oddvarsson')`
 	const addToken = `INSERT INTO email_tokens (hash, user_id, purpose, expires_at, used_at)
 		VALUES (decode(repeat($1, 32), 'hex'), (SELECT id FROM users LIMIT 1), $2, now(), $3)`
 	exec := func(query string, args ...any) error {
@@ -204,4 +205,12 @@ func TestConstraints(t *testing.T) {
 	refused("refresh_tokens_hash_length", addRefresh, "02", 31)
 	refused("refresh_tokens_session_id_fkey",
 		"INSERT INTO refresh_tokens (hash, session_id) VALUES (decode(repeat('03', 32), 'hex'), uuidv7())")
+
+	// The limits of the names, in characters and not in bytes.
+	const addNamed = `INSERT INTO users (email, password_hash, first_name, last_name) VALUES ($1, $2, $3, $4)`
+	accepted(addNamed, "named@example.com", hash, strings.Repeat("李", 50), "a")
+	for _, name := range []string{"", strings.Repeat("a", 51)} {
+		refused("users_first_name_length", addNamed, "other@example.com", hash, name, "a")
+		refused("users_last_name_length", addNamed, "other@example.com", hash, "a", name)
+	}
 }

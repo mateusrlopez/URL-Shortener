@@ -40,17 +40,24 @@ export interface Call {
 }
 
 // The API of one browser: its session, and what each route answers.
-export function fakeApi(initial: { session?: 'none' | 'valid' | 'expired'; email?: string; verified?: boolean } = {}) {
+export function fakeApi(initial: { session?: 'none' | 'valid' | 'expired'; email?: string; firstName?: string; lastName?: string; verified?: boolean } = {}) {
   const state = {
     session: initial.session ?? 'none',
     email: initial.email ?? 'ana@mail.example',
+    firstName: initial.firstName ?? 'Ana',
+    lastName: initial.lastName ?? 'Souza',
     verified: initial.verified ?? true,
   }
   const calls: Call[] = []
   const handlers = new Map<string, Handler>()
   const unauthenticated = () => problem(401, 'unauthenticated')
   handlers.set('GET /account', () =>
-    state.session === 'valid' ? Response.json({ email: state.email, emailVerified: state.verified }) : unauthenticated(),
+    state.session === 'valid' ? Response.json({
+          firstName: state.firstName,
+          lastName: state.lastName,
+          email: state.email,
+          emailVerified: state.verified,
+        }) : unauthenticated(),
   )
   handlers.set('POST /auth/refresh', () => {
     if (state.session === 'none') {

@@ -7,6 +7,7 @@ package problem
 const (
 	FieldErrorCodeBlockedDomain FieldErrorCode = "blocked_domain"
 	FieldErrorCodeInvalidFormat FieldErrorCode = "invalid_format"
+	FieldErrorCodeNoLetter      FieldErrorCode = "no_letter"
 	FieldErrorCodeNotInFuture   FieldErrorCode = "not_in_future"
 	FieldErrorCodeOwnDomain     FieldErrorCode = "own_domain"
 	FieldErrorCodeRequired      FieldErrorCode = "required"
@@ -20,6 +21,8 @@ func (e FieldErrorCode) Valid() bool {
 	case FieldErrorCodeBlockedDomain:
 		return true
 	case FieldErrorCodeInvalidFormat:
+		return true
+	case FieldErrorCodeNoLetter:
 		return true
 	case FieldErrorCodeNotInFuture:
 		return true

@@ -173,7 +173,7 @@ func TestClientThatLeaves(t *testing.T) {
 		"verify":  in.module.VerifyEmail,
 		"login":   in.module.LogIn,
 	} {
-		body := `{"email":"person@example.com","password":"` + password + `","token":"x"}`
+		body := `{"firstName":"Ana","lastName":"Lima","email":"person@example.com","password":"` + password + `","token":"x"}`
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(gone, http.MethodPost, "/", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -248,7 +248,7 @@ func TestCloseSendsPendingEmail(t *testing.T) {
 func noSecrets(t *testing.T, logs string, values ...string) {
 	t.Helper()
 	ip := net.IPv4(127, 0, 0, 1).String()
-	for _, value := range append(values, password, "recognizable", "@example.com", "#token=", ip) {
+	for _, value := range append(values, password, "recognizable", firstName, lastName, "@example.com", "#token=", ip) {
 		if strings.Contains(logs, value) {
 			t.Errorf("the log has %q: %s", value, logs)
 		}

@@ -83,7 +83,7 @@ Each criterion has a stable ID, and tests cite the ID they verify. Removed IDs a
 - **AC-AUT-13**: Passwords are stored with Argon2id, and email and refresh tokens only as hashes. None of them appear in logs.
 - **AC-AUT-14**: A session created on one instance works on the others.
 - **AC-AUT-15**: An authenticated user can read their own account: first name, last name, email and whether it is verified. Without a valid session, the response is `401`.
-- **AC-AUT-16**: The first and the last name are both required, with 1 to 50 characters each. They accept only letters of any script, with their accents, spaces, hyphens and apostrophes, and need at least one letter. Spaces at the ends are removed, and the case is kept as typed.
+- **AC-AUT-16**: The first and the last name are both required, with 1 to 50 characters each. They accept only letters of any script, with their accents, spaces, hyphens and apostrophes, straight or curly, and need at least one letter. Spaces at the ends are removed, and the case is kept as typed.
 - **AC-AUT-17**: An authenticated user can change their first and last name, without the password. Sessions go on.
 - **AC-AUT-18**: The emails to an account greet it by the first name it has stored.
 
@@ -174,6 +174,8 @@ Nothing on this list may be implemented, not even partially. Adding an item requ
 - A new email link cancels the earlier ones just before it is sent. If sending fails, no link works until another one is requested. If two are requested almost at once, the last email to arrive may carry the canceled one.
 - Someone can sign up with another person's email and a password of their own. If the owner later verifies that account, that person can log in to it until the owner recovers the password.
 - Whoever signs up with another person's email also chooses the name that the emails to that address greet. The accepted characters leave no way to write a web address, but not every misleading text is refused.
+- A name with a zero width joiner or non-joiner, which Persian and some Indic names use, is refused and has to be typed without it.
+- A few invisible characters that Unicode counts as letters, such as the Hangul filler, are accepted, so a name can look empty.
 - Ended sessions and their refresh tokens, kept only as hashes, are never removed from the database.
 - Expired events are removed by the clock of each instance. One that is more than about 31 days ahead also removes current events.
 - The removal of expired events gives way to reads and vacuums of the same table, so it may take longer than 1 day while they last.

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { createLink, logIn, newAccount, signUp } from './steps'
 
 // The full journey, from sign-up to a visit on the dashboard.
-test('AC-WEB-01, AC-WEB-02, AC-WEB-04, AC-EVT-04: from sign-up to a visit on the dashboard', async ({
+test('AC-WEB-01, AC-WEB-02, AC-WEB-04, AC-WEB-07, AC-AUT-17, AC-EVT-04: from sign-up to a visit on the dashboard', async ({
   page,
   context,
   request,
@@ -106,12 +106,23 @@ test('AC-WEB-01, AC-WEB-02, AC-WEB-04, AC-EVT-04: from sign-up to a visit on the
     'Desktop',
   ])
 
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: account.email }).click()
+  const navigation = page.getByRole('navigation', { name: 'Main' })
+  await navigation.getByRole('link', { name: `${account.firstName} ${account.lastName}` }).click()
   await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible()
   await expect(page.getByRole('definition').filter({ hasText: account.email })).toBeVisible()
   await expect(page.getByRole('definition').filter({ hasText: /Verified$/ })).toBeVisible()
+
+  // The change of name shows in the header at once, and the session goes on
+  // (AC-AUT-17).
+  await expect(page.getByRole('textbox', { name: 'First name' })).toHaveValue(account.firstName)
+  await page.getByRole('textbox', { name: 'Last name' }).fill('D’Ávila')
+  await page.getByRole('button', { name: 'Save name' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Name saved.' })).toBeVisible()
+  await expect(navigation.getByRole('link', { name: `${account.firstName} D’Ávila` })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('textbox', { name: 'Last name' })).toHaveValue('D’Ávila')
 
   await page.getByRole('button', { name: 'Log out' }).click()
   await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
