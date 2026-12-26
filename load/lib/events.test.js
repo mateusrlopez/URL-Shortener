@@ -112,6 +112,37 @@ test('the warm-up is not counted in the window', async () => {
   assert.equal(integer(null), null);
 });
 
+// AC-LOD-03: without a mark there is no window, and the whole table is never
+// counted in its place.
+test('a failed mark leaves the events uncounted', async () => {
+  const got = await eventWindow({
+    warmup: async () => 0,
+    measured: async () => ({ endedAt: 0 }),
+    read: async () => ({ stream: 0, buffered: [0, 0] }),
+    query: async (sql) => (sql === markSql ? null : 5000),
+    ...clock(),
+  });
+  assert.equal(got.stored, null);
+});
+
+// AC-LOD-03: the drain after the window starts when the load ended, so what
+// runs between the two is in its time.
+test('the drain is timed from the end of the load', async () => {
+  const time = clock();
+  const got = await eventWindow({
+    warmup: async () => 0,
+    measured: async () => {
+      const endedAt = time.now();
+      await time.sleep(5000);
+      return { endedAt };
+    },
+    read: async () => ({ stream: 0, buffered: [0, 0] }),
+    query: async () => 1,
+    ...time,
+  });
+  assert.equal(got.drain.seconds - got.warmupDrain.seconds, 5);
+});
+
 // AC-LOD-03, AC-LOD-05: every instance shows the one stream.
 test('pending events are never added over the instances', () => {
   assert.equal(peakPending([scrape({ pending: 700 }), scrape({ pending: 700 }), scrape({ pending: 100 }), null]), 700);
@@ -174,6 +205,14 @@ const k6Summary = {
   },
 };
 
+// AC-LOD-03: more events than 302 is a difference below zero, shown as it is.
+test('a difference below zero is not clamped', () => {
+  const more = eventsOf(1010);
+  assert.equal(more.difference, -10);
+  assert.equal(more.share, -0.01);
+  assert.match(markdown(reportOf(more)), /\| Difference: 302 without a stored event \| -10 \| -1\.000% \|/);
+});
+
 // AC-LOD-04: the other scenarios report the same numbers and never fail.
 test('only the realistic scenario can fail the run', () => {
   const result = fromK6(k6Summary, 100, 10);
@@ -191,6 +230,7 @@ cache_lookups_total{result="hit"} 0
 cache_circuit_breaker_state 0
 `;
   assert.deepEqual(missingMetrics(complete), []);
+  assert.deepEqual(missingMetrics(complete.replace('events_pending 0\n', '')), ['events_pending']);
   assert.deepEqual(missingMetrics(scrape()), ['http_request_duration_seconds_count', 'cache_lookups_total', 'cache_circuit_breaker_state']);
 });
 
@@ -238,6 +278,24 @@ test('the report shows the events, and a disagreement between the two readings',
   assert.match(without, /\| Drops by location \| not available \|/);
   assert.match(without, /Drops by location: not available\./);
   assert.match(without, /\| Events stored, by the counters of the instances \| not available \|/);
+});
+
+// AC-OPS-08: the report says when NGINX does not hide /metrics.
+test('the report says whether NGINX hides /metrics', () => {
+  const exposed = reportOf(eventsOf(1000));
+  exposed.metrics.hiddenByNginx = false;
+  const text = markdown(exposed);
+  assert.match(text, /NGINX \*\*does not answer 404 to it\*\*/);
+  assert.doesNotMatch(text, /NGINX answers 404/);
+});
+
+// AC-LOD-05: each location is compared with its own drops.
+test('the drops of each location are compared', () => {
+  const read = (drops) => JSON.parse(comparison(reportOf(eventsOf(990, { counters: counters(drops) }))));
+  const { markdown: text } = compare(read({ buffer: 1, stream: 2, consumer: 3 }), read({ buffer: 4, stream: 8, consumer: 15 }));
+  assert.match(text, /\| Drops in the buffer \| 1 \| 4 \|/);
+  assert.match(text, /\| Drops at the stream \| 2 \| 8 \|/);
+  assert.match(text, /\| Drops by the consumer \| 3 \| 15 \|/);
 });
 
 // AC-LOD-05: the new numbers are compared when both reports have them.
