@@ -83,7 +83,7 @@ func TestInstancesLimitLinkCreation(t *testing.T) {
 		LinkRequests: 4, LinkWindow: 2 * time.Hour,
 		Timeout: time.Second, PoolSize: 2, LocalCounters: 100,
 	}
-	const account = `{"email":"person@example.com","password":"a long fictitious password"}`
+	const account = `{"firstName":"Ana","lastName":"Lima","email":"person@example.com","password":"a long fictitious password"}`
 
 	send := func(a *app, path, body, ip, origin string, cookies []*http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))

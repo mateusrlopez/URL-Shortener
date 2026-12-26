@@ -21,7 +21,7 @@ export interface paths {
          *     an account.
          *
          *     Criteria: AC-AUT-01, AC-AUT-02, AC-AUT-03, AC-AUT-12, AC-AUT-13,
-         *     AC-LIM-01, AC-LIM-03.
+         *     AC-AUT-16, AC-LIM-01, AC-LIM-03.
          */
         post: operations["signUp"];
         delete?: never;
@@ -218,6 +218,28 @@ export interface paths {
          */
         get: operations["getAccount"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change the first and last name
+         * @description Needs no password, and every session goes on. Not rate limited.
+         *
+         *     Criteria: AC-AUT-12, AC-AUT-16, AC-AUT-17.
+         */
+        put: operations["changeName"];
         post?: never;
         delete?: never;
         options?: never;
@@ -437,7 +459,13 @@ export interface components {
             code: components["schemas"]["FieldErrorCode"];
         };
         /** @enum {string} */
-        FieldErrorCode: "required" | "invalid_format" | "too_short" | "too_long" | "not_in_future" | "own_domain" | "blocked_domain";
+        FieldErrorCode: "required" | "invalid_format" | "too_short" | "too_long" | "no_letter" | "not_in_future" | "own_domain" | "blocked_domain";
+        /**
+         * @description First or last name. Spaces at the ends are removed. Then it has 1 to 50
+         *     characters: letters of any script with their combining accents, spaces,
+         *     hyphens and apostrophes, `'` or `’`, with at least one letter.
+         */
+        Name: string;
         /** Format: email */
         Email: string;
         /**
@@ -454,6 +482,8 @@ export interface components {
         /** @description The token carried by the link sent by email. */
         EmailToken: string;
         SignUpRequest: {
+            firstName: components["schemas"]["Name"];
+            lastName: components["schemas"]["Name"];
             email: components["schemas"]["Email"];
             password: components["schemas"]["NewPassword"];
         };
@@ -475,7 +505,13 @@ export interface components {
             currentPassword: components["schemas"]["CurrentPassword"];
             newPassword: components["schemas"]["NewPassword"];
         };
+        ChangeNameRequest: {
+            firstName: components["schemas"]["Name"];
+            lastName: components["schemas"]["Name"];
+        };
         Account: {
+            firstName: string;
+            lastName: string;
             /** Format: email */
             email: string;
             emailVerified: boolean;
@@ -948,6 +984,35 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    changeName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeNameRequest"];
+            };
+        };
+        responses: {
+            /** @description The account as it was saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["OriginNotAllowed"];
+            422: components["responses"]["ValidationFailed"];
             default: components["responses"]["UnexpectedError"];
         };
     };

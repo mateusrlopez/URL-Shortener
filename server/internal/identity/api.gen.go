@@ -17,6 +17,21 @@ import (
 type Account struct {
 	Email         openapi_types.Email `json:"email"`
 	EmailVerified bool                `json:"emailVerified"`
+	FirstName     string              `json:"firstName"`
+	LastName      string              `json:"lastName"`
+}
+
+// ChangeNameRequest defines model for ChangeNameRequest.
+type ChangeNameRequest struct {
+	// FirstName First or last name. Spaces at the ends are removed. Then it has 1 to 50
+	// characters: letters of any script with their combining accents, spaces,
+	// hyphens and apostrophes, `'` or `’`, with at least one letter.
+	FirstName Name `json:"firstName"`
+
+	// LastName First or last name. Spaces at the ends are removed. Then it has 1 to 50
+	// characters: letters of any script with their combining accents, spaces,
+	// hyphens and apostrophes, `'` or `’`, with at least one letter.
+	LastName Name `json:"lastName"`
 }
 
 // ChangePasswordRequest defines model for ChangePasswordRequest.
@@ -53,6 +68,11 @@ type LogInRequest struct {
 	Password CurrentPassword `json:"password"`
 }
 
+// Name First or last name. Spaces at the ends are removed. Then it has 1 to 50
+// characters: letters of any script with their combining accents, spaces,
+// hyphens and apostrophes, `'` or `’`, with at least one letter.
+type Name = string
+
 // NewPassword No composition rules.
 type NewPassword = string
 
@@ -71,6 +91,16 @@ type ResetPasswordRequest struct {
 // SignUpRequest defines model for SignUpRequest.
 type SignUpRequest struct {
 	Email Email `json:"email"`
+
+	// FirstName First or last name. Spaces at the ends are removed. Then it has 1 to 50
+	// characters: letters of any script with their combining accents, spaces,
+	// hyphens and apostrophes, `'` or `’`, with at least one letter.
+	FirstName Name `json:"firstName"`
+
+	// LastName First or last name. Spaces at the ends are removed. Then it has 1 to 50
+	// characters: letters of any script with their combining accents, spaces,
+	// hyphens and apostrophes, `'` or `’`, with at least one letter.
+	LastName Name `json:"lastName"`
 
 	// Password No composition rules.
 	Password NewPassword `json:"password"`
@@ -103,6 +133,9 @@ type UnexpectedError = Problem
 // ValidationFailed Problem details (RFC 9457).
 type ValidationFailed = Problem
 
+// ChangeNameJSONRequestBody defines body for ChangeName for application/json ContentType.
+type ChangeNameJSONRequestBody = ChangeNameRequest
+
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody = ChangePasswordRequest
 
@@ -129,6 +162,9 @@ type ServerInterface interface {
 	// GetAccount Read the current account
 	// (GET /account)
 	GetAccount(w http.ResponseWriter, r *http.Request)
+	// ChangeName Change the first and last name
+	// (PUT /account/name)
+	ChangeName(w http.ResponseWriter, r *http.Request)
 	// ChangePassword Change the password
 	// (PUT /account/password)
 	ChangePassword(w http.ResponseWriter, r *http.Request)
@@ -172,6 +208,20 @@ func (siw *ServerInterfaceWrapper) GetAccount(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeName operation middleware
+func (siw *ServerInterfaceWrapper) ChangeName(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeName(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -428,6 +478,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/account", wrapper.GetAccount)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/account/name", wrapper.ChangeName)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/account/password", wrapper.ChangePassword)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/login", wrapper.LogIn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/logout", wrapper.LogOut)

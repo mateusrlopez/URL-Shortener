@@ -42,6 +42,38 @@ func (q *Queries) CancelRecoveryTokens(ctx context.Context, arg CancelRecoveryTo
 	return err
 }
 
+const changeName = `-- name: ChangeName :one
+UPDATE users SET first_name = $1, last_name = $2
+WHERE id = $3
+RETURNING email, verified_at, first_name, last_name
+`
+
+type ChangeNameParams struct {
+	FirstName string
+	LastName  string
+	ID        pgtype.UUID
+}
+
+type ChangeNameRow struct {
+	Email      string
+	VerifiedAt *time.Time
+	FirstName  string
+	LastName   string
+}
+
+// Changes nothing but the names: the sessions go on.
+func (q *Queries) ChangeName(ctx context.Context, arg ChangeNameParams) (ChangeNameRow, error) {
+	row := q.db.QueryRow(ctx, changeName, arg.FirstName, arg.LastName, arg.ID)
+	var i ChangeNameRow
+	err := row.Scan(
+		&i.Email,
+		&i.VerifiedAt,
+		&i.FirstName,
+		&i.LastName,
+	)
+	return i, err
+}
+
 const consumeRecoveryToken = `-- name: ConsumeRecoveryToken :execrows
 UPDATE email_tokens
 SET used_at = $1::timestamptz
@@ -109,18 +141,25 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (p
 }
 
 const getAccount = `-- name: GetAccount :one
-SELECT email, verified_at FROM users WHERE id = $1
+SELECT email, verified_at, first_name, last_name FROM users WHERE id = $1
 `
 
 type GetAccountRow struct {
 	Email      string
 	VerifiedAt *time.Time
+	FirstName  string
+	LastName   string
 }
 
 func (q *Queries) GetAccount(ctx context.Context, id pgtype.UUID) (GetAccountRow, error) {
 	row := q.db.QueryRow(ctx, getAccount, id)
 	var i GetAccountRow
-	err := row.Scan(&i.Email, &i.VerifiedAt)
+	err := row.Scan(
+		&i.Email,
+		&i.VerifiedAt,
+		&i.FirstName,
+		&i.LastName,
+	)
 	return i, err
 }
 
@@ -169,18 +208,19 @@ func (q *Queries) GetRefreshTokenUse(ctx context.Context, hash []byte) (*time.Ti
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, verified_at FROM users WHERE email = $1
+SELECT id, verified_at, first_name FROM users WHERE email = $1
 `
 
 type GetUserByEmailRow struct {
 	ID         pgtype.UUID
 	VerifiedAt *time.Time
+	FirstName  string
 }
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error) {
 	row := q.db.QueryRow(ctx, getUserByEmail, email)
 	var i GetUserByEmailRow
-	err := row.Scan(&i.ID, &i.VerifiedAt)
+	err := row.Scan(&i.ID, &i.VerifiedAt, &i.FirstName)
 	return i, err
 }
 
@@ -403,31 +443,39 @@ func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) erro
 }
 
 const upsertUser = `-- name: UpsertUser :one
-INSERT INTO users (email, password_hash)
-VALUES ($1, $2)
+INSERT INTO users (email, password_hash, first_name, last_name)
+VALUES ($1, $2, $3, $4)
 ON CONFLICT (email) DO UPDATE SET verified_at = users.verified_at
-RETURNING id, verified_at
+RETURNING id, verified_at, first_name
 `
 
 type UpsertUserParams struct {
 	Email        string
 	PasswordHash string
+	FirstName    string
+	LastName     string
 }
 
 type UpsertUserRow struct {
 	ID         pgtype.UUID
 	VerifiedAt *time.Time
+	FirstName  string
 }
 
 // Creates the account, or returns the one that has the email, in one atomic
-// statement. The update changes nothing, the password included: it makes both
+// statement. The update changes nothing, the password and names included: it makes both
 // cases write a row and commit, so that they take the same time. It sets a
 // column outside every unique index: setting one inside would take the
 // strongest row lock, which also waits for inserts that refer to the account.
 func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (UpsertUserRow, error) {
-	row := q.db.QueryRow(ctx, upsertUser, arg.Email, arg.PasswordHash)
+	row := q.db.QueryRow(ctx, upsertUser,
+		arg.Email,
+		arg.PasswordHash,
+		arg.FirstName,
+		arg.LastName,
+	)
 	var i UpsertUserRow
-	err := row.Scan(&i.ID, &i.VerifiedAt)
+	err := row.Scan(&i.ID, &i.VerifiedAt, &i.FirstName)
 	return i, err
 }
 

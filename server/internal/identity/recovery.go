@@ -26,8 +26,8 @@ import (
 //
 // A refresh and a logout lock one session and then nothing that a holder of
 // the others could have. Only the holder of the row of users locks several
-// sessions. A sign-up locks the row of users, for an account that exists, and
-// nothing else. The verification of an email locks its token before the row of
+// sessions. A sign-up, for an account that exists, and a change of name lock the
+// row of users and nothing else. The verification of an email locks its token before the row of
 // users, but nothing that holds that row locks a verification token. That is
 // why ReplaceRecoveryToken is not merged with ReplaceEmailToken: one query for
 // both would hold the row of users before a verification token, the reverse of
@@ -61,7 +61,7 @@ func (m *Module) RequestPasswordRecovery(w http.ResponseWriter, r *http.Request)
 		m.fail(w, r, "password recovery", "read the account", err)
 		return
 	default:
-		m.enqueue(r.Context(), message{kind: recoveryMessage, userID: user.ID, to: email})
+		m.enqueue(r.Context(), message{kind: recoveryMessage, userID: user.ID, to: email, firstName: user.FirstName})
 	}
 	w.WriteHeader(http.StatusAccepted)
 }

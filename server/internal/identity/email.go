@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/quotedprintable"
 	"net"
 	netmail "net/mail"
 	"net/smtp"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -65,6 +67,9 @@ type message struct {
 	kind   messageKind
 	userID pgtype.UUID
 	to     string
+	// firstName is the one stored in the account, which the body greets
+	// (AC-AUT-18). Never one that a request has typed.
+	firstName string
 }
 
 // enqueue never fails a request: a message that does not fit is lost, and the
@@ -115,6 +120,7 @@ func (m *Module) deliver(ctx context.Context, msg message) {
 			"The link works once and expires in 24 hours.\n" +
 			"If you did not sign up, ignore this message.\n"
 	}
+	body = "Hi " + msg.firstName + ",\n\n" + body
 	if err := m.mailer.send(ctx, msg.to, subject, body); err != nil {
 		m.logger.Error("email not sent", "step", "send", "reason", reason(err))
 		return
@@ -242,9 +248,29 @@ func (s *mailer) compose(to, subject, body string) ([]byte, error) {
 	} {
 		b.WriteString(header[0] + ": " + header[1] + "\n")
 	}
-	b.WriteString("\n" + body)
+	// A name can bring characters outside ASCII. Quoted-printable carries them
+	// through any server, with or without 8BITMIME. A body in ASCII goes as it
+	// is.
+	if isASCII(body) {
+		b.WriteString("\n" + body)
+	} else {
+		b.WriteString("Content-Transfer-Encoding: quoted-printable\n\n")
+		encoder := quotedprintable.NewWriter(&b)
+		// A strings.Builder never fails a write.
+		_, _ = io.WriteString(encoder, body)
+		_ = encoder.Close()
+	}
 	// The writer of the data turns the line endings into CRLF.
 	return []byte(b.String()), nil
+}
+
+func isASCII(value string) bool {
+	for i := range len(value) {
+		if value[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 // reason describes err for the log in words that cannot hold an address, a

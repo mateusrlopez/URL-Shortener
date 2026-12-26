@@ -250,6 +250,40 @@ func (m *Module) LogOut(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// ChangeName changes the first and last name of the account of the access
+// token, without the password, and answers with the account as saved
+// (AC-AUT-17). Nothing happens to the sessions.
+func (m *Module) ChangeName(w http.ResponseWriter, r *http.Request) {
+	m.RequireAccount(http.HandlerFunc(m.changeName)).ServeHTTP(w, r)
+}
+
+func (m *Module) changeName(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		FirstName *string `json:"firstName"`
+		LastName  *string `json:"lastName"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	var fields []problem.FieldError
+	first := checkName("firstName", body.FirstName, &fields)
+	last := checkName("lastName", body.LastName, &fields)
+	if len(fields) > 0 {
+		writeValidationFailed(w, fields)
+		return
+	}
+	id, _ := AccountID(r.Context())
+	user, err := m.queries.ChangeName(r.Context(), db.ChangeNameParams{FirstName: first, LastName: last, ID: id})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeUnauthenticated(w)
+	case err != nil:
+		m.fail(w, r, "name change", "store the name", err)
+	default:
+		writeAccountBody(w, accountBody{user.FirstName, user.LastName, user.Email, user.VerifiedAt != nil})
+	}
+}
+
 // GetAccount answers with the account of the access token (AC-AUT-15).
 func (m *Module) GetAccount(w http.ResponseWriter, r *http.Request) {
 	m.RequireAccount(http.HandlerFunc(m.writeAccount)).ServeHTTP(w, r)
@@ -266,6 +300,6 @@ func (m *Module) writeAccount(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		m.fail(w, r, "account", "read the account", err)
 	default:
-		writeAccountBody(w, user.Email, user.VerifiedAt != nil)
+		writeAccountBody(w, accountBody{user.FirstName, user.LastName, user.Email, user.VerifiedAt != nil})
 	}
 }

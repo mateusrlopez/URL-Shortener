@@ -16,20 +16,24 @@ import (
 // runs in the background.
 
 // SignUp creates an account and sends its verification link. For an email that
-// has an account, it changes nothing: an unverified account gets a new link,
+// has an account, it changes nothing, the names included: an unverified account gets a new link,
 // and a verified one a notice.
 func (m *Module) SignUp(w http.ResponseWriter, r *http.Request) {
 	if m.limited(w, r, signUpRoute) {
 		return
 	}
 	var body struct {
-		Email    *string `json:"email"`
-		Password *string `json:"password"`
+		FirstName *string `json:"firstName"`
+		LastName  *string `json:"lastName"`
+		Email     *string `json:"email"`
+		Password  *string `json:"password"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
 	var fields []problem.FieldError
+	first := checkName("firstName", body.FirstName, &fields)
+	last := checkName("lastName", body.LastName, &fields)
 	email := checkEmail(body.Email, &fields)
 	password := checkNewPassword("password", body.Password, &fields)
 	if len(fields) > 0 {
@@ -42,7 +46,9 @@ func (m *Module) SignUp(w http.ResponseWriter, r *http.Request) {
 		m.fail(w, r, "sign-up", "hash the password", err)
 		return
 	}
-	user, err := m.queries.UpsertUser(r.Context(), db.UpsertUserParams{Email: email, PasswordHash: hash})
+	user, err := m.queries.UpsertUser(r.Context(), db.UpsertUserParams{
+		Email: email, PasswordHash: hash, FirstName: first, LastName: last,
+	})
 	if err != nil {
 		m.fail(w, r, "sign-up", "store the account", err)
 		return
@@ -52,7 +58,7 @@ func (m *Module) SignUp(w http.ResponseWriter, r *http.Request) {
 	if user.VerifiedAt != nil {
 		kind = accountExistsMessage
 	}
-	m.enqueue(r.Context(), message{kind: kind, userID: user.ID, to: email})
+	m.enqueue(r.Context(), message{kind: kind, userID: user.ID, to: email, firstName: user.FirstName})
 	w.WriteHeader(http.StatusAccepted)
 }
 
@@ -83,7 +89,7 @@ func (m *Module) ResendVerification(w http.ResponseWriter, r *http.Request) {
 		m.fail(w, r, "resend", "read the account", err)
 		return
 	case user.VerifiedAt == nil:
-		m.enqueue(r.Context(), message{kind: verificationMessage, userID: user.ID, to: email})
+		m.enqueue(r.Context(), message{kind: verificationMessage, userID: user.ID, to: email, firstName: user.FirstName})
 	}
 	w.WriteHeader(http.StatusAccepted)
 }

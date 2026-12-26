@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/mail"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/mateusrlopez/URL-Shortener/server/internal/platform/problem"
@@ -28,7 +29,53 @@ const (
 	maxEmailLength    = 254
 	minPasswordLength = 12
 	maxPasswordLength = 128
+	maxNameLength     = 50
 )
+
+// checkName returns the name without the spaces at its ends (AC-AUT-16).
+// field is the name of the property in the body. The web application checks in
+// the same order, see web/src/features/account/utils/fields.ts.
+func checkName(field string, value *string, fields *[]problem.FieldError) string {
+	var name string
+	if value != nil {
+		name = strings.Trim(*value, " ")
+	}
+	var code problem.FieldErrorCode
+	switch {
+	case name == "":
+		code = problem.FieldErrorCodeRequired
+	case utf8.RuneCountInString(name) > maxNameLength:
+		code = problem.FieldErrorCodeTooLong
+	case !hasOnlyNameCharacters(name):
+		code = problem.FieldErrorCodeInvalidFormat
+	case strings.IndexFunc(name, unicode.IsLetter) < 0:
+		code = problem.FieldErrorCodeNoLetter
+	default:
+		return name
+	}
+	*fields = append(*fields, problem.FieldError{Field: field, Code: code})
+	return ""
+}
+
+// hasOnlyNameCharacters reports whether name has only letters of any script,
+// the marks that follow one, such as a combining accent, spaces, hyphens and
+// apostrophes, straight or curly. Control and direction characters are none of
+// these.
+func hasOnlyNameCharacters(name string) bool {
+	afterLetter := false
+	for _, c := range name {
+		switch {
+		case unicode.IsLetter(c):
+			afterLetter = true
+		case unicode.IsMark(c) && afterLetter:
+		case c == ' ' || c == '-' || c == '\'' || c == '’':
+			afterLetter = false
+		default:
+			return false
+		}
+	}
+	return true
+}
 
 // decode reads a JSON object into dst, from a body whose Content-Type is
 // application/json. On failure it has answered the request.
@@ -134,15 +181,19 @@ func (m *Module) fail(w http.ResponseWriter, r *http.Request, operation, step st
 	writeProblem(w, status, problem.ProblemCodeInternalError, nil)
 }
 
-// writeAccountBody answers GET /account. The generated type is not used: its
-// email type would refuse to encode an address that sign-up accepted.
-func writeAccountBody(w http.ResponseWriter, email string, verified bool) {
+// accountBody is the Account of the contract. The generated type is not used:
+// its email type would refuse to encode an address that sign-up accepted.
+type accountBody struct {
+	FirstName     string `json:"firstName"`
+	LastName      string `json:"lastName"`
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"emailVerified"`
+}
+
+func writeAccountBody(w http.ResponseWriter, account accountBody) {
 	w.Header().Set("Content-Type", "application/json")
 	// A failed write means the client is gone, and there is no one to tell.
-	_ = json.NewEncoder(w).Encode(struct {
-		Email         string `json:"email"`
-		EmailVerified bool   `json:"emailVerified"`
-	}{email, verified})
+	_ = json.NewEncoder(w).Encode(account)
 }
 
 func writeInvalidRequest(w http.ResponseWriter) {

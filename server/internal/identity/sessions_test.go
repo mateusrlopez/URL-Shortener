@@ -668,10 +668,10 @@ func TestAccount(t *testing.T) {
 			t.Errorf("account = %s %q, want %s", ct, got.body, want)
 		}
 	}
-	read(`{"email":"person@example.com","emailVerified":false}`)
+	read(`{"firstName":"Grimhilde","lastName":"Oddvarsson","email":"person@example.com","emailVerified":false}`)
 	wantStatus(t, in.verify(t, token), http.StatusNoContent)
 	// The same access token.
-	read(`{"email":"person@example.com","emailVerified":true}`)
+	read(`{"firstName":"Grimhilde","lastName":"Oddvarsson","email":"person@example.com","emailVerified":true}`)
 }
 
 // The Go API for the other modules: the account of the request, and whether its

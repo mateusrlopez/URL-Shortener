@@ -20,6 +20,7 @@ var stateChanging = [][2]string{
 	{http.MethodPost, "/api/v1/auth/password-recovery"},
 	{http.MethodPost, "/api/v1/auth/password-reset"},
 	{http.MethodPut, "/api/v1/account/password"},
+	{http.MethodPut, namePath},
 	{http.MethodPost, "/api/v1/links"},
 	{http.MethodPost, "/api/v1/links/an-id/deactivate"},
 }
@@ -86,7 +87,12 @@ func TestRefusedOriginChangesNothing(t *testing.T) {
 	wantStatus(t, in.do(t, http.MethodPost, logoutPath, "", other, s.refresh), http.StatusForbidden)
 	wantStatus(t, in.do(t, http.MethodPost, refreshPath, "", other, s.refresh), http.StatusForbidden)
 	wantStatus(t, in.do(t, http.MethodPost, signUpPath,
-		`{"email":"other@example.com","password":"`+password+`"}`, other), http.StatusForbidden)
+		`{"firstName":"A","lastName":"B","email":"other@example.com","password":"`+password+`"}`, other), http.StatusForbidden)
+	wantStatus(t, in.do(t, http.MethodPut, namePath, `{"firstName":"Evil","lastName":"Twin"}`, other, s.access),
+		http.StatusForbidden)
+	if got := in.text(t, "SELECT first_name || ' ' || last_name FROM users"); got != firstName+" "+lastName {
+		t.Errorf("name = %q after a request from another origin", got)
+	}
 	if n := in.count(t, "SELECT count(*) FROM refresh_tokens WHERE used_at IS NULL"); n != 1 {
 		t.Errorf("unused tokens = %d, want 1", n)
 	}

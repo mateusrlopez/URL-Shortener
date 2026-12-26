@@ -57,7 +57,11 @@ func TestRefusedRequests(t *testing.T) {
 
 	for _, path := range []string{signUpPath, resendPath} {
 		email := func(value string) string {
-			return jsonBody(t, map[string]any{"email": value, "password": password})
+			body := map[string]any{"email": value, "password": password}
+			if path == signUpPath {
+				body["firstName"], body["lastName"] = firstName, lastName
+			}
+			return jsonBody(t, body)
 		}
 		for value, code := range map[string]problem.FieldErrorCode{
 			"":                             problem.FieldErrorCodeRequired,
@@ -86,9 +90,11 @@ func TestRefusedRequests(t *testing.T) {
 
 	wantProblem(t, in.send(t, http.MethodPost, signUpPath, `{}`), http.StatusUnprocessableEntity,
 		problem.ProblemCodeValidationFailed,
+		field("firstName", problem.FieldErrorCodeRequired), field("lastName", problem.FieldErrorCodeRequired),
 		field("email", problem.FieldErrorCodeRequired), field("password", problem.FieldErrorCodeRequired))
 	wantProblem(t, in.send(t, http.MethodPost, signUpPath, `{"email":null,"password":""}`), http.StatusUnprocessableEntity,
 		problem.ProblemCodeValidationFailed,
+		field("firstName", problem.FieldErrorCodeRequired), field("lastName", problem.FieldErrorCodeRequired),
 		field("email", problem.FieldErrorCodeRequired), field("password", problem.FieldErrorCodeRequired))
 	wantProblem(t, in.send(t, http.MethodPost, resendPath, `{}`), http.StatusUnprocessableEntity,
 		problem.ProblemCodeValidationFailed, field("email", problem.FieldErrorCodeRequired))

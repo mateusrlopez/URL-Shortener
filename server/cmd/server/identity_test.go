@@ -154,7 +154,7 @@ func TestShutdownSendsPendingEmail(t *testing.T) {
 	const n = 8
 	for i := range n {
 		rec := serveHost(a, http.MethodPost, "app.localhost", "/api/v1/auth/signup",
-			`{"email":"person`+strconv.Itoa(i)+`@example.com","password":"a long fictitious password"}`)
+			`{"firstName":"Ana","lastName":"Lima","email":"person`+strconv.Itoa(i)+`@example.com","password":"a long fictitious password"}`)
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("sign-up = %d %s, want 202", rec.Code, rec.Body)
 		}
@@ -200,7 +200,7 @@ func TestShutdownWithAStuckSMTPServer(t *testing.T) {
 
 	for _, email := range []string{"one@example.com", "two@example.com", "three@example.com"} {
 		rec := serveHost(a, http.MethodPost, "app.localhost", "/api/v1/auth/signup",
-			`{"email":"`+email+`","password":"a long fictitious password"}`)
+			`{"firstName":"Ana","lastName":"Lima","email":"`+email+`","password":"a long fictitious password"}`)
 		if rec.Code != http.StatusAccepted {
 			body, _ := io.ReadAll(rec.Body)
 			t.Fatalf("sign-up = %d %s, want 202", rec.Code, body)

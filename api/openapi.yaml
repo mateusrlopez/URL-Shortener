@@ -41,7 +41,7 @@ paths:
         an account.
 
         Criteria: AC-AUT-01, AC-AUT-02, AC-AUT-03, AC-AUT-12, AC-AUT-13,
-        AC-LIM-01, AC-LIM-03.
+        AC-AUT-16, AC-LIM-01, AC-LIM-03.
       security: []
       requestBody:
         required: true
@@ -321,6 +321,41 @@ paths:
                 $ref: '#/components/schemas/Account'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /account/name:
+    put:
+      operationId: changeName
+      tags: [identity]
+      summary: Change the first and last name
+      description: |
+        Needs no password, and every session goes on. Not rate limited.
+
+        Criteria: AC-AUT-12, AC-AUT-16, AC-AUT-17.
+      security:
+        - accessCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeNameRequest'
+      responses:
+        '200':
+          description: The account as it was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OriginNotAllowed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         default:
           $ref: '#/components/responses/UnexpectedError'
 
@@ -803,10 +838,19 @@ components:
         - invalid_format
         - too_short
         - too_long
+        - no_letter
         - not_in_future
         - own_domain
         - blocked_domain
 
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 50
+      description: |
+        First or last name. Spaces at the ends are removed. Then it has 1 to 50
+        characters: letters of any script with their combining accents, spaces,
+        hyphens and apostrophes, `'` or `’`, with at least one letter.
     Email:
       type: string
       format: email
@@ -829,8 +873,12 @@ components:
 
     SignUpRequest:
       type: object
-      required: [email, password]
+      required: [firstName, lastName, email, password]
       properties:
+        firstName:
+          $ref: '#/components/schemas/Name'
+        lastName:
+          $ref: '#/components/schemas/Name'
         email:
           $ref: '#/components/schemas/Email'
         password:
@@ -871,10 +919,22 @@ components:
           $ref: '#/components/schemas/CurrentPassword'
         newPassword:
           $ref: '#/components/schemas/NewPassword'
+    ChangeNameRequest:
+      type: object
+      required: [firstName, lastName]
+      properties:
+        firstName:
+          $ref: '#/components/schemas/Name'
+        lastName:
+          $ref: '#/components/schemas/Name'
     Account:
       type: object
-      required: [email, emailVerified]
+      required: [firstName, lastName, email, emailVerified]
       properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
         email:
           type: string
           format: email
