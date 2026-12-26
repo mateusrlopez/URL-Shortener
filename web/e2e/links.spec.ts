@@ -1,53 +1,32 @@
 import { expect, test } from '@playwright/test'
-import { emailLink } from './mailpit'
+import { createLink, logIn, newAccount, signUp } from './steps'
 
-// The main flow of the links.
-test('AC-WEB-02, AC-WEB-03: create a link, copy it, visit it, find it and deactivate it', async ({
+// The end of a link. Its creation and copy are in the journey.
+test('AC-WEB-02, AC-WEB-03: find a link in the list and deactivate it', async ({
   page,
   context,
   request,
   baseURL,
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  // Unique to each run, since the environment keeps its data.
-  const run = crypto.randomUUID().slice(0, 18)
-  const email = `e2e-${run}@mail.example`
-  const password = `e2e-${crypto.randomUUID()}`
-  const alias = `e2e-${run}`
+  const account = newAccount()
+  const alias = `e2e-${crypto.randomUUID().slice(0, 18)}`
   const { port } = new URL(baseURL!)
   const short = `s.localhost:${port}/a/${alias}`
   // A name of this machine that is not of the shortener, so that following the
   // redirect calls no outside address.
-  const destination = `http://destination.localhost:${port}/e2e/${run}?lang=en`
+  const destination = `http://destination.localhost:${port}/e2e/${alias}`
 
-  await page.goto('/signup')
-  await page.getByRole('textbox', { name: 'Email' }).fill(email)
-  await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByLabel('Confirm password', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
-  await page.goto(await emailLink(request, email))
-  await expect(page.getByText('Your email is verified.')).toBeVisible()
-
+  await signUp(page, request, account)
   await page.goto('/')
   await expect(page).toHaveURL('/login?returnTo=%2F')
-  await page.getByRole('textbox', { name: 'Email' }).fill(email)
-  await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Log in' }).click()
+  await logIn(page, account)
   await expect(page.getByText('No links yet')).toBeVisible()
+  await createLink(page, destination, alias)
+  await expect(page.getByRole('status').filter({ hasText: 'Your link is ready.' })).toBeVisible()
 
-  await page.getByRole('textbox', { name: 'Destination' }).fill(destination)
-  await page.getByRole('button', { name: 'Add alias or expiration' }).click()
-  await page.getByRole('textbox', { name: 'Alias' }).fill(alias)
-  await page.getByRole('button', { name: 'Create link' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Your link is ready.' })).toContainText(short)
-  await page.getByRole('button', { name: 'Copy address' }).click()
-  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
-  const shortUrl = await page.evaluate(() => navigator.clipboard.readText())
-  expect(shortUrl).toBe(`http://${short}`)
-
+  // It redirects, and is cached, before it is deactivated.
   const visitor = await context.newPage()
-  await visitor.goto(shortUrl)
+  await visitor.goto(`http://${short}`)
   await expect(visitor).toHaveURL(destination)
 
   await page.reload()
@@ -65,7 +44,7 @@ test('AC-WEB-02, AC-WEB-03: create a link, copy it, visit it, find it and deacti
 
   // Within 5 s of the confirmation (AC-RED-07).
   await expect
-    .poll(async () => (await visitor.goto(shortUrl))?.status(), { timeout: 5000, intervals: [250] })
+    .poll(async () => (await visitor.goto(`http://${short}`))?.status(), { timeout: 5000, intervals: [250] })
     .toBe(410)
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'URL Shortener' }).click()
