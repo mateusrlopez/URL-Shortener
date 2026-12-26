@@ -8,6 +8,38 @@ The checks of the script's own logic are part of `make check`.
 
 ## Baseline procedure
 
+### Compression of the container logs
+
+On a btrfs disk mounted with compression (`findmnt -no OPTIONS -T /var/lib/docker`), turn it off for the logs of the containers, once:
+
+```sh
+sudo btrfs property set /var/lib/docker/containers compression none
+```
+
+To undo it:
+
+```sh
+sudo btrfs property set /var/lib/docker/containers compression ""
+```
+
+It needs `sudo`. It affects only files created from then on, so it applies to containers created afterwards, as those of the procedure below are. It covers the logs of **every container of the machine**, not only those of this project, and they take more space.
+
+**Why.** On the reference machine (`compress=zstd:3`), short stalls came about every 31 s, the pace at which the kernel writes dirty data. They opened the circuit breaker, the limit of concurrent reads then refused some requests, and k6 could not start others. Realistic scenario, with the logs on:
+
+| | With compression | Without |
+|---|---|---|
+| Runs | two of 5 min (controls) | three of 5 min |
+| Failed (`503`) | 238 and 0 | 0, 0 and 0 |
+| Not started | 301 and 363 | 0, 0 and 0 |
+| p99 ms | 12.4 and 12.5 | 9.2 to 10.2 |
+| Written to disk in the window | 1.6 GB | 2.2 to 2.6 GB |
+
+A full run with compression also missed the target, with 0.113% of requests failed. **The mechanism is not proven:** that the kernel compressing the logs in one burst causes the stall is an inference from this one setting. Samples of CPU pressure once a second showed no difference, and the runs without compression were not interleaved with runs with it.
+
+**The report does not record this setting.** Runs with and without it are not comparable, even when `compare.js` does not say so. The reports of `7dffd35` were made with compression.
+
+### The run
+
 On a committed tree, with the mains connected and nothing else running:
 
 ```sh
