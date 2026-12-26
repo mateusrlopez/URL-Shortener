@@ -7,7 +7,8 @@ const wideLimit = 24
 
 export interface HeaderName {
   full: string
-  // What each width shows.
+  first: string
+  // What each width shows after the first name: the last name or its initial.
   narrow: string
   wide: string
 }
@@ -17,7 +18,12 @@ export function headerName(firstName: string, lastName: string): HeaderName {
   // The first letter, with the combining accents that go with it.
   const initial = /\p{L}\p{M}*/u.exec(lastName)?.[0].toUpperCase()
   // A stored name has a letter. Without one there is nothing to shorten it to.
-  const short = initial ? `${firstName} ${initial}.` : full
+  const short = initial ? `${initial}.` : lastName
   const length = [...full].length
-  return { full, narrow: length > narrowLimit ? short : full, wide: length > wideLimit ? short : full }
+  return {
+    full,
+    first: firstName,
+    narrow: length > narrowLimit ? short : lastName,
+    wide: length > wideLimit ? short : lastName,
+  }
 }

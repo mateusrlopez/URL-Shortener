@@ -365,6 +365,11 @@ describe('AC-WEB-07: the name in the header', () => {
     [21, 'Maria Eduarda', "'Ávila'", 'Maria Eduarda Á.', "Maria Eduarda 'Ávila'"],
     [20, 'Maria Eduarda', 'émile', 'Maria Eduarda É.', 'Maria Eduarda émile'],
     [56, long, 'Silva', `${long} S.`, `${long} S.`],
+    // The initial takes the accent that is a code point of its own.
+    [20, 'Maria Eduarda', 'e\u0301mile', 'Maria Eduarda E\u0301.', 'Maria Eduarda e\u0301mile'],
+    // Code points, not UTF-16 units.
+    [18, 'Mariana', '𠀀'.repeat(10), `Mariana ${'𠀀'.repeat(10)}`, `Mariana ${'𠀀'.repeat(10)}`],
+    [19, 'Mariana', '𠀀'.repeat(11), 'Mariana 𠀀.', `Mariana ${'𠀀'.repeat(11)}`],
   ])('of %i characters: %s %s', async (length, first, last, narrow, wide) => {
     const full = `${first} ${last}`
     if (first !== 'Αλεξάνδρα' && first !== 'Maria Eduarda') {
@@ -379,10 +384,25 @@ describe('AC-WEB-07: the name in the header', () => {
     const shown = link.querySelector('[dir="auto"]')!
     if (narrow === wide) {
       expect(shown.textContent).toBe(wide)
-      expect(shown.children).toHaveLength(0)
+      expect(shown.querySelector('span')).toBeNull()
     } else {
       expect(shown.querySelector('.sm\\:hidden')?.textContent).toBe(narrow)
       expect(shown.querySelector('.hidden.sm\\:inline')?.textContent).toBe(wide)
     }
+  })
+
+  // The order on the screen is checked in a browser: here, what has its own
+  // direction.
+  it.each([
+    ['محمد', 'Smith Jones Brown', ['S.', 'Smith Jones Brown']],
+    ['Mohammed Abdullah', 'عبد الرحمن', ['ع.']],
+  ])('isolates what follows %s, and not the first name', async (first, last, isolated) => {
+    await openAccount({ firstName: first, lastName: last })
+
+    const link = header(`${first} ${last}`)
+    // The first name stays outside, where it gives the direction of the whole.
+    expect([...link.querySelectorAll('bdi')].map((bdi) => bdi.textContent)).toEqual(isolated)
+    expect([...link.querySelectorAll('bdi')].every((bdi) => bdi.previousSibling?.textContent === ' ')).toBe(true)
+    expect(link.querySelector('[dir="auto"]')?.textContent?.startsWith(first)).toBe(true)
   })
 })

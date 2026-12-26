@@ -6,6 +6,16 @@ import { logOut, useSession } from '../features/account'
 import { useAction } from '../hooks/useAction'
 import { headerName } from './headerName'
 
+// Only the last name is isolated: dir="auto" around it skips what is, and takes
+// the direction of the first.
+function Name({ first, last }: { first: string; last: string }) {
+  return (
+    <>
+      {first} <bdi>{last}</bdi>
+    </>
+  )
+}
+
 // The end of the header. Nothing until the session is known.
 export function SessionNav() {
   const session = useSession().data
@@ -41,14 +51,20 @@ export function SessionNav() {
     <>
       {/* Named by the full name, whatever is shown of it. */}
       <Link to="/account" aria-label={name.full} className="min-w-0 py-2">
-        {/* The direction is that of the name, so that the ellipsis is at its end. */}
+        {/* The direction is that of the first name, so that the ellipsis is at
+            the end of the name. The rest has its own, so that the point of an
+            initial stays at its side. */}
         <span dir="auto" className="block truncate">
           {name.narrow === name.wide ? (
-            name.wide
+            <Name first={name.first} last={name.wide} />
           ) : (
             <>
-              <span className="sm:hidden">{name.narrow}</span>
-              <span className="hidden sm:inline">{name.wide}</span>
+              <span className="sm:hidden">
+                <Name first={name.first} last={name.narrow} />
+              </span>
+              <span className="hidden sm:inline">
+                <Name first={name.first} last={name.wide} />
+              </span>
             </>
           )}
         </span>
