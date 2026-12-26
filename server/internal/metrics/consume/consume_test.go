@@ -518,6 +518,12 @@ func TestRedisStateOutages(t *testing.T) {
 			drained(t, state.Client)
 
 			test(t, state)
+			// For a moment after a restart, the pool of the consumer still answers
+			// with the error of its last dial. A batch that the other pool reads
+			// meanwhile is not acknowledged, and is delivered again.
+			waitFor(t, "the consumer to reach redis-state", func() bool {
+				return c.client.Ping(t.Context()).Err() == nil
+			})
 			publish(t, state.Client, newEvents(20, nil))
 
 			drained(t, state.Client)
@@ -853,6 +859,8 @@ func TestUnlistedErrorHoldsNothingBack(t *testing.T) {
 	if took := time.Since(began); took > 5*time.Second {
 		t.Errorf("stored after %s", took)
 	}
+	// Events are counted before they are acknowledged.
+	waitFor(t, "only the stuck message pending", func() bool { return pending(state.Client) == 1 })
 	if got := c.m.read(); got != (counts{stored: 12}) || pending(state.Client) != 1 || length(t, state.Client) != 1 {
 		t.Errorf("counts = %+v, %d pending", got, pending(state.Client))
 	}
