@@ -174,6 +174,8 @@ Nothing on this list may be implemented, not even partially. Adding an item requ
 - A new email link cancels the earlier ones just before it is sent. If sending fails, no link works until another one is requested. If two are requested almost at once, the last email to arrive may carry the canceled one.
 - Someone can sign up with another person's email and a password of their own. If the owner later verifies that account, that person can log in to it until the owner recovers the password.
 - Whoever signs up with another person's email also chooses the name that the emails to that address greet. The accepted characters leave no way to write a web address, but not every misleading text is refused.
+- A name with a zero width joiner or non-joiner, which Persian and some Indic names use, is refused and has to be typed without it.
+- A few invisible characters that Unicode counts as letters, such as the Hangul filler, are accepted, so a name can look empty.
 - Ended sessions and their refresh tokens, kept only as hashes, are never removed from the database.
 - Expired events are removed by the clock of each instance. One that is more than about 31 days ahead also removes current events.
 - The removal of expired events gives way to reads and vacuums of the same table, so it may take longer than 1 day while they last.
