@@ -83,6 +83,7 @@ test('AC-WEB-01, AC-WEB-02, AC-WEB-04, AC-EVT-04: from sign-up to a visit on the
   await expect(row.getByRole('cell').first()).toHaveText(/^(\d+\.\d+\.\d+\.x|[0-9a-f:]+::x|x)$/)
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: account.email }).click()
+  await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible()
   await expect(page.getByRole('definition').filter({ hasText: account.email })).toBeVisible()

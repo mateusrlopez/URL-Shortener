@@ -37,6 +37,8 @@ test('AC-WEB-01, AC-AUT-09, AC-AUT-11: recover a forgotten password', async ({ p
 
   await page.goto('/login')
   await page.getByRole('link', { name: 'Forgot your password?' }).click()
+  // The login has an Email field too: this waits until it is gone.
+  await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible()
   await page.getByRole('textbox', { name: 'Email' }).fill(account.email)
   await page.getByRole('button', { name: 'Send reset email' }).click()
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
