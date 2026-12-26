@@ -69,6 +69,7 @@ export function instance(name, before, after, samples) {
     requests: sum(grown, 'http_requests_total', { route }),
     byCode,
     cache: cacheCounts(last, grown),
+    protection: protectionCounts(last, grown),
     cpuSeconds: sum(grown, 'process_cpu_seconds_total'),
     pools,
     grown,
@@ -81,6 +82,52 @@ function cacheCounts(last, grown) {
   if (select(last, 'cache_lookups_total').length === 0) return null;
   const [hits, misses, errors] = ['hit', 'miss', 'error'].map((result) => sum(grown, 'cache_lookups_total', { result }));
   return { hits, misses, errors, writeFailures: sum(grown, 'cache_write_failures_total') };
+}
+
+// protectionCounts is how often the circuit breaker entered each state and how
+// many reads the limit refused in the window, each null for a server without
+// the metric.
+function protectionCounts(last, grown) {
+  const has = (metric) => select(last, metric).length > 0;
+  const entered = (state) => sum(grown, 'cache_circuit_breaker_transitions_total', { state });
+  return {
+    breaker: has('cache_circuit_breaker_transitions_total')
+      ? { open: entered('open'), halfOpen: entered('half_open'), closed: entered('closed') }
+      : null,
+    readsRefused: has('redirect_reads_refused_total') ? sum(grown, 'redirect_reads_refused_total') : null,
+  };
+}
+
+// protectionTotals adds what every instance counted, each null when one of them
+// has no number.
+export function protectionTotals(instances) {
+  const total = (read) => {
+    const values = instances.map((i) => read(i.protection));
+    return values.length === 0 || values.some((v) => v === null || v === undefined)
+      ? null
+      : values.reduce((a, b) => a + b, 0);
+  };
+  return {
+    opened: total((p) => (p?.breaker ? p.breaker.open : null)),
+    halfOpened: total((p) => (p?.breaker ? p.breaker.halfOpen : null)),
+    closed: total((p) => (p?.breaker ? p.breaker.closed : null)),
+    readsRefused: total((p) => p?.readsRefused),
+  };
+}
+
+// The metrics AC-OPS-08 asks of each instance: latency, drops, cache hits,
+// circuit breaker state and pending events.
+export const requiredMetrics = [
+  'http_request_duration_seconds_count',
+  'events_dropped_total',
+  'cache_lookups_total',
+  'cache_circuit_breaker_state',
+  'events_pending',
+];
+
+export function missingMetrics(text) {
+  const samples = parse(text);
+  return requiredMetrics.filter((name) => select(samples, name).length === 0);
 }
 
 // cacheTotals adds the counts of every instance over the same window. It is

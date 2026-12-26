@@ -2,6 +2,7 @@
 // runs cannot be compared, and why, before any number.
 
 import { titles } from './report.js';
+import { protectionTotals } from './summary.js';
 
 const na = 'not available';
 
@@ -59,6 +60,10 @@ function cpu(scenario, services) {
 const count = (n) => Math.round(n).toLocaleString('en-US');
 const fixed = (digits) => (n) => n.toFixed(digits);
 
+// Numbers of the events, which reports older than them do not have.
+const drops = (location) => (s) => s.events?.counters.drops?.[location];
+const protection = (name) => (s) => protectionTotals(s.instances)[name];
+
 const metrics = [
   ['Redirects/s', (s) => s.redirectsPerSecond, fixed(1)],
   ['p50 ms', (s) => s.latencyMs.p50, fixed(2)],
@@ -73,6 +78,15 @@ const metrics = [
   ['CPU s of redis-cache', (s) => cpu(s, ['redis-cache']), fixed(1)],
   ['CPU s of Go, both instances', (s) => cpu(s, ['app-1', 'app-2']), fixed(1)],
   ['Cache hit rate, hits of all lookups', (s) => s.cacheHitRate, (n) => `${(100 * n).toFixed(3)}%`],
+  ['302 without a stored event', (s) => s.events?.share, (n) => `${(100 * n).toFixed(3)}%`],
+  ['Drops in the buffer', drops('buffer'), count],
+  ['Drops at the stream', drops('stream'), count],
+  ['Drops by the consumer', drops('consumer'), count],
+  ['Duplicate deliveries', (s) => s.events?.counters.duplicates, count],
+  ['Most events pending', (s) => s.events?.peakPending, count],
+  ['Drain s', (s) => s.events?.drain.seconds, fixed(1)],
+  ['Circuit breaker openings', protection('opened'), count],
+  ['Reads refused by the limit', protection('readsRefused'), count],
 ];
 
 // relative is the change from x to y, which has no percentage from zero.
