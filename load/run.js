@@ -6,18 +6,20 @@
 // run broke and there is no report; 3 when the report is marked invalid.
 
 import { execFile, execFileSync } from 'node:child_process';
+import { request } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { buffered, counterTotals, eventCounts, events, eventWindow, integer, peakPending } from './lib/events.js';
 import { acquire, lockFile } from './lib/lock.js';
 import { notBaseline, options } from './lib/options.js';
 import { comparison, markdown, titles } from './lib/report.js';
 import { dirty, exitCode, powerReasons, reportName, serviceProblems } from './lib/run-state.js';
-import { cacheTotals, fromK6, hitRate, instance, serverLatencyMs } from './lib/summary.js';
-import { judge } from './lib/verdict.js';
+import { cacheTotals, fromK6, hitRate, instance, missingMetrics, serverLatencyMs } from './lib/summary.js';
+import { misses } from './lib/verdict.js';
 
 const load = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(load);
@@ -30,6 +32,8 @@ const sampleSeconds = 5;
 const pauseSeconds = 10;
 // Per request in the Docker logs, rounded up, to check the free disk space.
 const logBytesPerRequest = 1000;
+// The stored event of one request, with its indexes, rounded up.
+const eventBytesPerRequest = 500;
 
 // A failure whose message is enough, without a stack.
 class Broken extends Error {}
@@ -49,15 +53,46 @@ async function docker(args, extra = {}) {
 }
 
 // inside runs a command in a container of the environment, or returns null.
-async function inside(service, command) {
+async function inside(service, command, timeout = 20_000) {
   try {
-    return await docker([...deploy, 'exec', '-T', service, ...command], { timeout: 20_000 });
+    return await docker([...deploy, 'exec', '-T', service, ...command], { timeout });
   } catch {
     return null;
   }
 }
 
 const scrape = (name) => inside('nginx', ['wget', '-q', '-T', '5', '-O', '-', `http://${name}:9090/metrics`]);
+
+const query = async (sql) =>
+  integer(await inside('postgres', ['psql', '-U', 'shortener', '-d', 'shortener', '-X', '-A', '-t', '-c', sql], 120_000));
+
+// pipeline reads what the events wait in: the stream, asked of redis-state
+// itself, and the buffer of each instance.
+async function pipeline() {
+  const [stream, ...scrapes] = await Promise.all([
+    inside('redis-state', ['redis-cli', 'XLEN', 'events'], 5000).then(integer),
+    ...instances.map(scrape),
+  ]);
+  return { stream, buffered: scrapes.map(buffered) };
+}
+
+// notExposed checks that NGINX answers 404 to /metrics on both domains
+// (AC-OPS-08).
+async function notExposed(port) {
+  for (const host of ['app.localhost', 's.localhost']) {
+    const status = await new Promise((resolve) => {
+      const sent = request({ host: '127.0.0.1', port, path: '/metrics', headers: { Host: host }, timeout: 5000 }, (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+      sent.on('timeout', () => sent.destroy());
+      sent.on('error', () => resolve(null));
+      sent.end();
+    });
+    if (status !== 404) return false;
+  }
+  return true;
+}
 
 // containers returns, by service, the state of every container of the project.
 async function containers() {
@@ -196,9 +231,13 @@ async function preflight(tmp) {
     const why = summary.status_404 ? 'is not seeded' : 'does not redirect the seeded links';
     throw new Broken(`the environment of ${project} ${why} (${found}), ${help}`);
   }
+  const missing = {};
   for (const name of instances) {
-    if ((await scrape(name)) === null) throw new Broken(`/metrics of ${name} cannot be read, ${help}`);
+    const text = await scrape(name);
+    if (text === null) throw new Broken(`/metrics of ${name} cannot be read, ${help}`);
+    missing[name] = missingMetrics(text);
   }
+  return missing;
 }
 
 // logBytes estimates what Docker wrote for the requests of a window,
@@ -217,9 +256,11 @@ async function logBytes(requests) {
 
 async function measure(scenario, parameters, tmp) {
   const env = { SCENARIO: scenario, RATE: parameters.rate, VUS: parameters.virtualUsers };
-  say(`${titles[scenario]}: ${parameters.warmupSeconds} s of warm-up`);
-  const warmup = await k6('scenario.js', path.join(tmp, scenario, 'warmup'), { ...env, DURATION: parameters.warmupSeconds, OFFSET: 0 });
-  const offset = warmup.summary.metrics.started?.values.count ?? 0;
+  const warmup = async () => {
+    say(`${titles[scenario]}: ${parameters.warmupSeconds} s of warm-up`);
+    const warmed = await k6('scenario.js', path.join(tmp, scenario, 'warmup'), { ...env, DURATION: parameters.warmupSeconds, OFFSET: 0 });
+    return warmed.summary.metrics.started?.values.count ?? 0;
+  };
 
   const read = async () => ({
     state: await containers(),
@@ -229,30 +270,38 @@ async function measure(scenario, parameters, tmp) {
     docker: dockerCpuSeconds(),
     at: performance.now(),
   });
-  const before = await read();
-  say(`${titles[scenario]}: ${parameters.durationSeconds} s measured`);
-  const samples = instances.map(() => []);
-  let running = true;
-  // Stopped before the last scrape, so that nothing samples an idle instance.
-  const sampling = (async () => {
-    // k6 takes a moment to start.
-    for (let next = performance.now() + sampleSeconds * 1000; running; ) {
-      await sleep(200);
-      if (!running || performance.now() < next) continue;
-      next += sampleSeconds * 1000;
-      const texts = await Promise.all(instances.map(scrape));
-      if (running) texts.forEach((text, i) => text !== null && samples[i].push(text));
+  const window = async (offset) => {
+    const before = await read();
+    say(`${titles[scenario]}: ${parameters.durationSeconds} s measured`);
+    const samples = instances.map(() => []);
+    let running = true;
+    // Stopped before the last scrape, so that nothing samples an idle instance.
+    const sampling = (async () => {
+      // k6 takes a moment to start.
+      for (let next = performance.now() + sampleSeconds * 1000; running; ) {
+        await sleep(200);
+        if (!running || performance.now() < next) continue;
+        next += sampleSeconds * 1000;
+        const texts = await Promise.all(instances.map(scrape));
+        if (running) texts.forEach((text, i) => text !== null && samples[i].push(text));
+      }
+    })();
+    let measured;
+    try {
+      measured = await k6('scenario.js', path.join(tmp, scenario, 'measured'), { ...env, DURATION: parameters.durationSeconds, OFFSET: offset });
+    } finally {
+      running = false;
+      await sampling;
     }
-  })();
-  let measured;
-  try {
-    measured = await k6('scenario.js', path.join(tmp, scenario, 'measured'), { ...env, DURATION: parameters.durationSeconds, OFFSET: offset });
-  } finally {
-    running = false;
-    await sampling;
-  }
-  const after = await read();
-  const plugged = pluggedIn();
+    const endedAt = performance.now();
+    const after = await read();
+    return { before, after, samples, measured, endedAt, plugged: pluggedIn() };
+  };
+
+  const result = await eventWindow({ warmup, measured: window, query, read: pipeline, sleep, now: () => performance.now() });
+  const { before, after, samples, measured, plugged } = result.run;
+  // Read again, once the events of the window have been stored.
+  const drained = await Promise.all(instances.map(scrape));
 
   if (after.scrapes.every((text) => text === null)) {
     throw new Broken(`neither instance could be read after ${titles[scenario]}: the environment is down`);
@@ -265,9 +314,20 @@ async function measure(scenario, parameters, tmp) {
   }
   const compared = instances.map((name, i) => instance(name, before.scrapes[i], after.scrapes[i], samples[i]));
   summary.cacheHitRate = hitRate(cacheTotals(compared));
+  const counts = instances.map((name, i) => eventCounts(name, before.scrapes[i], drained[i]));
+  const stored = events({
+    received: summary.redirected,
+    stored: result.stored,
+    counters: counterTotals(counts),
+    peak: peakPending([...before.scrapes, ...samples.flat(), ...after.scrapes]),
+    drain: result.drain,
+    warmupDrain: result.warmupDrain,
+  });
+  summary.drops = stored.counters.drops;
 
   const problems = [
     ...compared.flatMap((i) => (i.problem ? [i.problem] : [])),
+    ...counts.flatMap((c, i) => (c.problem && !compared[i].problem ? [c.problem] : [])),
     ...serviceProblems(services, before.state, after.state),
   ];
 
@@ -291,7 +351,8 @@ async function measure(scenario, parameters, tmp) {
     logBytes: await logBytes(summary.started),
     // An instance that restarted is seen both ways.
     problems: [...new Set(problems)],
-    ...(scenario === 'realistic' ? { misses: judge(summary, parameters.rate) } : {}),
+    events: stored,
+    ...(scenario === 'realistic' ? { misses: misses(scenario, summary, parameters.rate, stored) } : {}),
   };
 }
 
@@ -317,7 +378,8 @@ async function run(tmp) {
     throw new Broken(error.message);
   }
   const { parameters, scenarios } = chosen;
-  project = JSON.parse(await docker([...deploy, 'config', '--format', 'json'])).name;
+  const config = JSON.parse(await docker([...deploy, 'config', '--format', 'json']));
+  project = config.name;
   await lock();
   const started = new Date();
   const report = {
@@ -331,23 +393,26 @@ async function run(tmp) {
   report.notBaseline = notBaseline(chosen, { dirty: report.commit.dirty, pluggedIn: report.machine.pluggedIn });
 
   const requests = scenarios.length * parameters.rate * (parameters.warmupSeconds + parameters.durationSeconds);
-  const needed = requests * logBytesPerRequest;
+  const needed = requests * (logBytesPerRequest + eventBytesPerRequest);
   const { bavail, bsize } = statfsSync(existsSync('/var/lib/docker') ? '/var/lib/docker' : root);
   const gib = (bytes) => (bytes / 2 ** 30).toFixed(1);
   if (bavail * bsize < needed) {
-    throw new Broken(`the request logs may take ${gib(needed)} GiB and only ${gib(bavail * bsize)} GiB are free`);
+    throw new Broken(`the request logs and events may take ${gib(needed)} GiB and only ${gib(bavail * bsize)} GiB are free`);
   }
-  say(`project ${project}, logs may take up to ${gib(needed)} GiB of ${gib(bavail * bsize)} GiB free`);
+  say(`project ${project}, logs and events may take up to ${gib(needed)} GiB of ${gib(bavail * bsize)} GiB free`);
   for (const reason of report.notBaseline) say(`not a baseline: ${reason}`);
 
   const pluggedAfter = {};
-  await preflight(tmp);
+  const missing = await preflight(tmp);
+  report.metrics = { missing, hiddenByNginx: await notExposed(Number(config.services.nginx.ports[0].published)) };
   for (const [n, scenario] of scenarios.entries()) {
     if (n > 0) await sleep(pauseSeconds * 1000);
     const { pluggedAfter: plugged, ...result } = await measure(scenario, parameters, tmp);
     pluggedAfter[titles[scenario]] = plugged;
     report.scenarios[scenario] = result;
     report.invalid.push(...result.problems.map((problem) => `${titles[scenario]}: ${problem}`));
+    const { received, stored, drain: drained } = result.events;
+    say(`${titles[scenario]}: ${stored ?? 'unknown'} events stored of ${received} 302, drain ${drained.seconds.toFixed(1)} s${drained.empty ? '' : ', NOT EMPTY'}`);
     say(`${titles[scenario]}: ${result.load.redirectsPerSecond.toFixed(1)} redirects/s, p99 ${result.load.latencyMs.p99.toFixed(2)} ms, ${result.load.failed} failed, ${result.load.notStarted} not started`);
   }
 

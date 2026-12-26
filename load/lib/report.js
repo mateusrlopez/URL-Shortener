@@ -2,7 +2,8 @@
 // a host name, a user name, a path or an address.
 
 import { failureKinds } from './outcome.js';
-import { cacheTotals, hitRate } from './summary.js';
+import { locations } from './events.js';
+import { cacheTotals, hitRate, protectionTotals, requiredMetrics } from './summary.js';
 import { target } from './verdict.js';
 
 export const titles = { realistic: 'Realistic (Zipf 1.0)', single: 'Single link', norepeat: 'No repetition' };
@@ -38,6 +39,80 @@ function cacheSection(instances) {
     ),
     '',
     'Hit rate is the hits of all lookups: hits + misses + lookup errors. A request for an address that cannot exist makes no lookup. Misses that wait for the same read cause one read of the database, which the pools below count.',
+    '',
+  );
+  return out;
+}
+
+const byLocation = (drops) => (drops ? locations.map((l) => `${l} ${int(drops[l])}`).join(', ') : na);
+const seconds = (d) => `${num(d.seconds, 1)}${d.empty ? '' : ' (not empty)'}`;
+const left = (d) => `${int(d.stream)} in the stream, ${int(d.buffered)} in the buffers`;
+
+function eventSection(e, protection, report) {
+  const out = ['### Events', ''];
+  if (!e) {
+    out.push('Not available.', '');
+    return out;
+  }
+  const counted = e.counters.stored;
+  out.push(
+    table(
+      ['Events of the window', 'Count', 'Share of 302'],
+      [
+        ['302 received by k6', int(e.received), ''],
+        ['Events stored, counted in PostgreSQL', int(e.stored), e.stored === null ? na : percent(e.stored, e.received)],
+        ['Difference: 302 without a stored event', int(e.difference), share(e.share)],
+        ['Events stored, by the counters of the instances', int(counted), counted === null ? na : percent(counted, e.received)],
+        ['Duplicate deliveries, by the counters', int(e.counters.duplicates), ''],
+      ],
+    ),
+    '',
+  );
+  if (counted !== null && e.stored !== null && counted !== e.stored) {
+    out.push(`**The two readings disagree:** the counters say ${int(counted)} stored and PostgreSQL holds ${int(e.stored)}, a difference of ${int(e.stored - counted)}.`, '');
+  }
+  if (e.difference < 0) {
+    out.push('**More events than 302 received:** a request that k6 counted as failed, or that NGINX sent to a second instance, can leave an event.', '');
+  }
+  const drops = e.counters.drops;
+  if (drops === null) {
+    out.push('Drops by location: not available.', '');
+  } else {
+    const dropped = locations.reduce((a, l) => a + drops[l], 0);
+    out.push(
+      table(
+        ['Drop location', 'Reason', 'Events'],
+        [
+          ...Object.entries(e.counters.reasons).map(([where, n]) => [...where.split('/'), int(n)]),
+          ...locations.map((l) => [l, 'all', int(drops[l])]),
+        ],
+      ),
+      '',
+    );
+    if (e.difference !== null) {
+      out.push(`The counters hold ${int(dropped)} drops. Difference not explained by them: ${int(e.difference - dropped)}.`, '');
+    }
+  }
+  out.push(
+    table(
+      ['Pipeline', 'Value'],
+      [
+        ['Most pending seen (events_pending, the one stream)', int(e.peakPending)],
+        ['Drain after the warm-up, s', seconds(e.warmupDrain)],
+        ['Drain after the window, s', seconds(e.drain)],
+        ['Circuit breaker: times opened / half-opened / closed', `${int(protection.opened)} / ${int(protection.halfOpened)} / ${int(protection.closed)}`],
+        ['Reads refused by the concurrency limit', int(protection.readsRefused)],
+      ],
+    ),
+    '',
+  );
+  for (const [which, d] of [['warm-up', e.warmupDrain], ['window', e.drain]]) {
+    if (!d.empty) {
+      out.push(`**The pipeline was not empty ${num(d.seconds, 0)} s after the ${which}:** ${left(d)}. The run cannot be judged as if they were stored.`, '');
+    }
+  }
+  out.push(
+    `Pending is the length of the stream only, which every instance shows, so it is never added up. It is scraped every ${report.parameters.sampleSeconds} s and keeps its last value while redis-state does not answer: shorter peaks are not seen. The drain is timed from the end of k6 until the stream and the buffers are empty, and the readings of the instances come first, so it is never near zero.`,
     '',
   );
   return out;
@@ -106,6 +181,8 @@ function scenarioSection(name, s, report) {
 
   out.push(...cacheSection(s.instances));
 
+  out.push(...eventSection(s.events, protectionTotals(s.instances), report));
+
   out.push(
     '### PostgreSQL pools',
     '',
@@ -145,6 +222,12 @@ function scenarioSection(name, s, report) {
   return out;
 }
 
+function metricsLine({ missing, hiddenByNginx }) {
+  const absent = Object.entries(missing).flatMap(([name, list]) => list.map((metric) => `${metric} on ${name}`));
+  const present = absent.length ? `missing: ${absent.join(', ')}` : `${requiredMetrics.join(', ')} on every instance`;
+  return `- **/metrics:** ${present}; NGINX ${hiddenByNginx ? 'answers 404 to it on both domains' : '**does not answer 404 to it**'}`;
+}
+
 export function markdown(report) {
   const { machine, parameters, commit } = report;
   const names = Object.keys(report.scenarios);
@@ -166,6 +249,7 @@ export function markdown(report) {
     `- **Power:** ${machine.pluggedIn === null ? na : machine.pluggedIn ? 'plugged in' : 'on battery'}, CPU governor ${machine.governor ?? na}, platform profile ${machine.platformProfile ?? na}`,
     `- **Load average before the run (1 min):** ${num(machine.loadAverage)}`,
     `- **Load:** ${int(parameters.rate)} requests/s, ${parameters.warmupSeconds} s of warm-up and ${parameters.durationSeconds} s measured, ${int(parameters.links)} links, k6 ${parameters.k6} with ${parameters.virtualUsers} virtual users, timeout 5 s, redirects not followed`,
+    ...(report.metrics ? [metricsLine(report.metrics)] : []),
     '',
     '## Summary',
     '',
@@ -185,11 +269,17 @@ export function markdown(report) {
         row('Cache lookups', cache((c) => int(c.lookups))),
         row('Cache lookup errors', cache((c) => int(c.errors))),
         row('Failed cache writes', cache((c) => int(c.writeFailures))),
-        row('Drops by location', () => na),
+        row('Drops by location', (s) => byLocation(s.events?.counters.drops)),
+        row('302 without a stored event', (s) => share(s.events?.share ?? null)),
+        row('Duplicate deliveries', (s) => int(s.events?.counters.duplicates)),
+        row('Most events pending', (s) => int(s.events?.peakPending)),
+        row('Drain s', (s) => (s.events ? seconds(s.events.drain) : na)),
+        row('Circuit breaker openings', (s) => int(protectionTotals(s.instances).opened)),
+        row('Reads refused by the limit', (s) => int(protectionTotals(s.instances).readsRefused)),
       ],
     ),
     '',
-    `Latency is measured at k6, over every started request, failed ones included. ${cached ? '' : 'The instances gave no cache counters. '}There is no event yet.`,
+    `Latency is measured at k6, over every started request, failed ones included. ${cached ? '' : 'The instances gave no cache counters. '}Events are counted in PostgreSQL, after the pipeline drained.`,
     '',
     'The warm-up is a k6 run of its own, so it is in no number. The measured run starts a few seconds after it, with new connections and, for no repetition, where the warm-up stopped in the sequence. Differences between readings of the instances cover its requests and nothing else.',
     '',
@@ -197,7 +287,7 @@ export function markdown(report) {
   if (report.scenarios.realistic) {
     const misses = report.scenarios.realistic.misses;
     out.push(
-      `**Target of the realistic scenario** (p99 < ${target.p99Ms} ms, failures < ${100 * target.failureRate}%, ${int(parameters.rate)} redirects/s less that share): ${misses.length ? `**missed**: ${misses.join('; ')}` : '**met**'}. The other scenarios cannot fail the run.`,
+      `**Target of the realistic scenario** (p99 < ${target.p99Ms} ms, failures < ${100 * target.failureRate}%, ${int(parameters.rate)} redirects/s less that share, at most ${100 * target.droppedShare}% of 302 without a stored event): ${misses.length ? `**missed**: ${misses.join('; ')}` : '**met**'}. The other scenarios cannot fail the run.`,
       '',
     );
   }
@@ -220,13 +310,14 @@ export function comparison(report) {
           machineCpuSeconds: s.machineCpuSeconds,
           intervalSeconds: s.intervalSeconds,
           instances: s.instances.map(({ grown, byCode, ...rest }) => rest),
+          ...(s.events ? { events: s.events } : {}),
           ...(s.misses ? { targetMisses: s.misses } : {}),
           problems: s.problems,
         },
       ];
     }),
   );
-  const { date, commit, machine, parameters, invalid, notBaseline } = report;
+  const { date, commit, machine, parameters, invalid, notBaseline, metrics } = report;
   const baseline = invalid.length === 0 && notBaseline.length === 0;
-  return `${JSON.stringify({ baseline, invalid, notBaseline, date, commit, machine, parameters, scenarios }, null, 2)}\n`;
+  return `${JSON.stringify({ baseline, invalid, notBaseline, date, commit, machine, parameters, metrics, scenarios }, null, 2)}\n`;
 }
