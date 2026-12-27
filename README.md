@@ -116,7 +116,7 @@ CI runs `make check`, checks that the generated code is current and runs `make e
 
 On a reference laptop, the target is 5,000 redirects per second with p99 below 20 ms, with limits on failures and on lost events: see [the criteria](docs/requirements.md#load-lod).
 
-**The target has not been met in three consecutive full runs.** What was measured, and what is still not known, is in [Known limit](load/README.md#known-limit).
+**It was met in three consecutive full runs on 2026-12-27.** That is one sequence on one machine, on one day, with up to about 14.85 million events stored, and the cause of a stall that made earlier runs miss it is not proven. See [the state of the target](load/README.md#state-of-the-target).
 
 ## Documents
 
