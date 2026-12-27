@@ -4,7 +4,7 @@ One script stops each component of the running environment in turn and checks th
 
 ```sh
 make up
-node load/failures/run.js                    # everything, about 2.5 minutes
+node load/failures/run.js                    # everything, 2.5 to 3 minutes
 node load/failures/run.js redis-state        # some of it: the rest counts as not run
 node --test "load/failures/**/*.test.js"     # the pure logic, without the environment
 ```

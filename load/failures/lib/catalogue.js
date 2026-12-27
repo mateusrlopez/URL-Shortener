@@ -71,7 +71,7 @@ export const checks = [
   check('instance', 'instance.kill.metrics', [metrics(instance), 'AC-OPS-06'], 'SIGKILL under load: no more events lost than a buffer holds'),
   check('instance', 'instance.kill.management', [management(instance), 'AC-OPS-06'], 'SIGKILL under load: no GET fails, a POST gets its answer or 502'),
   check('instance', 'instance.kill.return', ['AC-OPS-06', 'return'], 'the killed instance serves both domains again'),
-  check('instance', 'instance.published', [metrics(instance), 'AC-EVT-08', 'AC-EVT-05'], 'events that a killed instance had taken from the stream are stored by the other, once'),
+  check('instance', 'instance.published', [metrics(instance), 'AC-EVT-08', 'AC-EVT-05'], 'events that a killed instance had taken from the stream are taken over by the other and counted once'),
   check('instance', 'instance.inflight.redirect', [redirect(instance), 'AC-OPS-06'], 'killed with requests in flight: every GET and HEAD is answered by the other'),
   check('instance', 'instance.inflight.management', [management(instance), 'AC-OPS-06'], 'killed with requests in flight: GET answered, POST gets 502 and is not sent again'),
   check('instance', 'instance.secondpass', redirect(instance), 'a GET or HEAD stuck on an instance that leaves DNS goes through once more, a POST does not'),
