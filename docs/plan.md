@@ -304,7 +304,7 @@ Can start from the contract, using simulated responses. Merging requires the rea
 - [x] **71 · Failure tests**
   - Goal: one script that stops each component in turn and checks the failure table.
   - Depends on: 25, 34, 70
-  - Owns: `load/failures/`
+  - Owns: `load/failures/`. For the decisions of 2026-12-26 only, also: the test and `failures` targets of the `Makefile`, the commands of `AGENTS.md`, the comment on a skipped instance in `deploy/nginx/nginx.conf` and the text below the failure table of `docs/architecture.md`
   - Criteria: AC-OPS-01 to AC-OPS-06
   - Verify: every row of the [failure table](architecture.md#failure-behavior) is confirmed.
   - Result: every cell was confirmed, 45 of 45 checks in three consecutive runs of 139 to 168 s. Under load, no event was lost with an instance stopped, and 1 to 3 with one killed. The cap of 100,000 pending events was not reached. See [Failure tests](../load/failures/README.md).

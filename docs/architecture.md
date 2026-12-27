@@ -254,6 +254,10 @@ With the three, a stall of the redirect that came with millions of events stored
 | One Go instance | The other takes over. NGINX sends a failed `GET` or `HEAD` through the instances once more, and keeps the failures of each domain apart, so that a slow management route never takes an instance from the redirects | Loses only its buffer | The other takes over. A `POST` in flight may get a `502` and is not retried |
 | Mailpit | Normal | Normal | Account is created, email can be resent |
 
+With both instances hanging, nobody takes over: NGINX marks both as failed, and a request may get `502` with no second attempt, until one answers again.
+
+With PostgreSQL down, what needs the database fails, and what is answered before it stays the same: a logout without a session is `204` and invalid input is `4xx`.
+
 `/healthz` says the process is alive. `/readyz` fails only during startup and shutdown: if it depended on the database, an outage would remove instances that can still answer from the cache.
 
 ## API
