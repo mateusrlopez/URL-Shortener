@@ -108,7 +108,7 @@ RATE_LIMIT_AUTH_REQUESTS=1000 make up
 make e2e
 ```
 
-If Chromium does not start, `npm --prefix web exec playwright install-deps chromium` installs the system libraries it needs, on the distributions that Playwright supports.
+Chromium also needs some system libraries. If it does not start, install them for your distribution: [the CI workflow](.github/workflows/ci.yml) shows how it is done on Ubuntu.
 
 CI runs `make check`, checks that the generated code is current and runs `make e2e`. The failure and load tests never run in CI.
 
