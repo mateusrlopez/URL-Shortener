@@ -180,12 +180,12 @@ A full run writes `results/<date and time>-<commit>.md`, for people, and `.json`
 | [2nd](results/2026-12-27T134229Z-cf257ba.md) | 5,000.0 | 7.69 | 0 | 0 | 0 | 4,950,104 |
 | [3rd](results/2026-12-27T140340Z-cf257ba.md) | 5,000.0 | 8.74 | 0 | 0 | 0 | 9,900,185 |
 
-The table is the realistic scenario. The other two cannot fail the run: in the single link, the 2nd and 3rd runs had 28 and 30 requests not started. In no repetition, p99 was 18.7 to 19.9 ms, and the 1st and 3rd runs had 7 and 12 `503`.
+The table is the realistic scenario. The other two cannot fail the run: in the single link, the 2nd and 3rd runs had 28 and 30 requests not started. In no repetition, p99 was 18.7 to 19.9 ms, and the 1st and 3rd runs had 7 and 12 `503`. They were refused by the read limit, with no opening of the breaker. The same runs had 15 and 2 failed cache lookups. Their cause was not looked for.
 
 **How the runs were made:**
 
 - After `make up` and `make seed`, PostgreSQL was given the [logging settings](#logging-the-stall) by a Compose file outside the repository, with the present values repeated. The runs were started with `node load/run.js`, not `make load`. The containers and the volumes stayed the same across the three.
-- Each run started with the mains connected, no autovacuum in progress, the CPU at least 90% idle over one minute and a 1-minute load average below 1.5. The display driver of the machine keeps that average above 1.
+- Each run started with the mains connected, no autovacuum in progress, the CPU at least 90% idle over one minute and a 1-minute load average below 1.5. Idle, the average stayed at 1.24 to 1.32, and in six samples the only waiting task was a kernel worker of the display driver. That the worker is what holds the average up is an inference.
 - [Compression of the container logs](#compression-of-the-container-logs) was off.
 
 **What the runs do not show:**
@@ -251,7 +251,7 @@ services:
     command: ["postgres", "-c", "shared_buffers=1GB", "-c", "autovacuum_vacuum_insert_threshold=200000", "-c", "autovacuum_vacuum_insert_scale_factor=0", "-c", "log_autovacuum_min_duration=0", "-c", "log_checkpoints=on", "-c", "log_lock_waits=on"]
 ```
 
-`make load` brings the environment up without that file, so apply it after `make up` and run `node load/run.js`.
+`make load` brings the environment up without that file, so apply it after `make up` with `docker compose -f deploy/compose.yaml -f <file> up --detach --wait` (it recreates PostgreSQL and keeps the data), and run `node load/run.js`.
 
 ### Tried for the short stalls (slice 24)
 
