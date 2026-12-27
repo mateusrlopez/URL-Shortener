@@ -32,6 +32,6 @@ If most of a module's queries need to work around sqlc.
 
 ## Measured
 
-Nothing was measured.
+Nothing was measured about sqlc, pgx or goose against the alternatives. Some statements made through them were timed: a batch of 1,000 events took a median of 36 ms in a test database ([PR 33](https://github.com/mateusrlopez/URL-Shortener/pull/33)), and a page of the event list, on one million events, 2 to 8 ms through NGINX ([PR 63](https://github.com/mateusrlopez/URL-Shortener/pull/63)).
 
 **When to revisit:** not assessed.

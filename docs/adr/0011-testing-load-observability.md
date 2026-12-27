@@ -47,8 +47,8 @@ If k6 uses so much CPU that the target cannot be verified, or if missing history
 
 ## Measured
 
-- In the realistic scenario of the nine [full runs](../../load/results/) with events, k6 used about 1.2 to 1.3 of the 8 threads on average, more than the two instances together. Each report counts the requests it could not start, and the three runs of 2026-12-27 [met the target](../../load/README.md#state-of-the-target) with it.
-- Failed runs were traced from the `503` to the breaker and the read limit, but the cause of the stalls is not proven. Narrowing them down took a [short procedure](../../load/README.md#short-run-with-events-already-stored) of its own.
+- In the realistic scenario of the nine [full runs](../../load/results/) with events, k6 used 1.2 to 1.3 of the 8 threads on average, and the three runs of 2026-12-27 [met the target](../../load/README.md#state-of-the-target) with it. Each report counts the requests it could not start.
+- Failed runs were traced from the `503` to the breaker and the read limit, but the cause of the long stall was never proven. Narrowing it down took a [short procedure](../../load/README.md#short-run-with-events-already-stored) of its own.
 - The report does not record the compression of the container logs, which changes the result ([baseline](../../load/README.md#baseline-procedure)).
 
-**When to revisit:** open, for Mateus to judge.
+**When to revisit:** the first condition was not reached: the target was verified. The second was reached in part. Mateus kept the decision on 2026-12-27, without Prometheus and Grafana: the PostgreSQL log and a short procedure were enough to reach the target. If the stall comes back, a history of metrics is the first option to reconsider.

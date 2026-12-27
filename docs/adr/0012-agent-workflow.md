@@ -34,6 +34,10 @@ At the end of each phase, looking at the review queue, merge conflicts and probl
 
 ## Measured
 
-Nothing was measured: the review queue, merge conflicts and problems the reviewers missed are not recorded in the repository.
+Looked at once, at the end of the project on 2026-12-27, not at the end of each phase. From the pull requests merged before [PR 78](https://github.com/mateusrlopez/URL-Shortener/pull/78), the last one:
 
-**When to revisit:** open, for Mateus to judge: the ADR asks for a look at the end of each phase, and the repository holds no record of it.
+- Review queue: 71 merged. Half were open for up to about 31 minutes, checks, review and correction included, and the longest for almost 9 hours ([PR 73](https://github.com/mateusrlopez/URL-Shortener/pull/73)).
+- Merge conflicts: they came from parallel slices that changed the same files, such as `app.go`, and were resolved by bringing `master` into the branch ([PR 23](https://github.com/mateusrlopez/URL-Shortener/pull/23), [PR 33](https://github.com/mateusrlopez/URL-Shortener/pull/33), [PR 35](https://github.com/mateusrlopez/URL-Shortener/pull/35), [PR 56](https://github.com/mateusrlopez/URL-Shortener/pull/56)).
+- Problems the reviewers missed: unstable tests reached `master` and took three pull requests to fix ([PR 38](https://github.com/mateusrlopez/URL-Shortener/pull/38), [PR 71](https://github.com/mateusrlopez/URL-Shortener/pull/71), [PR 75](https://github.com/mateusrlopez/URL-Shortener/pull/75)).
+
+**When to revisit:** looked at, as above. Mateus kept the decision.

@@ -35,7 +35,8 @@ Before any deployment, or if the dashboard exceeds its time limit on popular lin
 
 ## Measured
 
-- Nothing was measured about the time of the dashboard on popular links.
-- About storage only: an event takes about 220 bytes with its indexes, and a full run stores about 1.1 GB ([load test](../../load/README.md#events)).
+- In slices 51 and 52, a link with one million events was measured through NGINX ([PR 63](https://github.com/mateusrlopez/URL-Shortener/pull/63), [PR 64](https://github.com/mateusrlopez/URL-Shortener/pull/64)). The event list took 2 to 8 ms after the first request. The rankings ran on a free machine of 4 cores and 8 threads, with the default settings of PostgreSQL.
+- With about 500 referrer domains, no `503`, up to 10 pages at once. With about 100,000, one page at a time took under 2 s, but `503` went to 111 of 150 and 196 of 240 requests of the rankings at 10 at once, to 12 of 30 pages at 5 at once and to 59 of 60 pages at 10 at once.
+- About storage: an event takes about 220 bytes with its indexes, and a full run stores about 1.1 GB ([load test](../../load/README.md#events)).
 
-**When to revisit:** there is no deployment, and the dashboard condition was not measured.
+**When to revisit:** there is no deployment. The dashboard exceeded its time limit in a test, only with about 100,000 distinct domains on one link and several requests at once. Mateus accepted it on 2026-12-25: stored counts would not have fixed that case and would about double the cost of each batch, as estimated.

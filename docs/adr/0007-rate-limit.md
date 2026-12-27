@@ -38,6 +38,6 @@ If the IP limit gets in the way of legitimate use, or if redirect abuse appears.
 
 ## Measured
 
-Nothing was measured about how the limits affect use. The [failure tests](../../load/failures/README.md) confirmed that with `redis-state` down each instance enforces them on its own.
+With `redis-state` paused, each request to a limited route took 51 to 55 ms, the call having a limit of 50 ms ([PR 42](https://github.com/mateusrlopez/URL-Shortener/pull/42)). The [failure tests](../../load/failures/README.md) confirmed that with `redis-state` down each instance enforces the limits on its own. How the limits affect use was not measured.
 
 **When to revisit:** not observed: there are no users, and redirect abuse was not measured.

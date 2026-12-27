@@ -37,8 +37,9 @@ If consumers cannot keep up with 5,000 events/s, or if Redis Streams turns out t
 
 ## Measured
 
-- In the nine [full runs](../../load/results/) with events, the consumers kept up: every `302` stored, no drop, no duplicate delivery, at most 3,471 events pending of the 100,000 of the cap, and an empty stream about 1 s after the load.
-- The [failure tests](../../load/failures/README.md) showed that events a killed instance had taken from the stream are taken over by the other and counted once. The cap was not reached.
+- In the nine [full runs](../../load/results/) with events, the consumers kept up: every `302` stored, no drop, no duplicate delivery, at most 3,471 events seen pending (sampled every 5 s) of the 100,000 of the cap, and an empty stream about 1 s after the load.
+- Outside the load test, the review of slice 20 measured 28,000 events/s for one consumer ([PR 39](https://github.com/mateusrlopez/URL-Shortener/pull/39)), and in slice 22, before its review correction, a full stream of 100,000 was under 1,500 pending 8.6 s after its release ([PR 41](https://github.com/mateusrlopez/URL-Shortener/pull/41)).
+- The [failure tests](../../load/failures/README.md) showed that events a killed instance had taken from the stream are taken over by the other and counted once.
 - The buffer writing straight to PostgreSQL was not built, so there is no comparison.
 
 **When to revisit:** not reached at 5,000 events/s. That the stream offers something the buffer would not is inferred from the takeover, not from a comparison.
