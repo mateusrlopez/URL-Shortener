@@ -4,36 +4,53 @@
 import { select } from '../../lib/metrics.js';
 import { statuses } from '../lib/client.js';
 import { cacheWindow } from '../lib/judge.js';
-import { isRedirect, lifetimeMs, newLink, normal, signIn, stored, visit, waitStored } from './common.js';
+import { isRedirect, lifetimeMs, newAlias, newLink, normal, signIn, stored, visit, waitStored } from './common.js';
 
 export default async function postgres(context) {
   const { environment, client, settings } = context;
   await environment.forgetLimits();
   await signIn(context);
-  // Never visited, so that the first GET is the read that fills the cache.
-  const cached = await newLink(context);
+  // Never visited, so that the first GET is the read that fills the cache. One
+  // by key and one by alias.
+  const links = [await newLink(context), await newAlias(context)];
+  const [cached] = links;
   const uncached = await newLink(context);
   const referrer = client.referrer('database');
-  const get = () => client.redirect(cached.path, { headers: { Referer: referrer } });
+  const get = (link) => client.redirect(link.path, { headers: { Referer: referrer } }).then((answer) => ({ link, ...answer }));
   const before = await environment.scrapes();
 
-  const filled = await get();
+  const filled = await Promise.all(links.map(get));
   const stopping = environment.stop('postgres').then(() => performance.now());
-  const samples = [filled];
+  const samples = [...filled];
   let downAt;
-  stopping.then((at) => (downAt = at), () => {});
-  // While the entry is alive: many visits, whose events have nowhere to go.
-  const burst = client.many(300, 8, get);
-  while (performance.now() < filled.answeredAt + lifetimeMs + 2000) {
-    samples.push(await get());
-    await environment.sleep(50);
+  let burst = Promise.resolve([]);
+  try {
+    stopping.then((at) => (downAt = at), () => {});
+    // While the entries are alive: many visits, whose events have nowhere to go.
+    burst = client.many(300, 8, (i) => get(links[i % 2]));
+    burst.catch(() => {});
+    const last = Math.max(...filled.map((a) => a.answeredAt));
+    while (performance.now() < last + lifetimeMs + 2000) {
+      for (const link of links) samples.push(await get(link));
+      await environment.sleep(50);
+    }
+  } finally {
+    // Also after an interruption: a stop still running would undo the restore.
+    await Promise.allSettled([stopping, burst]);
   }
   await stopping;
   samples.push(...(await burst));
-  const window = cacheWindow({
-    filledSent: filled.sentAt, filledAnswered: filled.answeredAt, downAt, lifetimeMs, marginMs: 300, samples,
-  });
-  context.report('database.redirect.cached', window.passed && isRedirect(filled, cached), window.detail);
+  const windows = links.map((link, i) =>
+    cacheWindow({
+      filledSent: filled[i].sentAt, filledAnswered: filled[i].answeredAt, downAt, lifetimeMs, marginMs: 300,
+      samples: samples.filter((s) => s.link === link),
+    }),
+  );
+  context.report(
+    'database.redirect.cached',
+    windows.every((w) => w.passed) && filled.every((a) => isRedirect(a, a.link)),
+    `by key: ${windows[0].detail}; by alias: ${windows[1].detail}`,
+  );
 
   const refused = [
     await client.redirect(uncached.path, { headers: { Referer: referrer } }),
@@ -44,7 +61,7 @@ export default async function postgres(context) {
   const slowest = Math.max(...refused.map((a) => a.ms));
   context.report('database.redirect.uncached', refused.every((a) => a.status === 503) && slowest < 2000, `${statuses(refused)}, slowest ${slowest.toFixed(0)} ms`);
 
-  const redirected = samples.filter((a) => isRedirect(a, cached)).length;
+  const redirected = samples.filter((a) => isRedirect(a, a.link)).length;
   let pending = 0;
   let gauge = [];
   await environment.waitFor(async () => {
@@ -65,12 +82,12 @@ export default async function postgres(context) {
   // A consumer that gave up a batch takes it again after the claim time.
   const emptied = await environment.waitFor(async () => (await environment.redisState('XLEN', 'events')) === '0', settings.claimAfterMs + 20_000, 500);
   const found = await stored(context, 'database');
-  const total = Number(await environment.sql(`SELECT total FROM link_totals WHERE link_id = '${cached.id}'`));
+  const total = Number(await environment.sql(`SELECT sum(total) FROM link_totals WHERE link_id IN (${links.map((l) => `'${l.id}'`).join(', ')})`));
   const dropsAfter = (await environment.counted(before, 'events_dropped_total')).reduce((a, b) => a + b, 0);
   context.report(
     'database.return.events',
     emptied !== null && found === redirected && total === redirected && dropsAfter === 0,
-    `${found} of ${redirected} stored, total of the link ${total}, ${dropsAfter} dropped, stream empty ${emptied ? `after ${(emptied.ms / 1000).toFixed(1)} s` : 'never'}`,
+    `${found} of ${redirected} stored, total of the links ${total}, ${dropsAfter} dropped, stream empty ${emptied ? `after ${(emptied.ms / 1000).toFixed(1)} s` : 'never'}`,
   );
 
   const works = await environment.waitFor(async () => isRedirect(await client.redirect(uncached.path), uncached), 15_000);

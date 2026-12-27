@@ -45,6 +45,7 @@ export const checks = [
   check('redis-state', 'state.metrics', [metrics(state), 'AC-OPS-04', 'AC-EVT-06'], 'every event is dropped and counted'),
   check('redis-state', 'state.limit.auth', [management(state), 'AC-OPS-05', 'AC-LIM-01', 'AC-LIM-03'], 'each instance enforces the limit of each authentication route on its own'),
   check('redis-state', 'state.limit.link', [management(state), 'AC-OPS-05', 'AC-LIM-02', 'AC-LIM-03'], 'each instance enforces the limit of link creation on its own'),
+  check('redis-state', 'state.management.login', [management(state)], 'a login with valid input works'),
   check('redis-state', 'state.return.limit', ['AC-LIM-04', 'return'], 'the limits are shared again'),
   check('redis-state', 'state.return.events', 'return', 'events are stored again'),
   check('redis-state', 'state.between', 'between', 'the environment is back to normal'),

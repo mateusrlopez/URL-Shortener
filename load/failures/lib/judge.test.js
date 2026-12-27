@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { checks, columns, scenarios, table } from './catalogue.js';
-import { accounting, attempts, cacheWindow, duration, limitPerInstance, limitShared, lossBound, render, Results } from './judge.js';
+import { accounting, attempts, cacheWindow, duration, limitPerInstance, limitShared, lossBound, render, Results, settle, visitsLost } from './judge.js';
 
 const architecture = readFileSync(new URL('../../../docs/architecture.md', import.meta.url), 'utf8');
 
@@ -107,4 +107,38 @@ test('durations are read as the settings write them', () => {
   assert.equal(duration('30s'), 30_000);
   assert.equal(duration('1h30m'), 5_400_000);
   assert.throws(() => duration('30'), /not a duration/);
+});
+
+// A clock that only sleeping moves, and a count that changes with it.
+function timed(counts) {
+  let t = 0;
+  return {
+    now: () => t,
+    sleep: (ms) => ((t += ms), Promise.resolve()),
+    read: () => Promise.resolve(counts(t)),
+    stableMs: 1000,
+    limitMs: 10_000,
+  };
+}
+
+test('AC-EVT-06: an event that arrives late is waited for', async () => {
+  const found = await settle({ ...timed((t) => ({ count: t < 600 ? 8 : 10, waiting: 0 })), done: (f) => f.count === 10 });
+  assert.equal(found.count, 10);
+});
+
+test('AC-EVT-06: a real loss is taken once the count stays the same', async () => {
+  const clock = timed((t) => ({ count: t < 600 ? 7 : 8, waiting: 0 }));
+  const found = await settle({ ...clock, done: (f) => f.count === 10 });
+  assert.deepEqual([found.count, found.settled], [8, true]);
+  assert.ok(clock.now() >= 1600);
+  // Not while something is on the way, and never past the limit.
+  const stuck = await settle({ ...timed(() => ({ count: 8, waiting: 2 })), done: () => false });
+  assert.equal(stuck.settled, false);
+});
+
+test('AC-OPS-06: a visit sent again is one visit, and hides no loss', () => {
+  const rows = [{ mark: 'a', events: 1 }, { mark: 'b', events: 2 }];
+  assert.deepEqual(visitsLost(['a', 'b'], rows), { lost: 0, extra: 1 });
+  // As many events as visits, and one visit with none.
+  assert.deepEqual(visitsLost(['a', 'b', 'c'], [...rows]), { lost: 1, extra: 1 });
 });

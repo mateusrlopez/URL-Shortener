@@ -120,6 +120,38 @@ export function accounting({ sent, stored, dropped }) {
   return { passed, detail: `${sent} redirects, ${stored} events stored, ${dropped} dropped and counted` };
 }
 
+// settle reads a count until nothing more can arrive: until done says that all
+// that was expected is there, or else until the count stayed the same, with
+// nothing waiting, for stableMs, which must be longer than anything takes to
+// arrive. It gives up at limitMs. read gives { count, waiting }, and waiting is
+// what is known to be on the way.
+export async function settle({ read, done, now, sleep, stableMs, limitMs, pauseMs = 200 }) {
+  const started = now();
+  let last;
+  let since;
+  for (;;) {
+    const found = await read();
+    if (done(found)) return { ...found, settled: true };
+    if (found.waiting > 0 || found.count !== last) since = now();
+    last = found.count;
+    if (found.waiting === 0 && now() - since >= stableMs) return { ...found, settled: true };
+    if (now() - started >= limitMs) return { ...found, settled: false };
+    await sleep(pauseMs);
+  }
+}
+
+// visitsLost compares the visits that were answered with 302 with the events
+// stored, each visit under a mark of its own. A visit is lost if it has no
+// event. A GET that NGINX sent again may have been recorded by both instances:
+// it is still one visit, and its other event is extra, which neither counts as
+// a loss nor hides one. rows are { mark, events }.
+export function visitsLost(answered, rows) {
+  const stored = new Map(rows.map((row) => [row.mark, row.events]));
+  const lost = answered.filter((mark) => !stored.has(mark)).length;
+  const extra = rows.reduce((total, row) => total + row.events - 1, 0);
+  return { lost, extra };
+}
+
 // lossBound is the most events a killed instance may have held: what it
 // accepts while a batch gathers, plus the time of the call that publishes it.
 export function lossBound(redirectsPerSecond, instances, batchWaitMs, marginMs) {

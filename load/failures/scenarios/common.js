@@ -3,7 +3,7 @@
 
 import { statuses } from '../lib/client.js';
 import { instances } from '../lib/environment.js';
-import { limitShared, Unmet } from '../lib/judge.js';
+import { limitShared, settle, Unmet, visitsLost } from '../lib/judge.js';
 
 // The API routes as the counters name them.
 const api = 'app.localhost/api/v1';
@@ -17,6 +17,12 @@ export async function newLink(context, extra = {}) {
   if (created.status !== 201) throw new Unmet(`a link could not be created: ${created.status}`);
   const link = JSON.parse(created.body);
   return { id: link.id, path: link.alias ? `/a/${link.alias}` : `/${link.key}`, destination };
+}
+
+// newAlias creates a link with an alias, which no earlier run has used.
+export function newAlias(context) {
+  context.aliases = (context.aliases ?? 0) + 1;
+  return newLink(context, { alias: `f-${context.client.run}-${context.aliases}` });
 }
 
 // reached waits until NGINX sends both domains to every instance. Just after
@@ -77,6 +83,34 @@ export async function waitStored(context, phase, count, limitMs) {
   return context.environment.waitFor(async () => (await stored(context, phase)) >= count, limitMs, 150);
 }
 
+// settledEvents reads the events of a phase once nothing more can arrive, and
+// says which of the answered visits have none. Each visit was sent with the
+// mark of the phase and its own number as Referer.
+export async function settledEvents(context, phase, answered) {
+  const { environment, settings } = context;
+  const prefix = context.client.referrer(phase);
+  const statement = `SELECT referrer, count(*) FROM access_events WHERE occurred_at > now() - interval '1 hour' AND referrer LIKE '${prefix}%' GROUP BY referrer`;
+  const found = await settle({
+    read: async () => {
+      // The stream first: what leaves it is in the database by then.
+      const waiting = Number(await environment.redisState('XLEN', 'events'));
+      const rows = (await environment.sql(statement))
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => line.split('|'))
+        .map(([mark, events]) => ({ mark, events: Number(events) }));
+      return { rows, waiting, count: rows.reduce((total, row) => total + row.events, 0) };
+    },
+    done: ({ rows }) => visitsLost(answered, rows).lost === 0,
+    now: () => performance.now(),
+    sleep: (ms) => environment.sleep(ms),
+    // Twice what an event takes from a buffer to the database.
+    stableMs: 2 * (settings.batchWaitMs + settings.publishTimeoutMs + settings.consumerBatchWaitMs),
+    limitMs: settings.claimAfterMs + 20_000,
+  });
+  return { ...visitsLost(answered, found.rows), stored: found.count, settled: found.settled };
+}
+
 // redirects checks the answers a visitor gets when the redirect works.
 export async function redirects(context, id) {
   const { client, link, ended } = context;
@@ -84,13 +118,16 @@ export async function redirects(context, id) {
   const fresh = await newLink(context);
   const first = await client.redirect(fresh.path);
   const head = await client.redirect(link.path, { method: 'HEAD' });
+  // By alias, twice: the second may come from the cache.
+  const named = await newAlias(context);
+  const byAlias = [await client.redirect(named.path), await client.redirect(named.path)];
   const unknown = await client.redirect('/zzzzzzz');
   const gone = await client.redirect(ended.path);
-  const all = [...got, first, head, unknown, gone];
+  const all = [...got, first, head, ...byAlias, unknown, gone];
   const slowest = Math.max(...all.map((a) => a.ms));
   const passed =
     got.every((a) => isRedirect(a, link)) && isRedirect(first, fresh) && isRedirect(head, link) && head.body === '' &&
-    unknown.status === 404 && gone.status === 410 && slowest < 2000;
+    byAlias.every((a) => isRedirect(a, named)) && unknown.status === 404 && gone.status === 410 && slowest < 2000;
   context.report(id, passed, `${statuses(all)}, slowest ${slowest.toFixed(0)} ms`);
 }
 
@@ -151,18 +188,34 @@ export async function management(context, id) {
   context.report(id, steps.length === 0, steps.length ? `failed: ${steps.join(', ')}` : 'every step answered as usual');
 }
 
-// limited sends requests of one subject on one route until each instance has
-// refused one, or twice the limit and a few more were sent, and returns what
-// each instance accepted and refused by its own counters.
+// limited sends requests of one subject on one route, twice the limit and a few
+// more, and returns what each instance accepted and refused by its own
+// counters. A server error is neither: it is counted apart.
 export async function limited(context, route, limit, one) {
   const { client, environment } = context;
   const label = { route, method: route.endsWith('password') ? 'PUT' : 'POST' };
   const before = await environment.scrapes();
-  await client.many(2 * limit + 6, 1, one);
+  const answers = await client.many(2 * limit + 6, 1, one);
   const total = await environment.counted(before, 'http_requests_total', label);
   const refused = await environment.counted(before, 'http_requests_total', { ...label, code: '429' });
-  return instances.map((instance, i) => ({ instance, accepted: total[i] - refused[i], refused: refused[i] }));
+  const failed = answers.filter((a) => !(a.status > 0 && a.status < 500));
+  const without = answers.filter((a) => a.status === 429 && !(Number(a.headers['retry-after']) > 0));
+  return {
+    counted: instances.map((instance, i) => ({ instance, accepted: total[i] - refused[i], refused: refused[i] })),
+    problems: [
+      ...(failed.length ? [`${failed.length} requests got ${statuses(failed)}`] : []),
+      ...(without.length ? ['a 429 without Retry-After'] : []),
+    ],
+  };
 }
+
+// judged adds to the verdict of judge what was wrong with the answers.
+function judged(judge, limit, { counted, problems }, route) {
+  const verdict = judge(limit, counted, route);
+  return { passed: verdict.passed && problems.length === 0, detail: [verdict.detail, ...problems].join('; ') };
+}
+
+export const authRoute = (name) => `${api}${name === 'password-change' ? '/account/password' : `/auth/${name}`}`;
 
 // authLimits runs limited on every authentication route. The body is empty, so
 // that a request costs no password and sends no email: one that the limit
@@ -171,35 +224,25 @@ export async function authLimits(context, judge) {
   const { client, settings } = context;
   const failed = [];
   let example;
-  let retryAfter = true;
   for (const name of authRoutes) {
     const change = name === 'password-change';
     const path = change ? '/account/password' : `/auth/${name}`;
-    const route = `${api}${path}`;
-    const counted = await limited(context, route, settings.authLimit, async () => {
-      const answer = await client.api(change ? 'PUT' : 'POST', path, { body: {}, cookie: change ? context.cookie : undefined });
-      if (answer.status === 429 && !(Number(answer.headers['retry-after']) > 0)) retryAfter = false;
-      return answer;
-    });
-    const verdict = judge(settings.authLimit, counted);
+    const found = await limited(context, authRoute(name), settings.authLimit, () =>
+      client.api(change ? 'PUT' : 'POST', path, { body: {}, cookie: change ? context.cookie : undefined }),
+    );
+    const verdict = judged(judge, settings.authLimit, found, authRoute(name));
     example ??= verdict.detail;
     if (!verdict.passed) failed.push(`${name} (${verdict.detail})`);
   }
-  const passed = failed.length === 0 && retryAfter;
   const detail = failed.length ? failed.join('; ') : `${authRoutes.length} routes, limit ${settings.authLimit}, each: ${example}`;
-  return { passed, detail: retryAfter ? detail : `${detail}; a 429 without Retry-After` };
+  return { passed: failed.length === 0, detail };
 }
 
 export async function linkLimit(context, judge) {
   const { client, settings } = context;
-  let retryAfter = true;
-  const counted = await limited(context, `${api}/links`, settings.linkLimit, async () => {
-    const answer = await client.createLink(context.cookie, {});
-    if (answer.status === 429 && !(Number(answer.headers['retry-after']) > 0)) retryAfter = false;
-    return answer;
-  });
-  const verdict = judge(settings.linkLimit, counted);
-  return { passed: verdict.passed && retryAfter, detail: retryAfter ? verdict.detail : `${verdict.detail}; a 429 without Retry-After` };
+  const route = `${api}/links`;
+  const found = await limited(context, route, settings.linkLimit, () => client.createLink(context.cookie, {}));
+  return judged(judge, settings.linkLimit, found, route);
 }
 
 // sharedLimits checks, from empty counters, that the instances share them.

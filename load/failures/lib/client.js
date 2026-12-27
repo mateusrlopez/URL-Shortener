@@ -116,27 +116,37 @@ export class Client {
   }
 
   // many sends count requests, at most width at a time.
+  // It ends only when every worker has, also after an error, so that none goes
+  // on while the environment is restored.
   async many(count, width, one) {
     const answers = [];
     let next = 0;
+    let failed = false;
     const worker = async () => {
-      while (next < count) {
-        this.environment.check();
-        const i = next++;
-        answers[i] = await one(i);
+      try {
+        while (next < count && !failed) {
+          this.environment.check();
+          const i = next++;
+          answers[i] = await one(i);
+        }
+      } catch (error) {
+        failed = true;
+        throw error;
       }
     };
-    await Promise.all(Array.from({ length: Math.min(width, count) }, worker));
+    const ended = await Promise.allSettled(Array.from({ length: Math.min(width, count) }, worker));
+    const error = ended.find((worker) => worker.status === 'rejected');
+    if (error) throw error.reason;
     return answers;
   }
 
   // steady sends the requests of kinds one after the other in each of its
   // workers, with a pause, until stop.
-  steady(kinds, { workersEach = 2, pauseMs = 30 } = {}) {
+  steady(kinds, { workers: more = {}, workersEach = 2, pauseMs = 30 } = {}) {
     const answers = [];
     let running = true;
     const workers = Object.entries(kinds).flatMap(([kind, one]) =>
-      Array.from({ length: workersEach }, async () => {
+      Array.from({ length: more[kind] ?? workersEach }, async () => {
         while (running && !this.environment.interrupted) {
           answers.push({ kind, ...(await one()) });
           await new Promise((resolve) => setTimeout(resolve, pauseMs));

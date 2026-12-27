@@ -4,7 +4,7 @@
 import { statuses } from '../lib/client.js';
 import { instances } from '../lib/environment.js';
 import { attempts, lossBound, Unmet } from '../lib/judge.js';
-import { isRedirect, newLink, normal, serving, signIn, stored, visit, waitStored } from './common.js';
+import { isRedirect, newLink, normal, serving, settledEvents, signIn, stored, visit } from './common.js';
 
 export default async function instance(context) {
   await context.environment.forgetLimits();
@@ -27,14 +27,23 @@ async function underLoad(context, verb, name) {
   const link = await newLink(context);
   const phase = `instance-${verb}`;
   const referrer = client.referrer(phase);
-  const headers = { Referer: referrer };
-  const stream = client.steady({
-    get: () => client.redirect(link.path, { headers }),
-    head: () => client.redirect(link.path, { method: 'HEAD', headers }),
-    read: () => client.api('GET', '/account', { cookie }),
-    list: () => client.api('GET', '/links', { cookie }),
-    post: () => post(context),
-  });
+  let sent = 0;
+  const since = new Date().toISOString();
+  const stream = client.steady(
+    {
+      // Each GET has a mark of its own, to find its event.
+      get: () => {
+        const mark = `${referrer}${sent++}`;
+        return client.redirect(link.path, { headers: { Referer: mark } }).then((answer) => ({ mark, ...answer }));
+      },
+      head: () => client.redirect(link.path, { method: 'HEAD', headers: { Referer: referrer } }),
+      read: () => client.api('GET', '/account', { cookie }),
+      list: () => client.api('GET', '/links', { cookie }),
+      post: () => post(context),
+    },
+    // Enough GETs that the lost instance holds events at any moment.
+    { workers: { get: 8 } },
+  );
   let downAt;
   const started = performance.now();
   try {
@@ -67,19 +76,16 @@ async function underLoad(context, verb, name) {
     `${of('read', 'list').length} GET, ${reads.length} failed; ${posts.length} POST, ${lost502} got 502, ${wrong} another error`,
   );
 
-  // The events the other instance holds are published within 100 ms, and what
-  // the lost one had taken from the stream is taken over after the claim time.
-  const emptied = await environment.waitFor(async () => (await environment.redisState('XLEN', 'events')) === '0', settings.claimAfterMs + 20_000, 500);
-  const redirected = of('get').filter((a) => a.status === 302).length;
-  const found = await stored(context, phase);
-  const lost = redirected - found;
-  const bound = verb === 'stop' ? 0 : lossBound(redirected / seconds, instances.length, settings.batchWaitMs, 300);
-  // A GET that the lost instance answered to nobody and the other one served
-  // again has two events: one visit, sent once more.
+  const answered = of('get').filter((a) => a.status === 302).map((a) => a.mark);
+  const found = await settledEvents(context, phase, answered);
+  // What NGINX sent to both instances may have an event from each.
+  const resent = (await lines(context, since)).filter((l) => l.server === 's.localhost' && l.method === 'GET' && attempts(l.upstream_connect_time).sent > 1).length;
+  const perSecond = answered.length / seconds;
+  const bound = verb === 'stop' ? 0 : lossBound(perSecond, instances.length, settings.batchWaitMs, 300);
   context.report(
     `instance.${verb}.metrics`,
-    emptied !== null && redirected > 100 && lost >= 0 && lost <= bound,
-    `${redirected} redirects, ${found} events stored, ${lost} lost, at most ${bound} allowed${emptied ? '' : ', stream never empty'}`,
+    found.settled && answered.length > 100 && found.lost <= bound && found.extra <= resent,
+    `${answered.length} redirects (${perSecond.toFixed(0)}/s, ${(stream.answers.length / seconds).toFixed(0)} requests/s in all), ${found.stored} events stored, ${found.lost} visits lost, at most ${bound} allowed, ${found.extra} extra events for ${resent} GETs sent twice${found.settled ? '' : ', still arriving'}`,
   );
 
   await environment.start(name);
@@ -191,39 +197,44 @@ async function inFlight(context) {
 // secondPass takes an instance out of DNS while requests are stuck on it, as
 // happens when one dies and does not answer. NGINX is then left with one server
 // in the group and no retry, and only the second pass reaches the other one.
+// Each domain has its own.
 //
-// NGINX reads the name again every 2 s, as long as it waits for an answer on
-// s.localhost, so an attempt may miss: the requests then take the usual retry.
-// The experiment is repeated until both a GET and a HEAD took the second pass.
-// A request that fails, in any attempt, fails the check: without the second
-// pass the stuck ones get 502.
+// NGINX reads the name again every 2 s. On app.localhost a request waits 10 s,
+// so one attempt is enough. On s.localhost it waits 2 s, so an attempt may
+// miss: its requests then take the usual retry, and the experiment is repeated
+// until both a GET and a HEAD took the second pass. A request that fails, in
+// any attempt, fails the check: without the second pass the stuck ones get 502.
 async function secondPass(context) {
   const attemptsAllowed = 8;
-  const passed = { GET: 0, HEAD: 0 };
+  const passed = { GET: 0, HEAD: 0, app: 0 };
   const seen = [];
+  const seenApp = [];
   const wrong = [];
   let lost = 0;
   let tried = 0;
-  while (tried < attemptsAllowed && !wrong.length && !(passed.GET && passed.HEAD)) {
+  while (tried < attemptsAllowed && !wrong.length && !(passed.GET && passed.HEAD && passed.app)) {
     tried++;
     const found = await unlisted(context);
-    passed.GET += found.passes('GET');
-    passed.HEAD += found.passes('HEAD');
+    passed.GET += found.passes('s.localhost', 'GET');
+    passed.HEAD += found.passes('s.localhost', 'HEAD');
+    passed.app += found.passes('app.localhost', 'GET');
     for (const answer of found.visits) {
       seen.push(answer);
       const good = answer.method === 'GET' ? isRedirect(answer, found.link) : answer.status === 302;
       if (!good) wrong.push(`${answer.method} ${answer.status}`);
     }
+    seenApp.push(...found.reads);
+    wrong.push(...found.reads.filter((a) => a.status !== 200).map((a) => `GET on app.localhost ${a.status}`));
     // Go answers 405 to a POST of /healthz.
     lost += found.posts.filter((a) => a.status === 502).length;
     wrong.push(...found.posts.filter((a) => a.status !== 405 && a.status !== 502).map((a) => `POST ${a.status}`));
-    if (found.passes('POST')) wrong.push('a POST took the second pass');
+    if (found.passes('s.localhost', 'POST')) wrong.push('a POST took the second pass');
     if (sentTwice(found.log)) wrong.push('a POST was sent twice');
   }
   context.report(
     'instance.secondpass',
-    wrong.length === 0 && passed.GET > 0 && passed.HEAD > 0 && lost > 0,
-    `GET and HEAD ${statuses(seen)}, ${passed.GET} GET and ${passed.HEAD} HEAD took the second pass, in ${tried} attempts; ${lost} POST got 502${wrong.length ? `; wrong: ${[...new Set(wrong)].join(', ')}` : ''}`,
+    wrong.length === 0 && passed.GET > 0 && passed.HEAD > 0 && passed.app > 0 && lost > 0,
+    `s.localhost: GET and HEAD ${statuses(seen)}, ${passed.GET} GET and ${passed.HEAD} HEAD took the second pass; app.localhost: GET ${statuses(seenApp)}, ${passed.app} took it; ${tried} attempts; ${lost} POST got 502${wrong.length ? `; wrong: ${[...new Set(wrong)].join(', ')}` : ''}`,
   );
 }
 
@@ -231,33 +242,48 @@ async function secondPass(context) {
 // stays there, and then disconnected from the network, which takes it out of
 // DNS.
 async function unlisted(context) {
-  const { environment, client } = context;
+  const { environment, client, cookie } = context;
   if (!(await serving(context))) throw new Unmet('the instances do not serve');
   const link = await newLink(context);
   const since = new Date().toISOString();
   const send = (method) => client.redirect(method === 'POST' ? '/healthz' : link.path, { method, timeout: 30_000 }).then((a) => ({ method, ...a }));
   const requests = [];
+  const reads = [];
   await environment.pause('app-1');
   // Sent from before the instance leaves DNS, and late enough that the name is
   // read again while the first ones still wait.
-  const cut = new Promise((resolve) => setTimeout(resolve, 1500)).then(() => environment.disconnect('app-1'));
-  // Caught here as well, so that a failure waits for the await below.
-  cut.catch(() => {});
-  for (let i = 0; i < 25; i++) {
-    requests.push(send('GET'), send('HEAD'), send('POST'));
-    await environment.sleep(100);
+  let cut;
+  const timer = setTimeout(() => {
+    cut = environment.disconnect('app-1');
+    // Caught here as well, so that a failure waits for the await below.
+    cut.catch(() => {});
+  }, 1500);
+  try {
+    for (let i = 0; i < 25; i++) {
+      requests.push(send('GET'), send('HEAD'), send('POST'));
+      reads.push(client.api('GET', '/account', { cookie, timeout: 30_000 }));
+      await environment.sleep(100);
+    }
+  } finally {
+    // The disconnection never outlives this: not yet begun, it never does, and
+    // begun, it ends before the environment is restored.
+    clearTimeout(timer);
+    await cut?.catch(() => {});
   }
+  if (!cut) throw new Error('app-1 was not disconnected in time');
   await cut;
   const answers = await Promise.all(requests);
+  const read = await Promise.all(reads);
   const log = await lines(context, since);
   await environment.reconnect('app-1');
   await environment.unpause('app-1');
   return {
     link,
     log,
+    reads: read,
     visits: answers.filter((a) => a.method !== 'POST'),
     posts: answers.filter((a) => a.method === 'POST'),
-    passes: (method) => log.filter((l) => l.server === 's.localhost' && l.method === method && attempts(l.upstream_connect_time).secondPass).length,
+    passes: (server, method) => log.filter((l) => l.server === server && l.method === method && attempts(l.upstream_connect_time).secondPass).length,
   };
 }
 

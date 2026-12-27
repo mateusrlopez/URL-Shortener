@@ -79,16 +79,17 @@ async function excess(context) {
     await release();
   }
   const refused = await environment.counted(before, 'redirect_reads_refused_total');
-  const total = refused.reduce((a, b) => a + b, 0);
+  const received = await environment.counted(before, 'http_requests_total', { route: '/{key}' });
   // A read that was made waits for the lock until the 500 ms of its pool.
   const atOnce = answers.filter((a) => a.status === 503 && a.ms < 400).length;
   const slowest = Math.max(...answers.map((a) => a.ms));
   const after = await client.redirect(`/${unknownKey()}`);
   context.report(
     'cache.redirect.excess',
-    calm.every((a) => a.status === 404) && answers.every((a) => a.status === 503) && refused.every((n) => n > 0) &&
-      // No instance made more reads than its limit.
-      total >= count - 2 * settings.readLimit && atOnce >= total && slowest < 2000 && after.status === 404,
-    `${count} reads at once of a locked table: ${statuses(answers)}; refused ${refused.join(' and ')}, ${atOnce} answered within 400 ms, slowest ${slowest.toFixed(0)} ms`,
+    calm.every((a) => a.status === 404) && answers.every((a) => a.status === 503) &&
+      // Each instance made exactly as many reads as it may, and refused the rest.
+      refused.every((n, i) => n > 0 && received[i] - n === settings.readLimit) &&
+      atOnce >= refused[0] + refused[1] && slowest < 2000 && after.status === 404,
+    `${count} reads at once of a locked table: ${statuses(answers)}; of ${received.join(' and ')} received, refused ${refused.join(' and ')}, ${atOnce} answered within 400 ms, slowest ${slowest.toFixed(0)} ms`,
   );
 }
