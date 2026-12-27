@@ -68,6 +68,67 @@ make load SCENARIOS=realistic,single RATE=1000 WARMUP=5 DURATION=20 VUS=100
 
 A report of such a run says it is not a baseline and goes to `results/dev/`, which Git ignores. So does a run on a dirty tree, on battery at the start or after any window, or with a problem. Untracked reports of earlier runs in `results/` do not make the tree dirty.
 
+## Short run with events already stored
+
+The long stall of the [known limit](#known-limit) came with millions of events stored. This procedure starts from them, so that one run takes about 10 minutes and every run starts from the same state. It was made to compare settings of PostgreSQL, and it is not the acceptance test.
+
+```sh
+docker compose -f deploy/compose.yaml down --volumes   # deletes the data of this project
+make up
+make seed
+node load/fill.js            # stores the events
+node load/fill.js save       # stops the environment and copies the database
+
+# For each run:
+node load/fill.js restore    # stops the environment and puts the copy back
+make up
+# Wait for the machine to settle.
+SCENARIOS=realistic node load/run.js
+```
+
+The report goes to `results/dev/`, as that of any [shorter run](#shorter-runs).
+
+| What `fill.js` leaves | Why |
+|---|---|
+| 4,950,000 events of the seeded links, in the partition of today | What one full run stores |
+| The links of a third by the Zipf draw, a third to one link, a third in turn, in this order | As the three scenarios store them |
+| The last 450,000 stored after the vacuum of the table | With the [former settings](#seeing-the-stall-again), a large autovacuum of the events becomes due during the measured window, as in the second run of a sequence |
+| `link_totals` added in the statement that stores the events | It agrees with them, as the server keeps it |
+| A checkpoint, then a clean stop | No run starts with dirty pages or with a checkpoint under way. The statistics that autovacuum decides with are kept |
+
+`ROWS` and `BACKLOG` change the two numbers. The events carry dates of today in UTC, so a state whose events are of another day cannot be restored: fill again. The copy is in the volume `<project>_postgres-saved`, which `down --volumes` does not remove: `docker volume rm` does.
+
+`save` and `restore` work only on the data volume that Compose made, so after `down --volumes` run `make up` before `restore`. A volume made by anything else would be left by the next `down --volumes`, with its events: both commands stop and say how to delete it.
+
+### What it shows with the present settings
+
+The `BACKLOG` was chosen for the former settings of PostgreSQL. With the present ones it brings no large vacuum into the window: the 450,000 rows are more than the threshold of 200,000, so they are vacuumed as soon as the restored environment starts (2.5 s in the measurements). Wait for that before the run. In the window there is then a vacuum of the events each minute, of 0.4 s at most. So the procedure now shows that the redirect holds with small vacuums, not how it takes a large one.
+
+The two runs that showed this restored a state saved with the former settings. A state filled with the present ones, where autovacuum can reach the backlog during the fill, was not tried.
+
+### Seeing the stall again
+
+The former values come from a Compose file of your own, outside the repository:
+
+```yaml
+services:
+  postgres:
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "autovacuum_vacuum_insert_threshold=1000", "-c", "autovacuum_vacuum_insert_scale_factor=0.2"]
+```
+
+Follow the procedure above with two changes. Before the fill, after `make up`, apply the file: the fill must run with these values too, as with the present ones autovacuum takes the backlog before it is saved. After `restore`, **do not run `make up`**: start directly with the file, so that PostgreSQL never runs with the present values over the backlog. The images are already built by then.
+
+```sh
+docker compose -f deploy/compose.yaml -f <file> up --detach --wait
+```
+
+Use `node load/run.js`, not `make load`, which would bring the present values back. Before the run, check the values with `SHOW shared_buffers` and the other two, and that the backlog is still there: this must give 450,000 for the partition of today.
+
+```sh
+docker compose -f deploy/compose.yaml exec -T postgres psql -U shortener -d shortener -c \
+  "SELECT relname, n_ins_since_vacuum FROM pg_stat_user_tables WHERE relname LIKE 'access_events_%' AND n_live_tup > 0"
+```
+
 ## One run at a time
 
 A run holds `/tmp/load-<project>.lock` from start to end. A run that was killed leaves it, and may leave its k6 container generating load. The next run then stops and says which command removes each.
@@ -111,9 +172,9 @@ A full run writes `results/<date and time>-<commit>.md`, for people, and `.json`
 
 ## Known limit
 
-**The target of AC-LOD-01 and AC-LOD-02 is not met in three consecutive runs** on the reference machine. In [the plan](../docs/plan.md), slice 25 takes over the stall, and slice 72 the three runs.
+**The target of AC-LOD-01 and AC-LOD-02 has not been met in three consecutive full runs** on the reference machine. Slice 25 took over the long stall and changed three settings of PostgreSQL. The three runs were not tried since: they are the work of slice 72, in [the plan](../docs/plan.md).
 
-### What fails
+### What failed in slice 24
 
 Three attempts, each with full runs on one commit and one set of volumes, seeded once. The first run of each passed. The second missed the limit of failures in the realistic scenario, and the third was not run. All reports are in `results/`.
 
@@ -125,67 +186,69 @@ Three attempts, each with full runs on one commit and one set of volumes, seeded
 
 p99 of the realistic scenario stayed below 20 ms in every run, and every `302` was stored. No repetition, which cannot fail the run, had 0.153% to 0.285% of failures in every run of the three attempts.
 
-### Where the long stalls come
-
-They come back at about the same second of the sequence, counted from the date of the report:
-
-| Scenario and run | Second |
-|---|---|
-| No repetition, run 1 | 936 to 939 |
-| Realistic, run 2 (the one that fails) | 129, 128 and 134 in the attempts, 158 in the diagnosis run |
-| No repetition, run 2 | about 793 (all three attempts) |
-
-So they seem to follow the volume stored, or the time since the start.
-
 ### From the stall to the failures
 
 Calls to `redis-cache` time out (50 ms), 10 failures in a row open the circuit breaker, every lookup then goes to PostgreSQL through 10 connections, and the limit of 100 concurrent reads answers the excess with `503`. Meanwhile the 500 virtual users of k6 stay busy, so requests are not started. Both kinds count as failures.
 
-### What the data shows around them
+### The long stall (slice 25)
 
-**Diagnosis run** (`f050e87`, its reports not committed, PostgreSQL logging autovacuum, checkpoints and lock waits, samples once a second). Run 1 passed, and the realistic scenario of run 2 had 0.121% of failures.
+With the [short run](#short-run-with-events-already-stored), the stall came in all five runs with the former settings, and in neither of the two with the present ones. Each run is 30 s of warm-up and 5 min of the realistic scenario, from the same saved state, in the order below. The reports are not committed.
 
-- Each of the three expensive autovacuums of `access_events` (3.5 to 4.7 s, 7,000 to 14,000 pages read, 56 to 86 MB of WAL) was followed 9 to 22 s later by a burst of `503`: 74, 329 and 283, which is 686 of the 779 of the run. The eight cheap ones (under 0.5 s) had none. The expensive ones come once the table is much larger than `shared_buffers` (128 MB), triggered by the rows inserted.
-- At the bursts the compression workers of btrfs were busy, CPU pressure went to 52 to 79%. `redis-state` logged `Slow command off-CPU (starvation)` at the three bursts, but also many times away from them. `redis-cache`, whose timeouts start the chain, logged it three times in the run: 11 s before the second burst, at the third, and once with no burst. The machine was already at about 4.5 cores and 98 to 100 °C.
-- Not the cause by themselves: a checkpoint (9 started, most without a burst), the rewrite of the append-only file of `redis-state`, lock waits, pauses of the Go garbage collector, and the container logs, which were not compressed.
+| Settings | Runs | `503` | Not started | Failures, limit 0.1% | p99 ms |
+|---|---|---|---|---|---|
+| Former: insert threshold 1,000, scale factor 0.2, `shared_buffers` 128 MB | 1st, 2nd, 5th, 8th, 10th | 361, 1, 170, 174, 361 | 804, 1,819, 1,048, 918, 2,192 | 0.078, 0.121, 0.081, 0.073, 0.170% | 11.9 to 15.6 |
+| Insert threshold 200,000 and scale factor 0 alone | 3rd | 38 | 207 | 0.016% | 14.5 |
+| `shared_buffers` 1 GB alone | 4th | 62 | 439 | 0.033% | 11.8 |
+| `autovacuum_vacuum_cost_delay` 20 ms | 6th | 94 | 403 | 0.033% | 18.0 |
+| `max_wal_size` 4 GB, `checkpoint_timeout` 15 min | 7th | 261 | 1,892 | 0.144% | 13.2 |
+| **Present:** insert threshold 200,000, scale factor 0, `shared_buffers` 1 GB | 9th, 11th | 0, 0 | 0, 122 | 0.000, 0.008% | 11.2, 10.2 |
 
-**Last run** (`4d05976`, the burst at second 134). Dirty memory reached 230 MB, was flushed at 114 MB/s and CPU pressure went from about 20% to 67%. A time checkpoint (`checkpoint_timeout` 300 s, `max_wal_size` 1 GB) started 0.1 s before. Autovacuum was not logged in this run.
+- **The cause is not proven.** All 14 groups of `503` began 2 to 31 s after an autovacuum of the events ended. With the present settings the vacuums in the window read no page from outside `shared_buffers`, and there was no group.
+- A checkpoint is not needed for the stall: it came with none in the window (7th run). It may still add to it.
+- What makes the processes wait after such a vacuum was not tested. The writeback of what it dirtied, compressed by btrfs, is the likely step, but writebacks as large happen many times in a run with no `503`.
+- The settings tried alone and not adopted had one run each, so their differences from one another are within what equal runs gave.
 
-### Tried
+**How far this goes:**
+
+- Two runs of 5 minutes, up to 6.6 million rows. Nothing was seen beyond that.
+- The realistic scenario only: not the single link, not no repetition, not `make load`.
+- With 200,000 as the threshold, alone or together, the rows not yet vacuumed at the start were vacuumed **before the window**, and in the runs with the former settings they were not. So part of the gain could come from that. Against it: the former settings also stalled after their second vacuum, which had nothing to do with those rows.
+- The three present values were measured only together.
+
+**For the three runs of slice 72:** to tie a stall to a vacuum or a checkpoint, give PostgreSQL the logging settings too, by a Compose file of your own, outside the repository. A `command` replaces the whole one, so it repeats the present values:
+
+```yaml
+services:
+  postgres:
+    command: ["postgres", "-c", "shared_buffers=1GB", "-c", "autovacuum_vacuum_insert_threshold=200000", "-c", "autovacuum_vacuum_insert_scale_factor=0", "-c", "log_autovacuum_min_duration=0", "-c", "log_checkpoints=on", "-c", "log_lock_waits=on"]
+```
+
+`make load` brings the environment up without that file, so apply it after `make up` and run `node load/run.js`.
+
+### Tried for the short stalls (slice 24)
 
 | Change | Result |
 |---|---|
 | Non-blocking container logs (`mode: non-blocking`, 16 MB), one run | Stalled every 31 s as before (149 `503`, 168 not started). No log line lost. Not adopted |
-| Compression off for the logs | The 31 s rhythm went away. Adopted, see [above](#compression-of-the-container-logs). Longer stalls remain |
-| Compression off for the volumes (`btrfs property set /var/lib/docker/volumes compression none`), in the runs of `4d05976` | No sign of effect: run 1 wrote 8.40 GB against 8.32 GB in run 1 of the diagnosis run, and run 2 still failed. Either it did not reach the files of the volumes or it changes little of what is written. Not part of the procedure, but [maybe still set](#the-setting-of-the-volumes) |
+| Compression off for the logs | The 31 s rhythm went away. Adopted, see [above](#compression-of-the-container-logs) |
+| Compression off for the volumes, in the runs of `4d05976` | No sign of effect: run 1 wrote 8.40 GB against 8.32 GB with compression, and run 2 still failed. Not part of the procedure, see [below](#the-setting-of-the-volumes) |
 | Breaker failures 1000, two runs of 5 min | No `503` and no opening, 0.039% and 0.026% of failures, all not started |
 | Read limit 1000, two runs of 5 min | No `503`, 0.015% and 0.018% of failures. The breaker still opened |
 | Breaker pause 100 ms, two runs of 5 min | 0.003% and 0.079% of failures: no clear gain |
 
-The three values of the breaker and of the read limit were measured at `7dffd35`, with the logs compressed, where the present values gave 0.024% to 0.058%. None was tried on a full sequence of two runs, so their effect on the long stalls is unknown. All three stay as they were.
+The three values of the breaker and of the read limit were measured at `7dffd35`, with the logs compressed, where the present values gave 0.024% to 0.058%. None was tried on a full sequence of two runs, or with the present settings of PostgreSQL, so their effect on the long stall is unknown. All three stay as they were.
 
 #### The setting of the volumes
 
-It is not part of the procedure, but it **may still be on** in the reference machine. Check it before measuring. To read it:
+Turning compression off for the volumes (`/var/lib/docker/volumes`) is **not part of the procedure**, and on the reference machine it is off: it was undone on 2026-12-26, so the data of the volumes is compressed again. The setting of the [container logs](#compression-of-the-container-logs) is on. The runs of slice 25 were made that way. To read the setting of the volumes:
 
 ```sh
 sudo btrfs property get /var/lib/docker/volumes compression
 ```
 
-To undo it:
+### Not proven, not tried
 
-```sh
-sudo btrfs property set /var/lib/docker/volumes compression ""
-```
-
-Undoing it affects only files created from then on, so create the volumes again, as the baseline procedure does.
-
-### Not proven
-
-- The mechanism of either stall, and that compression is what takes the CPU: 43 of 46 large flushes of the diagnosis run had no `503`.
-- That autovacuum causes the long stalls. Three of three is a strong match in one run, not an experiment that changed it.
-- 93 `503` of the diagnosis run fall at no large flush and are unexplained.
-
-### Not tried
-
-The autovacuum, checkpoint and memory settings of PostgreSQL (`shared_buffers` among them), a cooler or faster machine, and two values changed together. To see a stall again, run the full sequence twice on the same volumes, with `log_autovacuum_min_duration=0`, `log_checkpoints=on` and `log_lock_waits=on` given to PostgreSQL by a Compose file outside the repository.
+- The mechanism of either stall, and that compression is what takes the CPU.
+- The present settings from a state with no rows left to vacuum, against the former ones.
+- `shared_buffers` between 128 MB and 1 GB, other thresholds, `wal_compression`, the `*_flush_after` settings, a cooler or faster machine.
+- The autovacuum that freezes old rows, and crash recovery with the present settings.
