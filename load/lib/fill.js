@@ -78,3 +78,112 @@ ON CONFLICT (link_id) DO UPDATE SET
 
 // today is the UTC day of a time, as the file of a saved state holds it.
 export const today = (now) => new Date(now).toISOString().slice(0, 10);
+
+const seedSql = `SELECT count(*) FROM links WHERE destination LIKE '${prefix}%'`;
+const storedSql = `
+SELECT format('%s: %s rows, %s, %s inserted since the last vacuum', relname, n_live_tup,
+  pg_size_pretty(pg_total_relation_size(relid)), n_ins_since_vacuum)
+FROM pg_stat_user_tables WHERE relname LIKE 'access_events_%' AND n_live_tup > 0`;
+
+// fill stores the events in a seeded environment. query runs one statement and
+// gives its output.
+export function fill({ query, say }, { rows, backlog }, now) {
+  if (query(seedSql) !== String(linkCount)) {
+    throw new Error('the environment is not seeded: run `make up` and `make seed` first');
+  }
+  if (query('SELECT EXISTS (SELECT FROM access_events)') !== 'f') {
+    throw new Error('access_events is not empty: start from new volumes');
+  }
+  const at = timing(now, rows);
+  const store = (from, to) => {
+    for (const [first, next] of chunks(from, to)) {
+      query(insertSql({ from: first, to: next, rows, ...at }));
+      say(`${next} of ${rows} events stored`);
+    }
+  };
+  store(0, rows - backlog);
+  query('VACUUM (ANALYZE) access_events');
+  say('vacuumed');
+  store(rows - backlog, rows);
+  // As autovacuum would have by then, and nothing else: the backlog stays.
+  query('ANALYZE access_events');
+  query('VACUUM (ANALYZE) link_totals');
+  // Else the autovacuum of the seeded links would come in the run.
+  query('VACUUM (ANALYZE) links');
+  query('CHECKPOINT');
+  const counted = query('SELECT count(*) FROM access_events');
+  const totals = query('SELECT sum(total) FROM link_totals');
+  if (counted !== String(rows) || totals !== String(rows)) {
+    throw new Error(`${counted} events and ${totals} in the totals, not ${rows}`);
+  }
+  say(query(storedSql));
+}
+
+// The file of a saved copy that says which day its events are of. It is there
+// only when the copy is whole.
+export const dayFile = 'fill-day';
+
+const daysSql = `
+SELECT (min(occurred_at) AT TIME ZONE 'UTC')::date, (max(occurred_at) AT TIME ZONE 'UTC')::date
+FROM access_events`;
+
+// eventsDay takes the output of daysSql.
+export function eventsDay(output) {
+  const [first, last] = output.split('|');
+  if (!first) throw new Error('there are no events to save: fill first');
+  if (first !== last) throw new Error(`the events are of ${first} to ${last}, not of one day: fill again`);
+  return first;
+}
+
+// requireDataVolume stops unless the volume of the database is one that Compose
+// made. `docker run` makes a missing volume without the labels of Compose, and
+// `down --volumes` then leaves it, with its data. labels is null when there is
+// no volume.
+export function requireDataVolume(name, labels) {
+  if (labels === null) {
+    throw new Error(`there is no volume ${name}: run \`make up\` first`);
+  }
+  if (!labels['com.docker.compose.project']) {
+    throw new Error(
+      `the volume ${name} was not made by Compose, so \`down --volumes\` leaves it: stop the environment with ` +
+        `\`docker compose -f deploy/compose.yaml down\`, delete it and its data with \`docker volume rm ${name}\`, then \`make up\``,
+    );
+  }
+}
+
+// saveScript copies the database. Nothing is changed unless there is one to
+// copy, and the day is written only after all of it.
+export const saveScript = (day, data = '/data', saved = '/saved') =>
+  `if [ -z "$(find ${data} -maxdepth 3 -name PG_VERSION)" ]; then ` +
+  `echo 'fill: no database to copy, the earlier copy is kept' >&2; exit 1; fi && ` +
+  `rm -f ${saved}/${dayFile} ${data}/${dayFile} && find ${saved} -mindepth 1 -delete && ` +
+  `cp -a ${data}/. ${saved}/ && sync && echo ${day} > ${saved}/${dayFile} && sync`;
+
+export const dayScript = (saved = '/saved') => `cat ${saved}/${dayFile} 2>/dev/null || true`;
+
+export const restoreScript = (data = '/data', saved = '/saved') =>
+  `find ${data} -mindepth 1 -delete && cp -a ${saved}/. ${data}/ && rm ${data}/${dayFile} && sync`;
+
+// save copies the database of a filled environment. io runs what needs Docker.
+export function save(io) {
+  requireDataVolume(io.volume, io.labels());
+  const day = eventsDay(io.query(daysSql));
+  // A clean stop writes everything out, and keeps the statistics that
+  // autovacuum decides with.
+  io.down();
+  io.createSaved();
+  io.run(saveScript(day));
+}
+
+// restore puts the copy back over the database.
+export function restore(io, now) {
+  // First, so that nothing makes the volume when there is none.
+  requireDataVolume(io.volume, io.labels());
+  io.down();
+  const day = io.run(dayScript()).trim();
+  if (!day) throw new Error('there is no whole copy to restore: fill and save again');
+  if (day !== today(now)) {
+    throw new Error(`the saved events are of ${day}, and the load writes to today: fill again`);
+  }
+  io.run(restoreScript());
+}

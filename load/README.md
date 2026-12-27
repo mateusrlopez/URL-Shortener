@@ -96,7 +96,9 @@ The report goes to `results/dev/`, as that of any [shorter run](#shorter-runs).
 | `link_totals` added in the statement that stores the events | It agrees with them, as the server keeps it |
 | A checkpoint, then a clean stop | No run starts with dirty pages or with a checkpoint under way. The statistics that autovacuum decides with are kept |
 
-`ROWS` and `BACKLOG` change the two numbers. The events carry dates of today in UTC, so a state saved on another day cannot be restored: fill again. The copy is in the volume `<project>_postgres-saved`, which `down --volumes` does not remove: `docker volume rm` does.
+`ROWS` and `BACKLOG` change the two numbers. The events carry dates of today in UTC, so a state whose events are of another day cannot be restored: fill again. The copy is in the volume `<project>_postgres-saved`, which `down --volumes` does not remove: `docker volume rm` does.
+
+`save` and `restore` work only on the data volume that Compose made, so after `down --volumes` run `make up` before `restore`. A volume made by anything else would be left by the next `down --volumes`, with its events: both commands stop and say how to delete it.
 
 ### What it shows with the present settings
 
@@ -114,7 +116,18 @@ services:
     command: ["postgres", "-c", "shared_buffers=128MB", "-c", "autovacuum_vacuum_insert_threshold=1000", "-c", "autovacuum_vacuum_insert_scale_factor=0.2"]
 ```
 
-Follow the procedure above, and after **every** `make up`, the first one included, apply it with `docker compose -f deploy/compose.yaml -f <file> up --detach --wait`. The fill must run with these values too: with the present ones, autovacuum takes the backlog before it is saved. Use `node load/run.js`, not `make load`, which would bring the present values back. To check: `SHOW shared_buffers` and the other two, in `psql`.
+Follow the procedure above with two changes. Before the fill, after `make up`, apply the file: the fill must run with these values too, as with the present ones autovacuum takes the backlog before it is saved. After `restore`, **do not run `make up`**: start directly with the file, so that PostgreSQL never runs with the present values over the backlog. The images are already built by then.
+
+```sh
+docker compose -f deploy/compose.yaml -f <file> up --detach --wait
+```
+
+Use `node load/run.js`, not `make load`, which would bring the present values back. Before the run, check the values with `SHOW shared_buffers` and the other two, and that the backlog is still there: this must give 450,000 for the partition of today.
+
+```sh
+docker compose -f deploy/compose.yaml exec -T postgres psql -U shortener -d shortener -c \
+  "SELECT relname, n_ins_since_vacuum FROM pg_stat_user_tables WHERE relname LIKE 'access_events_%' AND n_live_tup > 0"
+```
 
 ## One run at a time
 
@@ -190,17 +203,27 @@ With the [short run](#short-run-with-events-already-stored), the stall came in a
 | `max_wal_size` 4 GB, `checkpoint_timeout` 15 min | 7th | 261 | 1,892 | 0.144% | 13.2 |
 | **Present:** insert threshold 200,000, scale factor 0, `shared_buffers` 1 GB | 9th, 11th | 0, 0 | 0, 122 | 0.000, 0.008% | 11.2, 10.2 |
 
-- **The cause is not proven.** All 14 groups of `503` began 2 to 31 s after an autovacuum of the events ended. With the present settings the vacuums in the window read no page from disk, and there was no group.
+- **The cause is not proven.** All 14 groups of `503` began 2 to 31 s after an autovacuum of the events ended. With the present settings the vacuums in the window read no page from outside `shared_buffers`, and there was no group.
 - A checkpoint is not needed for the stall: it came with none in the window (7th run). It may still add to it.
 - What makes the processes wait after such a vacuum was not tested. The writeback of what it dirtied, compressed by btrfs, is the likely step, but writebacks as large happen many times in a run with no `503`.
 - The settings tried alone and not adopted had one run each, so their differences from one another are within what equal runs gave.
 
 **How far this goes:**
 
-- Two runs of 5 minutes, up to 6.65 million rows. Nothing was seen beyond that.
+- Two runs of 5 minutes, up to 6.6 million rows. Nothing was seen beyond that.
 - The realistic scenario only: not the single link, not no repetition, not `make load`.
 - With 200,000 as the threshold, alone or together, the rows not yet vacuumed at the start were vacuumed **before the window**, and in the runs with the former settings they were not. So part of the gain could come from that. Against it: the former settings also stalled after their second vacuum, which had nothing to do with those rows.
 - The three present values were measured only together.
+
+**For the three runs of slice 72:** to tie a stall to a vacuum or a checkpoint, give PostgreSQL the logging settings too, by a Compose file of your own, outside the repository. A `command` replaces the whole one, so it repeats the present values:
+
+```yaml
+services:
+  postgres:
+    command: ["postgres", "-c", "shared_buffers=1GB", "-c", "autovacuum_vacuum_insert_threshold=200000", "-c", "autovacuum_vacuum_insert_scale_factor=0", "-c", "log_autovacuum_min_duration=0", "-c", "log_checkpoints=on", "-c", "log_lock_waits=on"]
+```
+
+`make load` brings the environment up without that file, so apply it after `make up` and run `node load/run.js`.
 
 ### Tried for the short stalls (slice 24)
 
