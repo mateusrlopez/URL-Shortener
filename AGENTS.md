@@ -30,7 +30,7 @@ Every decision that needs Mateus is asked one at a time, whatever its subject:
 
 ## Commands
 
-`make check`, `make test`, `make up`, `make down`, `make generate`, `make seed`, `make e2e` and `make load` are available.
+`make check`, `make test`, `make up`, `make down`, `make generate`, `make seed`, `make e2e`, `make load` and `make failures` are available.
 
 | Command | Purpose | Slice |
 |---|---|---|
@@ -41,6 +41,7 @@ Every decision that needs Mateus is asked one at a time, whatever its subject:
 | `make seed` | Fill the running environment with 100,000 links | 10 |
 | `make e2e` | End-to-end tests, against the environment of `make up` | 60 |
 | `make load` | Load test. Run alone, never in CI | 11 |
+| `make failures` | Failure tests: stops each component of the environment in turn. Never in CI | 71 |
 
 ## Conventions
 

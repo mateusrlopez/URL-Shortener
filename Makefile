@@ -13,7 +13,7 @@ SQLC := go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 # installed packages are out of date.
 WEB_DEPS := web/node_modules/.package-lock.json
 
-.PHONY: check fmt-check lint build test load-test up seed load down generate web-lint web-typecheck web-build web-test e2e
+.PHONY: check fmt-check lint build test load-test up seed load failures down generate web-lint web-typecheck web-build web-test e2e
 
 # The targets of check are safe to run at the same time, with make -j. generate
 # must not run with them: it removes the generated code before writing it again.
@@ -75,16 +75,22 @@ up:
 seed:
 	$(COMPOSE) exec -T app-1 /usr/local/bin/seed
 
-# The checks of the load script's own logic. They need no environment and no
-# installed package.
+# The checks of the logic of the load and failure scripts. They need no
+# environment and no installed package.
 load-test:
-	node --test "load/lib/*.test.js"
+	node --test "load/lib/*.test.js" "load/failures/**/*.test.js"
 
 # Load test against the seeded environment, see load/README.md. The environment
 # is brought up to date first, so that the images match the tree. Run it alone,
 # never in CI.
 load: up load-test
 	@node load/run.js
+
+# Stops each component of the environment in turn and checks the failure table,
+# see load/failures/README.md. Brought up to date first, as for load, so that
+# what is confirmed is the code of the tree. Never in CI.
+failures: up load-test
+	@node load/failures/run.js
 
 # End-to-end tests against the environment of `make up`, on its NGINX_PORT and
 # MAILPIT_PORT. Not part of check. The browser is installed once with
