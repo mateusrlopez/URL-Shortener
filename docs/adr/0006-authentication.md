@@ -34,3 +34,9 @@ The system has password accounts, several instances, and an SPA on the same doma
 ## When to revisit
 
 If immediate revocation becomes necessary.
+
+## Measured
+
+One Argon2id computation took 21 to 24 ms and 19 MiB on the reference machine ([PR 23](https://github.com/mateusrlopez/URL-Shortener/pull/23)). Nothing was measured about sessions.
+
+**When to revisit:** not reached: no requirement asks for immediate revocation.

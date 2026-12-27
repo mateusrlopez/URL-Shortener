@@ -29,3 +29,9 @@ A destination is stored once, never changes, and is sent byte for byte in `Locat
 ## When to revisit
 
 If another way of writing a host reaches a blocked domain.
+
+## Measured
+
+Nothing was measured.
+
+**When to revisit:** not observed: no other way of writing a host was recorded as reaching a blocked domain.

@@ -26,3 +26,11 @@ A single Go binary with the modules `identity`, `links`, `redirect` and `metrics
 ## When to revisit
 
 If measurements show the dashboard or consumers hurting the redirect's p99. The boundaries allow `redirect` to be extracted without rewriting the other modules.
+
+## Measured
+
+- In the nine [full runs](../../load/results/) with events, the consumers ran in the same processes as the redirect. p99 of the realistic scenario was 7.7 to 17.0 ms, under the 20 ms of the target, and every `302` was stored.
+- What the consumers add to p99 was not isolated. In one run of slice 22, outside the load test, on a shared machine and before the review correction, while a full stream of 100,000 events was drained, redirect p99 was 23.5 ms, against 22.9 ms before ([PR 41](https://github.com/mateusrlopez/URL-Shortener/pull/41)).
+- The dashboard is in no load run. In slice 51, with several dashboard requests at once and 20 redirects/s, every redirect got `302`, median under 5 ms, worst 40 ms ([PR 64](https://github.com/mateusrlopez/URL-Shortener/pull/64)).
+
+**When to revisit:** not shown for the consumers. For the dashboard, not seen at 20 redirects/s, and not measured at the target rate.

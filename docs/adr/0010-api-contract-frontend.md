@@ -31,3 +31,9 @@ Agents will work on the server and the interface in parallel. In the previous ve
 ## When to revisit
 
 If maintaining the contract costs more than the mismatches it prevents.
+
+## Measured
+
+Nothing was measured about the cost of the contract or the mismatches it prevented. The build of the web app at slice 62 had a main chunk of 676.89 kB (201.53 gzip), 29.35 kB of CSS and a chart chunk of 394.84 kB (115.39 gzip), loaded only when there is a chart ([PR 68](https://github.com/mateusrlopez/URL-Shortener/pull/68)).
+
+**When to revisit:** not assessed.

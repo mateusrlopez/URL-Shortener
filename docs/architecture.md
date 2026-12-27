@@ -242,7 +242,7 @@ Set in `deploy/compose.yaml`, on top of the defaults of PostgreSQL. `fsync`, `fu
 | `autovacuum_vacuum_insert_scale_factor` | 0 | 0.2 | The interval no longer grows with the table, nor does the work of one vacuum | As above |
 | `shared_buffers` | 1 GB | 128 MB | The pages that a vacuum of the events reads are still in `shared_buffers` | Up to about 900 MB more memory. A checkpoint wrote about six times as many pages in the measurements, and after a crash there may be more to redo, within `max_wal_size` |
 
-With the three, a stall of the redirect that came with millions of events stored did not come ([load/README.md](../load/README.md#known-limit)). They were **measured only together**: the first two alone, and the third alone, still stalled, in one run each. **The cause is not proven**, and the evidence is two runs of 5 minutes of the realistic scenario, up to 6.6 million rows.
+With the three, a stall of the redirect that came with millions of events stored did not come ([load/README.md](../load/README.md#known-limit)). They were **measured only together**: the first two alone, and the third alone, still stalled, in one run each. **The cause is not proven.** The evidence is two runs of 5 minutes of the realistic scenario and three consecutive full runs on 2026-12-27, which ended with about 14.85 million events stored.
 
 ## Failure behavior
 

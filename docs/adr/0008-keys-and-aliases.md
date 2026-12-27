@@ -35,3 +35,9 @@ The previous version converted Snowflake IDs to base62 using `float64`. The lost
 ## When to revisit
 
 If the cooldown proves inconvenient, the first option is an earlier release for the same owner.
+
+## Measured
+
+Nothing was measured.
+
+**When to revisit:** not observed: there are no users.

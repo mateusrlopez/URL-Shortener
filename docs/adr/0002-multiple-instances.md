@@ -31,3 +31,10 @@ Shared state uses **two Redis instances**, because their needs are opposite:
 ## When to revisit
 
 If container overhead prevents the load test from running on the reference machine.
+
+## Measured
+
+- In the [realistic scenario](../../load/README.md#state-of-the-target) of the three runs of 2026-12-27, each instance took half of the requests, and the machine used 4.3 to 4.4 of its 8 threads on average: k6 1.2, the two instances about 1.0 together, the Docker daemon and shims 0.5.
+- The [failure tests](../../load/failures/README.md) confirmed the shared limits and the loss of one instance.
+
+**When to revisit:** not reached: the load test runs on the reference machine and met its target.

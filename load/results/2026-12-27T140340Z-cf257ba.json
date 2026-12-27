@@ -1,0 +1,591 @@
+{
+  "baseline": true,
+  "invalid": [],
+  "notBaseline": [],
+  "date": "2026-12-27T14:03:40Z",
+  "commit": {
+    "sha": "cf257ba440d2fcfc74f24de3357dbdc3ca594d00",
+    "dirty": false
+  },
+  "machine": {
+    "cpu": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+    "cores": 4,
+    "threads": 8,
+    "memoryGiB": 15.361095428466797,
+    "kernel": "6.18.71-2-lts",
+    "pluggedIn": true,
+    "governor": "powersave",
+    "platformProfile": "balanced",
+    "loadAverage": 1.39
+  },
+  "parameters": {
+    "rate": 5000,
+    "warmupSeconds": 30,
+    "durationSeconds": 300,
+    "virtualUsers": 500,
+    "links": 100000,
+    "sampleSeconds": 5,
+    "k6": "2.4.0"
+  },
+  "metrics": {
+    "missing": {
+      "app-1": [],
+      "app-2": []
+    },
+    "hiddenByNginx": true
+  },
+  "scenarios": {
+    "realistic": {
+      "scheduled": 1500000,
+      "started": 1500001,
+      "notStarted": 0,
+      "failed": 0,
+      "redirected": 1500001,
+      "redirectsPerSecond": 5000.003333333333,
+      "requestsPerSecond": 5000.003333333333,
+      "failureRate": 0,
+      "latencyMs": {
+        "p50": 0.32870900000000003,
+        "p95": 2.769148,
+        "p99": 8.740625,
+        "max": 118.813571
+      },
+      "cacheHitRate": 0.6773622150918566,
+      "drops": {
+        "buffer": 0,
+        "stream": 0,
+        "consumer": 0
+      },
+      "errors": {},
+      "serverLatencyMs": {
+        "p50": 0.27000910110070037,
+        "p99": 3.8305410691003896
+      },
+      "cpuSeconds": {
+        "nginx": 118.65846199999999,
+        "app-1": 147.14257499999985,
+        "app-2": 147.77680099999998,
+        "postgres": 113.95561099999998,
+        "redis-cache": 40.047506,
+        "redis-state": 32.565845000000024,
+        "mailpit": 3.438077,
+        "k6": 364.991486,
+        "Docker daemon and shims": 158.61000000000013
+      },
+      "machineCpuSeconds": 1324.25,
+      "intervalSeconds": 302.18479859,
+      "instances": [
+        {
+          "name": "app-1",
+          "requests": 750005,
+          "cache": {
+            "hits": 507658,
+            "misses": 242347,
+            "errors": 0,
+            "writeFailures": 0
+          },
+          "protection": {
+            "breaker": {
+              "open": 0,
+              "halfOpen": 0,
+              "closed": 0
+            },
+            "readsRefused": 0
+          },
+          "cpuSeconds": 144.21000000000004,
+          "pools": {
+            "events": {
+              "max": 4,
+              "inUseMean": 0.25,
+              "inUsePeak": 1,
+              "samples": 60,
+              "acquires": 1978,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.3333333333333333,
+              "inUsePeak": 3,
+              "samples": 60,
+              "acquires": 242343,
+              "waited": 67,
+              "givenUp": 0,
+              "waitSeconds": 0.03649420300000017
+            }
+          }
+        },
+        {
+          "name": "app-2",
+          "requests": 749996,
+          "cache": {
+            "hits": 508386,
+            "misses": 241610,
+            "errors": 0,
+            "writeFailures": 0
+          },
+          "protection": {
+            "breaker": {
+              "open": 0,
+              "halfOpen": 0,
+              "closed": 0
+            },
+            "readsRefused": 0
+          },
+          "cpuSeconds": 144.83000000000004,
+          "pools": {
+            "events": {
+              "max": 4,
+              "inUseMean": 0.11666666666666667,
+              "inUsePeak": 1,
+              "samples": 60,
+              "acquires": 1988,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.21666666666666667,
+              "inUsePeak": 2,
+              "samples": 60,
+              "acquires": 241605,
+              "waited": 25,
+              "givenUp": 0,
+              "waitSeconds": 0.030438891999999385
+            }
+          }
+        }
+      ],
+      "events": {
+        "received": 1500001,
+        "stored": 1500001,
+        "difference": 0,
+        "share": 0,
+        "counters": {
+          "stored": 1500001,
+          "duplicates": 0,
+          "drops": {
+            "buffer": 0,
+            "stream": 0,
+            "consumer": 0
+          },
+          "reasons": {
+            "buffer/closed": 0,
+            "buffer/full": 0,
+            "buffer/shutdown": 0,
+            "consumer/failed": 0,
+            "consumer/malformed": 0,
+            "consumer/no_partition": 0,
+            "stream/failed": 0,
+            "stream/full": 0
+          }
+        },
+        "peakPending": 3085,
+        "drain": {
+          "empty": true,
+          "seconds": 1.0841368099999964,
+          "stream": 0,
+          "buffered": 0
+        },
+        "warmupDrain": {
+          "empty": true,
+          "seconds": 0.7035843290000011,
+          "stream": 0,
+          "buffered": 0
+        }
+      },
+      "targetMisses": [],
+      "problems": []
+    },
+    "single": {
+      "scheduled": 1500000,
+      "started": 1499971,
+      "notStarted": 30,
+      "failed": 0,
+      "redirected": 1499971,
+      "redirectsPerSecond": 4999.903333333334,
+      "requestsPerSecond": 4999.903333333334,
+      "failureRate": 0.000019999986666675557,
+      "latencyMs": {
+        "p50": 0.209162,
+        "p95": 1.091364,
+        "p99": 4.524483400000001,
+        "max": 87.662851
+      },
+      "cacheHitRate": 0.9998953313097386,
+      "drops": {
+        "buffer": 0,
+        "stream": 0,
+        "consumer": 0
+      },
+      "errors": {},
+      "serverLatencyMs": {
+        "p50": 0.25466902234407335,
+        "p99": 1.0189892556490978
+      },
+      "cpuSeconds": {
+        "nginx": 106.08680400000003,
+        "app-1": 107.94449800000007,
+        "app-2": 107.50646000000006,
+        "postgres": 43.45057099999997,
+        "redis-cache": 27.43456900000001,
+        "redis-state": 29.21103099999999,
+        "mailpit": 3.246692000000003,
+        "k6": 317.360772,
+        "Docker daemon and shims": 146.49
+      },
+      "machineCpuSeconds": 1039.789999999999,
+      "intervalSeconds": 302.020465269,
+      "instances": [
+        {
+          "name": "app-1",
+          "requests": 749985,
+          "cache": {
+            "hits": 749918,
+            "misses": 67,
+            "errors": 0,
+            "writeFailures": 0
+          },
+          "protection": {
+            "breaker": {
+              "open": 0,
+              "halfOpen": 0,
+              "closed": 0
+            },
+            "readsRefused": 0
+          },
+          "cpuSeconds": 105.11999999999989,
+          "pools": {
+            "events": {
+              "max": 4,
+              "inUseMean": 0.05,
+              "inUsePeak": 1,
+              "samples": 60,
+              "acquires": 2002,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 44,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            }
+          }
+        },
+        {
+          "name": "app-2",
+          "requests": 749986,
+          "cache": {
+            "hits": 749896,
+            "misses": 90,
+            "errors": 0,
+            "writeFailures": 0
+          },
+          "protection": {
+            "breaker": {
+              "open": 0,
+              "halfOpen": 0,
+              "closed": 0
+            },
+            "readsRefused": 0
+          },
+          "cpuSeconds": 104.69000000000005,
+          "pools": {
+            "events": {
+              "max": 4,
+              "inUseMean": 0.1,
+              "inUsePeak": 1,
+              "samples": 60,
+              "acquires": 1898,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 56,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            }
+          }
+        }
+      ],
+      "events": {
+        "received": 1499971,
+        "stored": 1499971,
+        "difference": 0,
+        "share": 0,
+        "counters": {
+          "stored": 1499971,
+          "duplicates": 0,
+          "drops": {
+            "buffer": 0,
+            "stream": 0,
+            "consumer": 0
+          },
+          "reasons": {
+            "buffer/closed": 0,
+            "buffer/full": 0,
+            "buffer/shutdown": 0,
+            "consumer/failed": 0,
+            "consumer/malformed": 0,
+            "consumer/no_partition": 0,
+            "stream/failed": 0,
+            "stream/full": 0
+          }
+        },
+        "peakPending": 2576,
+        "drain": {
+          "empty": true,
+          "seconds": 1.051562779000029,
+          "stream": 0,
+          "buffered": 0
+        },
+        "warmupDrain": {
+          "empty": true,
+          "seconds": 0.7084023419999866,
+          "stream": 0,
+          "buffered": 0
+        }
+      },
+      "problems": []
+    },
+    "norepeat": {
+      "scheduled": 1500000,
+      "started": 1500000,
+      "notStarted": 0,
+      "failed": 12,
+      "redirected": 1499988,
+      "redirectsPerSecond": 4999.96,
+      "requestsPerSecond": 5000,
+      "failureRate": 0.000008,
+      "latencyMs": {
+        "p50": 0.531297,
+        "p95": 6.892558300000003,
+        "p99": 19.89445836,
+        "max": 163.314212
+      },
+      "cacheHitRate": 0,
+      "drops": {
+        "buffer": 0,
+        "stream": 0,
+        "consumer": 0
+      },
+      "errors": {
+        "status_503": 12
+      },
+      "serverLatencyMs": {
+        "p50": 0.33716805804685285,
+        "p99": 10.47602131438721
+      },
+      "cpuSeconds": {
+        "nginx": 127.39423899999997,
+        "app-1": 213.39596499999993,
+        "app-2": 212.6095620000001,
+        "postgres": 205.50668599999995,
+        "redis-cache": 57.595258,
+        "redis-state": 35.96401000000003,
+        "mailpit": 3.7045320000000004,
+        "k6": 361.994042,
+        "Docker daemon and shims": 156.31000000000017
+      },
+      "machineCpuSeconds": 1624.6100000000006,
+      "intervalSeconds": 302.11239807800007,
+      "instances": [
+        {
+          "name": "app-1",
+          "requests": 750006,
+          "cache": {
+            "hits": 0,
+            "misses": 750006,
+            "errors": 0,
+            "writeFailures": 0
+          },
+          "protection": {
+            "breaker": {
+              "open": 0,
+              "halfOpen": 0,
+              "closed": 0
+            },
+            "readsRefused": 0
+          },
+          "cpuSeconds": 210.1500000000001,
+          "pools": {
+            "events": {
+              "max": 4,
+              "inUseMean": 0.18333333333333332,
+              "inUsePeak": 1,
+              "samples": 60,
+              "acquires": 1962,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 1.6,
+              "inUsePeak": 10,
+              "samples": 60,
+              "acquires": 750006,
+              "waited": 8656,
+              "givenUp": 0,
+              "waitSeconds": 14.031384217000003
+            }
+          }
+        },
+        {
+          "name": "app-2",
+          "requests": 749994,
+          "cache": {
+            "hits": 0,
+            "misses": 749992,
+            "errors": 2,
+            "writeFailures": 0
+          },
+          "protection": {
+            "breaker": {
+              "open": 0,
+              "halfOpen": 0,
+              "closed": 0
+            },
+            "readsRefused": 12
+          },
+          "cpuSeconds": 209.39999999999986,
+          "pools": {
+            "events": {
+              "max": 4,
+              "inUseMean": 0.26666666666666666,
+              "inUsePeak": 1,
+              "samples": 60,
+              "acquires": 1946,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "management": {
+              "max": 10,
+              "inUseMean": 0,
+              "inUsePeak": 0,
+              "samples": 60,
+              "acquires": 0,
+              "waited": 0,
+              "givenUp": 0,
+              "waitSeconds": 0
+            },
+            "redirect": {
+              "max": 10,
+              "inUseMean": 0.9833333333333333,
+              "inUsePeak": 5,
+              "samples": 60,
+              "acquires": 749982,
+              "waited": 8798,
+              "givenUp": 0,
+              "waitSeconds": 19.472024542
+            }
+          }
+        }
+      ],
+      "events": {
+        "received": 1499988,
+        "stored": 1499988,
+        "difference": 0,
+        "share": 0,
+        "counters": {
+          "stored": 1499988,
+          "duplicates": 0,
+          "drops": {
+            "buffer": 0,
+            "stream": 0,
+            "consumer": 0
+          },
+          "reasons": {
+            "buffer/closed": 0,
+            "buffer/full": 0,
+            "buffer/shutdown": 0,
+            "consumer/failed": 0,
+            "consumer/malformed": 0,
+            "consumer/no_partition": 0,
+            "stream/failed": 0,
+            "stream/full": 0
+          }
+        },
+        "peakPending": 3245,
+        "drain": {
+          "empty": true,
+          "seconds": 1.0690637979999884,
+          "stream": 0,
+          "buffered": 0
+        },
+        "warmupDrain": {
+          "empty": true,
+          "seconds": 0.700250313000055,
+          "stream": 0,
+          "buffered": 0
+        }
+      },
+      "problems": []
+    }
+  }
+}
