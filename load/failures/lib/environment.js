@@ -19,6 +19,8 @@ export class Interrupted extends Error {}
 
 export class Environment {
   interrupted = false;
+  // While restoring, a signal does not cut anything short.
+  restoring = false;
   ids = {};
   standIns = [];
 
@@ -30,7 +32,7 @@ export class Environment {
   }
 
   check() {
-    if (this.interrupted) throw new Interrupted('interrupted');
+    if (this.interrupted && !this.restoring) throw new Interrupted('interrupted');
   }
 
   async sleep(ms) {
@@ -76,6 +78,7 @@ export class Environment {
     for (const service of services) {
       const { status, health } = await this.state(service);
       if (status !== 'running' || health !== 'healthy') found.push(`${service} is ${status === 'running' ? health : status}`);
+      else if (!(await this.onNetwork(service))) found.push(`${service} is off the network`);
     }
     return found;
   }
@@ -96,6 +99,8 @@ export class Environment {
       breakerFailures: Number(value('REDIS_CACHE_BREAKER_FAILURES')),
       breakerPauseMs: duration(value('REDIS_CACHE_BREAKER_PAUSE')),
       claimAfterMs: duration(value('EVENT_CONSUMER_CLAIM_AFTER')),
+      publishTimeoutMs: duration(value('REDIS_STATE_TIMEOUT')),
+      consumerBatchWaitMs: duration(value('EVENT_CONSUMER_BATCH_WAIT')),
       batchWaitMs: duration(value('EVENT_BATCH_WAIT')),
     };
   }
@@ -120,10 +125,14 @@ export class Environment {
     await this.docker(['network', 'disconnect', this.network, this.ids[service]]);
   }
 
+  async onNetwork(service) {
+    const networks = JSON.parse(await this.docker(['inspect', '-f', '{{json .NetworkSettings.Networks}}', this.ids[service]]));
+    return Boolean(networks[this.network]);
+  }
+
   // reconnect does nothing for a container that is on the network.
   async reconnect(service) {
-    const networks = JSON.parse(await this.docker(['inspect', '-f', '{{json .NetworkSettings.Networks}}', this.ids[service]]));
-    if (!networks[this.network]) await this.docker(['network', 'connect', '--alias', service, this.network, this.ids[service]]);
+    if (!(await this.onNetwork(service))) await this.docker(['network', 'connect', '--alias', service, this.network, this.ids[service]]);
   }
 
   async start(service, limitMs = 90_000) {
@@ -182,16 +191,19 @@ export class Environment {
   // itself after seconds at the latest, whatever becomes of this process.
   async lockTable(table, mode, seconds) {
     const done = this.sql(`SET application_name = '${lockName}'; BEGIN; LOCK TABLE ${table} IN ${mode} MODE; SELECT pg_sleep(${seconds}); ROLLBACK;`).catch(() => {});
+    const release = async () => {
+      await this.sql(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = '${lockName}'`);
+      await done;
+    };
     const granted = await this.waitFor(
       async () =>
         (await this.sql(`SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.application_name = '${lockName}' AND l.granted AND l.relation = '${table}'::regclass`)) !== '0',
       10_000,
       100,
-    );
-    const release = async () => {
-      await this.sql(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = '${lockName}'`);
-      await done;
-    };
+    ).catch(async (error) => {
+      await release();
+      throw error;
+    });
     if (!granted) {
       await release();
       throw new Error(`no lock on ${table} within 10 s`);
@@ -218,11 +230,19 @@ export class Environment {
     return this.docker(['logs', '--since', since, this.ids[service]]);
   }
 
-  // restore leaves every component running and no lock or stand-in behind,
-  // whatever the run was doing. It returns what it could not put back.
+  // restore leaves every component running and on the network, and no lock or
+  // stand-in behind, whatever the run was doing. It returns what it could not
+  // put back.
   async restore() {
-    const interrupted = this.interrupted;
-    this.interrupted = false;
+    this.restoring = true;
+    try {
+      return await this.putBack();
+    } finally {
+      this.restoring = false;
+    }
+  }
+
+  async putBack() {
     const problems = [];
     const attempt = async (what, action) => {
       try {
@@ -249,7 +269,11 @@ export class Environment {
     for (const service of services) {
       if (!(await this.healthy(service).catch(() => false))) problems.push(`${service} is not healthy`);
     }
-    this.interrupted ||= interrupted;
+    // The health check of an instance asks itself, so it says nothing about the
+    // network.
+    for (const service of services) {
+      if (!(await this.onNetwork(service).catch(() => false))) problems.push(`${service} is off the network`);
+    }
     return problems;
   }
 

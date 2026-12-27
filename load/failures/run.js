@@ -70,6 +70,7 @@ async function main() {
   try {
     await prepare(context);
     for (const name of chosen) {
+      environment.check();
       say(`${name}, after ${((performance.now() - began) / 1000).toFixed(0)} s`);
       try {
         await run[name](context);
