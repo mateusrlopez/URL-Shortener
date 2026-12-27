@@ -26,7 +26,8 @@ export async function prepare(context) {
   const account = client.newAccount();
   const signed = await client.signUp(account);
   const tokens = signed.status === 202 ? await client.verifications(account.email, 1) : null;
-  if (!tokens || (await client.verify(tokens[0])).status !== 204) throw new Error('an account could not be created and verified');
+  const verified = tokens ? (await client.verify(tokens[0])).status : null;
+  if (verified !== 204) throw new Error(`an account could not be created and verified: sign-up ${signed.status}, ${tokens ? `verification ${verified}` : 'no email'}`);
   context.account = account;
   await signIn(context);
   context.link = await newLink(context);
