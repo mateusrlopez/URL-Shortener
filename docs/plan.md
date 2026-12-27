@@ -301,12 +301,13 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Owns: `web/e2e/`
   - Criteria: AC-WEB-01, AC-WEB-02, AC-WEB-04, AC-EVT-04
   - Verify: runs in CI against the full environment.
-- [ ] **71 · Failure tests**
+- [x] **71 · Failure tests**
   - Goal: one script that stops each component in turn and checks the failure table.
   - Depends on: 25, 34, 70
   - Owns: `load/failures/`
   - Criteria: AC-OPS-01 to AC-OPS-06
   - Verify: every row of the [failure table](architecture.md#failure-behavior) is confirmed.
+  - Result: every cell was confirmed, 45 of 45 checks in three consecutive runs of 139 to 168 s. Under load, no event was lost with an instance stopped, and 1 to 3 with one killed. The cap of 100,000 pending events was not reached. See [Failure tests](../load/failures/README.md).
 - [ ] **72 · Final load and README**
   - Goal: repeat the acceptance test on the finished system, write the README, and record what the measurements say about each ADR.
   - Depends on: 71
