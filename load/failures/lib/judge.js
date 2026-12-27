@@ -2,6 +2,10 @@
 
 import { checks, columns, table } from './catalogue.js';
 
+// Unmet is an answer of the system that a scenario cannot go on without: its
+// checks that did not run fail, and the script did not break.
+export class Unmet extends Error {}
+
 // Results records what the run found. A check may be reported more than once,
 // and one failure is enough to fail it.
 export class Results {

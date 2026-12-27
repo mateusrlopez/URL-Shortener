@@ -3,7 +3,7 @@
 
 import { statuses } from '../lib/client.js';
 import { instances } from '../lib/environment.js';
-import { attempts, lossBound } from '../lib/judge.js';
+import { attempts, lossBound, Unmet } from '../lib/judge.js';
 import { isRedirect, newLink, normal, serving, signIn, stored, visit, waitStored } from './common.js';
 
 export default async function instance(context) {
@@ -92,10 +92,10 @@ async function underLoad(context, verb, name) {
 // consumers waits.
 async function published(context) {
   const { environment, settings } = context;
-  if (!(await serving(context))) throw new Error('the instances do not serve');
+  if (!(await serving(context))) throw new Unmet('the instances do not serve');
   const link = await newLink(context);
   // Only the events of this check may be in the stream.
-  if (!(await environment.waitFor(async () => (await environment.redisState('XLEN', 'events')) === '0', 20_000))) throw new Error('events are still pending');
+  if (!(await environment.waitFor(async () => (await environment.redisState('XLEN', 'events')) === '0', 20_000))) throw new Unmet('events are still pending');
   const release = await environment.lockTable('access_events', 'SHARE', 8);
   let holders = 0;
   let redirected = 0;
@@ -127,7 +127,7 @@ async function published(context) {
     `${holders} consumers held events at the kill; ${found} of ${redirected} stored, total of the link ${total}, stream empty ${emptied ? `after ${(emptied.ms / 1000).toFixed(1)} s` : 'never'}`,
   );
   await environment.start('app-1');
-  if (!(await serving(context))) throw new Error('app-1 does not serve again');
+  if (!(await serving(context))) throw new Unmet('app-1 does not serve again');
 }
 
 // lines reads what NGINX logged since then.
@@ -156,7 +156,7 @@ const sentTwice = (log) => log.filter((l) => l.method === 'POST' && attempts(l.u
 
 async function inFlight(context) {
   const { environment } = context;
-  if (!(await serving(context))) throw new Error('the instances do not serve');
+  if (!(await serving(context))) throw new Unmet('the instances do not serve');
   const link = await newLink(context);
   const since = new Date().toISOString();
   await environment.pause('app-1');
@@ -185,7 +185,7 @@ async function inFlight(context) {
     `GET ${statuses(reads)}; POST ${statuses(posts)}, ${sentTwice(log)} sent twice`,
   );
   await environment.start('app-1');
-  if (!(await serving(context))) throw new Error('app-1 does not serve again');
+  if (!(await serving(context))) throw new Unmet('app-1 does not serve again');
 }
 
 // secondPass takes an instance out of DNS while requests are stuck on it, as
@@ -232,7 +232,7 @@ async function secondPass(context) {
 // DNS.
 async function unlisted(context) {
   const { environment, client } = context;
-  if (!(await serving(context))) throw new Error('the instances do not serve');
+  if (!(await serving(context))) throw new Unmet('the instances do not serve');
   const link = await newLink(context);
   const since = new Date().toISOString();
   const send = (method) => client.redirect(method === 'POST' ? '/healthz' : link.path, { method, timeout: 30_000 }).then((a) => ({ method, ...a }));
@@ -282,7 +282,7 @@ async function domains(context) {
       }, limitMs, 50);
     };
     for (const [domain, path] of [['app.localhost', '/api/echo'], ['s.localhost', '/echo']]) {
-      if (!(await both(domain, path, 30_000))) throw new Error(`${domain} does not reach both stand-ins`);
+      if (!(await both(domain, path, 30_000))) throw new Unmet(`${domain} does not reach both stand-ins`);
     }
     const cases = [
       ['app.localhost', '/api/slow', 's.localhost', '/echo'],

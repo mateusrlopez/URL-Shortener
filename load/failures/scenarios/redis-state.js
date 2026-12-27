@@ -2,7 +2,7 @@
 // and each instance limits requests in its own memory.
 
 import { instances } from '../lib/environment.js';
-import { accounting, limitPerInstance } from '../lib/judge.js';
+import { accounting, limitPerInstance, Unmet } from '../lib/judge.js';
 import { authLimits, linkLimit, normal, redirects, serving, sharedLimits, stored, visit, waitStored } from './common.js';
 
 export default async function redisState(context) {
@@ -12,7 +12,7 @@ export default async function redisState(context) {
     await environment.stop(name);
     await environment.start(name);
   }
-  if (!(await serving(context))) throw new Error('the instances do not serve after a restart');
+  if (!(await serving(context))) throw new Unmet('the instances do not serve after a restart');
   await environment.forgetLimits();
   await environment.stop('redis-state');
   const down = await environment.scrapes();

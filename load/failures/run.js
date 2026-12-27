@@ -9,7 +9,7 @@ import { acquire, lockFile } from '../lib/lock.js';
 import { checks, scenarios } from './lib/catalogue.js';
 import { Client } from './lib/client.js';
 import { Environment, Interrupted } from './lib/environment.js';
-import { line, render, Results } from './lib/judge.js';
+import { line, render, Results, Unmet } from './lib/judge.js';
 import baseline from './scenarios/baseline.js';
 import { prepare } from './scenarios/common.js';
 import instance from './scenarios/instance.js';
@@ -75,8 +75,12 @@ async function main() {
         await run[name](context);
       } catch (error) {
         if (error instanceof Interrupted) throw error;
-        results.broken = true;
-        console.error(`failures: ${name} broke: ${describe(error)}`);
+        if (error instanceof Unmet) {
+          console.error(`failures: ${name} stopped: ${error.message}`);
+        } else {
+          results.broken = true;
+          console.error(`failures: ${name} broke: ${describe(error)}`);
+        }
       }
       const problems = await environment.restore();
       if (problems.length) throw new Error(`the environment was not restored: ${problems.join(', ')}`);

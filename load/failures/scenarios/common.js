@@ -3,7 +3,7 @@
 
 import { statuses } from '../lib/client.js';
 import { instances } from '../lib/environment.js';
-import { limitShared } from '../lib/judge.js';
+import { limitShared, Unmet } from '../lib/judge.js';
 
 // The API routes as the counters name them.
 const api = 'app.localhost/api/v1';
@@ -14,7 +14,7 @@ const authRoutes = ['signup', 'verify-email', 'resend-verification', 'login', 'p
 
 export async function newLink(context, extra = {}) {
   const created = await context.client.createLink(context.cookie, { destination, ...extra });
-  if (created.status !== 201) throw new Error(`a link could not be created: ${created.status}`);
+  if (created.status !== 201) throw new Unmet(`a link could not be created: ${created.status}`);
   const link = JSON.parse(created.body);
   return { id: link.id, path: link.alias ? `/a/${link.alias}` : `/${link.key}`, destination };
 }
@@ -36,24 +36,24 @@ async function reached(context) {
 // prepare creates the account and the links that the failures are checked with.
 export async function prepare(context) {
   const { client, environment } = context;
-  if (!(await reached(context))) throw new Error('NGINX does not reach both instances');
+  if (!(await reached(context))) throw new Unmet('NGINX does not reach both instances');
   await environment.forgetLimits();
   const account = client.newAccount();
   const signed = await client.signUp(account);
   const tokens = signed.status === 202 ? await client.verifications(account.email, 1) : null;
   const verified = tokens ? (await client.verify(tokens[0])).status : null;
-  if (verified !== 204) throw new Error(`an account could not be created and verified: sign-up ${signed.status}, ${tokens ? `verification ${verified}` : 'no email'}`);
+  if (verified !== 204) throw new Unmet(`an account could not be created and verified: sign-up ${signed.status}, ${tokens ? `verification ${verified}` : 'no email'}`);
   context.account = account;
   await signIn(context);
   context.link = await newLink(context);
   context.ended = await newLink(context);
   const ended = await client.api('POST', `/links/${context.ended.id}/deactivate`, { cookie: context.cookie });
-  if (ended.status >= 300) throw new Error(`a link could not be deactivated: ${ended.status}`);
+  if (ended.status >= 300) throw new Unmet(`a link could not be deactivated: ${ended.status}`);
 }
 
 export async function signIn(context) {
   const session = await context.client.logIn(context.account);
-  if (session.status !== 204) throw new Error(`the account of the run could not log in: ${session.status}`);
+  if (session.status !== 204) throw new Unmet(`the account of the run could not log in: ${session.status}`);
   context.cookie = session.cookie;
 }
 
