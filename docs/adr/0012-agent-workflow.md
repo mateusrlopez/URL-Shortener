@@ -31,3 +31,9 @@ Practicing agent orchestration is one of the project's goals. Only Mateus decide
 ## When to revisit
 
 At the end of each phase, looking at the review queue, merge conflicts and problems the reviewer missed.
+
+## Measured
+
+Nothing was measured: the review queue, merge conflicts and problems the reviewers missed are not recorded in the repository.
+
+**When to revisit:** open, for Mateus to judge: the ADR asks for a look at the end of each phase, and the repository holds no record of it.

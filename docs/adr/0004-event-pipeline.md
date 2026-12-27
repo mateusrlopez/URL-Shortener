@@ -34,3 +34,11 @@ A bounded in-memory buffer, batched publishing to Redis Streams, and batch consu
 ## When to revisit
 
 If consumers cannot keep up with 5,000 events/s, or if Redis Streams turns out to offer nothing the in-memory buffer would not.
+
+## Measured
+
+- In the nine [full runs](../../load/results/) with events, the consumers kept up: every `302` stored, no drop, no duplicate delivery, at most 3,471 events pending of the 100,000 of the cap, and an empty stream about 1 s after the load.
+- The [failure tests](../../load/failures/README.md) showed that events a killed instance had taken from the stream are taken over by the other and counted once. The cap was not reached.
+- The buffer writing straight to PostgreSQL was not built, so there is no comparison.
+
+**When to revisit:** not reached at 5,000 events/s. That the stream offers something the buffer would not is inferred from the takeover, not from a comparison.

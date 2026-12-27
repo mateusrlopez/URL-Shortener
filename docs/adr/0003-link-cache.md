@@ -34,3 +34,12 @@ A deactivated link must stop within 5 s, and cached links must survive short dat
 When comparing slices 11 and 12. If the Redis cache improves neither latency nor database load, an in-memory cache should be reconsidered.
 
 Compared on 2026-12-24: in the realistic scenario, Redis cut database reads by 68% and left p99 unchanged within the variation between runs. Mateus decided to keep it.
+
+## Measured
+
+- The comparison of 2026-12-24 is under "When to revisit", above. In the nine [full runs](../../load/results/) with events, the hit rate was 67.6% to 67.7% in the realistic scenario, over 99.9% with a single link and 0% with no repetition.
+- With `redis-cache` stopped, redirects went on through PostgreSQL, the excess got `503`, and caching resumed by itself ([failure tests](../../load/failures/README.md)).
+- In runs that missed the target, calls to `redis-cache` timed out, the breaker opened and the read limit answered `503` ([Known limit](../../load/README.md#known-limit)).
+- An in-memory cache was not measured.
+
+**When to revisit:** not reached: the Redis cache cut database reads.

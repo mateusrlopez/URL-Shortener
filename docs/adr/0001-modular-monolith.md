@@ -26,3 +26,10 @@ A single Go binary with the modules `identity`, `links`, `redirect` and `metrics
 ## When to revisit
 
 If measurements show the dashboard or consumers hurting the redirect's p99. The boundaries allow `redirect` to be extracted without rewriting the other modules.
+
+## Measured
+
+- In the nine [full runs](../../load/results/) with events, the consumers ran in the same processes as the redirect. p99 of the realistic scenario was 7.7 to 17.0 ms, under the 20 ms of the target, and every `302` was stored.
+- What the consumers add to p99 was not isolated, and the dashboard was never under load.
+
+**When to revisit:** not shown for the consumers, not measured for the dashboard.

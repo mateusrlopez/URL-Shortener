@@ -32,3 +32,10 @@ The dashboard shows a time series, referrers, agents and individual events. At t
 ## When to revisit
 
 Before any deployment, or if the dashboard exceeds its time limit on popular links.
+
+## Measured
+
+- Nothing was measured about the time of the dashboard on popular links.
+- About storage only: an event takes about 220 bytes with its indexes, and a full run stores about 1.1 GB ([load test](../../load/README.md#events)).
+
+**When to revisit:** there is no deployment, and the dashboard condition was not measured.

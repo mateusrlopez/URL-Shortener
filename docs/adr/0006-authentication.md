@@ -34,3 +34,9 @@ The system has password accounts, several instances, and an SPA on the same doma
 ## When to revisit
 
 If immediate revocation becomes necessary.
+
+## Measured
+
+Nothing was measured.
+
+**When to revisit:** not reached: no requirement asks for immediate revocation.

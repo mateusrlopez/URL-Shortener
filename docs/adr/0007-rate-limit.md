@@ -35,3 +35,9 @@ Login, sign-up and recovery are targets for brute force and mass email. A valid 
 ## When to revisit
 
 If the IP limit gets in the way of legitimate use, or if redirect abuse appears.
+
+## Measured
+
+Nothing was measured about how the limits affect use. The [failure tests](../../load/failures/README.md) confirmed that with `redis-state` down each instance enforces them on its own.
+
+**When to revisit:** not observed: there are no users, and redirect abuse was not measured.

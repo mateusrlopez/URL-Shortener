@@ -29,3 +29,9 @@ The system needs batch inserts without duplicates, partitions, cursor pagination
 ## When to revisit
 
 If most of a module's queries need to work around sqlc.
+
+## Measured
+
+Nothing was measured.
+
+**When to revisit:** not assessed.

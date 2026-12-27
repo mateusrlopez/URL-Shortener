@@ -31,3 +31,9 @@ Agents will work on the server and the interface in parallel. In the previous ve
 ## When to revisit
 
 If maintaining the contract costs more than the mismatches it prevents.
+
+## Measured
+
+Nothing was measured.
+
+**When to revisit:** not assessed.
