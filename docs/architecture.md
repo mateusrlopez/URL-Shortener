@@ -238,11 +238,11 @@ Set in `deploy/compose.yaml`, on top of the defaults of PostgreSQL. `fsync`, `fu
 
 | Setting † | Value | Default | Reason | Cost |
 |---|---|---|---|---|
-| `autovacuum_vacuum_insert_threshold` | 200,000 | 1,000 | With the scale factor at 0, a table is vacuumed for new rows every 200,000 of them: under load, a small vacuum of the events each minute | It applies to every table: one that only grows gets no such vacuum before 200,000 new rows, so its visibility map stays stale longer, which can make index-only scans read the table. Vacuums for updates and deletes do not change |
+| `autovacuum_vacuum_insert_threshold` | 200,000 | 1,000 | With the scale factor at 0, a table is vacuumed for new rows every 200,000 of them: under load, a small vacuum of the events each minute | It applies to every table: one that only grows gets no vacuum for new rows until it has 200,000 of them. A partition of a day with fewer events, and the last rows of any day, get none until the vacuum against wraparound (`autovacuum_freeze_max_age`, 200 million transactions). Their visibility map is not set, so index-only scans over them read the table. The effect on reads was not measured. Vacuums for updates and deletes do not change |
 | `autovacuum_vacuum_insert_scale_factor` | 0 | 0.2 | The interval no longer grows with the table, nor does the work of one vacuum | As above |
-| `shared_buffers` | 1 GB | 128 MB | The pages that a vacuum of the events reads are still in memory | Up to about 900 MB more memory. A checkpoint wrote about six times as many pages in the measurements, and after a crash there may be more to redo, within `max_wal_size` |
+| `shared_buffers` | 1 GB | 128 MB | The pages that a vacuum of the events reads are still in `shared_buffers` | Up to about 900 MB more memory. A checkpoint wrote about six times as many pages in the measurements, and after a crash there may be more to redo, within `max_wal_size` |
 
-With the three, a stall of the redirect that came with millions of events stored did not come ([load/README.md](../load/README.md#known-limit)). They were **measured only together**: the first two alone, and the third alone, still stalled, in one run each. **The cause is not proven**, and the evidence is two runs of 5 minutes of the realistic scenario, up to 6.65 million rows.
+With the three, a stall of the redirect that came with millions of events stored did not come ([load/README.md](../load/README.md#known-limit)). They were **measured only together**: the first two alone, and the third alone, still stalled, in one run each. **The cause is not proven**, and the evidence is two runs of 5 minutes of the realistic scenario, up to 6.6 million rows.
 
 ## Failure behavior
 

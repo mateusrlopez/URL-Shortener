@@ -165,7 +165,7 @@ Sequential. Can run in parallel with phase C.
   - Owns: `load/`, the settings of PostgreSQL in `deploy/compose.yaml`, their values in [architecture.md](architecture.md), and `server/internal/platform/testkit/drift_test.go`, which expects them
   - Criteria: AC-LOD-01 (partial), AC-LOD-02 (partial)
   - Verify: the stall comes with the present settings, and does not come with the ones Mateus approves, in two repetitions of the same procedure. The three consecutive runs stay in slice 72. If no setting removes it, report to Mateus instead of changing the architecture.
-  - Result: a short run with 4,950,000 events stored brought the stall in five of five runs, and with `shared_buffers` 1 GB and a small autovacuum every 200,000 new rows it did not come in two of two, of 5 minutes each and up to 6.65 million rows. The cause is not proven. See [Known limit](../load/README.md#known-limit).
+  - Result: a short run with 4,950,000 events stored brought the stall in five of five runs, and with `shared_buffers` 1 GB and a small autovacuum every 200,000 new rows it did not come in two of two, of 5 minutes each and up to 6.6 million rows. The cause is not proven. See [Known limit](../load/README.md#known-limit).
 
 ## Phase C: Identity
 

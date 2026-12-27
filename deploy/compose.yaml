@@ -153,10 +153,10 @@ services:
     # together, and the cause of the stall is not proven.
     #   autovacuum_vacuum_insert_*  a small vacuum of the events each minute,
     #                               not a large one every few minutes. They
-    #                               apply to every table, so a small one gets
-    #                               its vacuum for new rows much later.
-    #   shared_buffers              keeps the pages those vacuums read in
-    #                               memory, at the cost of up to 900 MB more.
+    #                               apply to every table: one with fewer than
+    #                               200,000 new rows gets no vacuum for them.
+    #   shared_buffers              still holds the pages those vacuums read,
+    #                               at the cost of up to 900 MB more memory.
     command:
       - postgres
       - -c
