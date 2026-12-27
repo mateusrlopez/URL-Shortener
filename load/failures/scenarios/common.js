@@ -19,9 +19,24 @@ export async function newLink(context, extra = {}) {
   return { id: link.id, path: link.alias ? `/a/${link.alias}` : `/${link.key}`, destination };
 }
 
+// reached waits until NGINX sends both domains to every instance. Just after
+// instances were recreated it may still hold their old addresses, and a POST
+// that fails there is not sent again. GETs, which need no account and no link.
+async function reached(context) {
+  const { client, environment } = context;
+  const before = await environment.scrapes();
+  return environment.waitFor(async () => {
+    await client.many(4, 1, () => client.api('GET', '/account'));
+    await client.many(4, 1, () => client.redirect('/zzzzzzz'));
+    const after = await environment.scrapes();
+    return after.every((samples, i) => samples && [`${api}/account`, '/{key}'].every((route) => grew(before[i], samples, { route })));
+  }, 30_000);
+}
+
 // prepare creates the account and the links that the failures are checked with.
 export async function prepare(context) {
   const { client, environment } = context;
+  if (!(await reached(context))) throw new Error('NGINX does not reach both instances');
   await environment.forgetLimits();
   const account = client.newAccount();
   const signed = await client.signUp(account);
