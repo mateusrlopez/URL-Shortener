@@ -311,6 +311,6 @@ Can start from the contract, using simulated responses. Merging requires the rea
 - [ ] **72 · Final load and README**
   - Goal: repeat the acceptance test on the finished system, write the README, and record what the measurements say about each ADR.
   - Depends on: 71
-  - Owns: `README.md`, `load/results/`, and the state of the target in `load/README.md`
+  - Owns: `README.md`, `load/results/`, the state of the target in `load/README.md`, and, by the decision of 2026-12-27, the "Measured" sections of the [ADRs](adr/), only those
   - Criteria: AC-LOD-01 to AC-LOD-05, AC-OPS-10
   - Verify: three consecutive approved runs, and a clean clone started by following only the README.
