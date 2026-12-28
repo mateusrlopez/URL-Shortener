@@ -20,7 +20,7 @@ flowchart LR
 
 | Component | Role |
 |---|---|
-| **NGINX** | Serves the SPA, separates the domains, balances instances and sets the client IP |
+| **NGINX** | Serves the SPA and the error pages of its own, separates the domains, balances instances and sets the client IP |
 | **Go** | Modular monolith. All instances are identical and also consume events |
 | **PostgreSQL** | Source of truth |
 | **redis-cache** | Link cache. Can lose everything. Evicts keys when memory runs out |

@@ -103,6 +103,22 @@ In the login, "Forgot your password?" is right below the password field and its 
 
 A used or expired verification email is an information notice, never says that the account is verified, and has "Already verified? Log in" under the divider, which leads to the account with a session.
 
+### Pages outside the app
+
+Whoever opens a short address that does not lead anywhere gets a page of the server, not of the app. So does whoever reaches an address that NGINX refuses. These pages have the look of "Page not found" in the app: the header, and the warning icon, the title and one sentence centered in the rest of the window, with the same colors, sizes and font.
+
+| Page | Text | When |
+|---|---|---|
+| Link not found | There is no link at this address. | Any address of the domain of the links that is not one of a link |
+| Link expired | This link has expired and no longer redirects. | AC-RED-05 |
+| Link deactivated | This link was deactivated and no longer redirects. | AC-RED-06 |
+| Temporarily unavailable | The link could not be opened. Try again in a moment. | The link could not be read, or no instance answers |
+| Page not found | There is nothing at this address. | Another domain, or an address that NGINX refuses on the domain of the app |
+
+- "URL Shortener" in the header is only text, and there is no button: who arrives is a visitor of the link, and the home page would lead them to a login.
+- They load nothing but the font, which NGINX serves on the same domain. Without it, the text shows in the font of the system.
+- Any address under `/api`, on either domain, keeps the answers of the API, which the app reads. A malformed request that NGINX refuses by itself keeps the page of NGINX.
+
 ### Words
 
 - "Link" is only a short link. What is sent to confirm an account is a "verification email", and sending it again says "Verification email sent again." Without a session, it says "If this address is waiting for verification, we sent it a new verification email.", because the address may have nothing to receive.

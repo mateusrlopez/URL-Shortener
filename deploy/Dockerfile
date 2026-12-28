@@ -45,3 +45,6 @@ FROM nginx:1.30.9-alpine3.24 AS web
 # The default pages of the base image.
 RUN rm /usr/share/nginx/html/*
 COPY --from=build-web /src/dist /usr/share/nginx/html
+# The error pages, the same files that the server embeds, and their font.
+COPY server/internal/redirect/pages /usr/share/nginx/errors
+COPY web/src/assets/fonts/figtree-variable.woff2 /usr/share/nginx/errors/figtree.woff2

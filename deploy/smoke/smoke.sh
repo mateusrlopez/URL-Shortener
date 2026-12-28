@@ -216,6 +216,9 @@ for path in /login '/login?from=smoke' /no/such/page /50x.html; do
     check "  revalidated on every load" test "$(cached)" = no-cache
 done
 
+# same_page NAME: the last body is that error page.
+same_page() { cmp -s "$tmp/body" "$smoke_dir/../../server/internal/redirect/pages/$1.html"; }
+
 echo "== Assets of the application"
 assets=$(grep -oE '/assets/[^"]+\.(js|css)' "$tmp/index")
 check "the page loads a script and a stylesheet" test "$(grep -cE '\.(js|css)$' <<<"$assets")" -ge 2
@@ -226,7 +229,8 @@ done
 for path in /assets/index-gone0000.js /assets/gone/index.css /assets/; do
     check "$path, which does not exist, is 404" test "$(request app.localhost "$path" -D "$tmp/headers")" = 404
     check "  without the application" test "$(grep -c 'id="root"' "$tmp/body")" = 0
-    check "  and not cached for long" test "$(cached)" = ''
+    check "  with the page of the design" same_page page-not-found
+    check "  and not cached" test "$(cached)" = no-store
 done
 
 echo "== The API and the other domain"
@@ -237,6 +241,19 @@ check "  answered by Go" grep -qx ok "$tmp/body"
 for host in other.localhost 127.0.0.1; do
     check "Host $host gets 404" test "$(request "$host" /healthz)" = 404
     check "  and neither page nor Go" test "$(grep -cE 'id="root"|^ok$|404 page not found' "$tmp/body")" = 0
+    check "  with the page of the design" same_page page-not-found
+done
+
+echo "== Error pages"
+for path in / /abc/def /no-such-link /metrics /_errors/expired.html; do
+    check "s.localhost$path is 404" test "$(request s.localhost "$path")" = 404
+    check "  with the page of the design" same_page not-found
+done
+check "app.localhost/metrics is 404" test "$(request app.localhost /metrics)" = 404
+check "  with the page of the design" same_page page-not-found
+for host in app.localhost s.localhost other.localhost; do
+    check "$host serves the font of the pages" test "$(request "$host" /assets/figtree.woff2 -D "$tmp/headers")" = 200
+    check "  as a font" grep -qi '^Content-Type: font/woff2' "$tmp/headers"
 done
 
 echo "== AC-OPS-06 (partial): both instances receive traffic"
@@ -404,6 +421,7 @@ done
 # With no instance at all: an upstream failure, for the log check below.
 code=$(request s.localhost /healthz)
 check "with both instances stopped the answer is 502 or 504, got $code" grep -qE '^50[24]$' <<<"$code"
+check "  with the page of the design" same_page unavailable
 stand_in "$echo_name" app-1
 for _ in $(seq 30); do
     [[ $(request app.localhost /api/echo) == 200 ]] && break

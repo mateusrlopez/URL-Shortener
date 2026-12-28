@@ -61,7 +61,7 @@ var reserved = []string{"/api", "/metrics"}
 // Register adds the routes to mux. Each one matches HEAD as well as GET.
 //
 // A path with a trailing slash or with more segments matches neither route, and
-// gets the 404 of mux. So does /a/. An empty segment, as in //x, makes mux
+// gets the page of NotFoundPage. So does /a/. An empty segment, as in //x, makes mux
 // redirect to the clean path before any route. An escaped slash stays inside its
 // segment, and no key or alias has one, so it is an unknown address.
 func (h *Handler) Register(mux *http.ServeMux) {

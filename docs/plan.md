@@ -315,3 +315,9 @@ Can start from the contract, using simulated responses. Merging requires the rea
   - Criteria: AC-LOD-01 to AC-LOD-05, AC-OPS-10
   - Verify: three consecutive approved runs, and a clean clone started by following only the README.
   - Result: AC-LOD-01 to AC-LOD-03 were met in three consecutive full runs on one commit and one set of volumes, with p99 of 7.7 to 9.0 ms in the realistic scenario and every `302` stored, and a clean clone started by following the README. The cause of the former stall is still not proven. See [State of the target](../load/README.md#state-of-the-target) and the "Measured" section of each ADR.
+- [x] **73 · Error pages**
+  - Goal: every error page that a person can open has the look of the app, by the decision of Mateus of 2026-12-27: the four of the redirect, the addresses that match no route, and those of NGINX, which also serves their font.
+  - Depends on: 72
+  - Owns: `server/internal/redirect/` for its pages, the line of `server/cmd/server/` that puts them in place, with its test, `deploy/nginx/nginx.conf`, `deploy/Dockerfile`, `deploy/smoke/smoke.sh`, and in the documents, "Pages outside the app" in `docs/design.md` and the role of NGINX in `docs/architecture.md`
+  - Criteria: AC-RED-04, AC-RED-05, AC-RED-06 and AC-OPS-06 (the look of their pages, with the same status codes)
+  - Verify: each page in the running environment, at 360 px and in desktop, with both instances stopped too, and the answers of the API are the same as before.
