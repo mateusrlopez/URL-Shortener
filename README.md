@@ -6,6 +6,10 @@ With an account, verified by email, you can create short links with a random key
 
 It is made of a Go modular monolith, a React web app, PostgreSQL, two Redis instances and NGINX.
 
+![A short link is created with the alias summer-sale, copied and opened, and then its visits are seen in the web app](docs/images/demo.gif)
+
+*Recorded in the running app, inside a drawn browser window. The accounts, links, destination page and earlier visits are made up.*
+
 ## What it is not
 
 - **It runs on one machine.** There is no deployment, and the credentials and secrets in the repository are development values. The two Go instances test shared state and the loss of a process, not capacity.
@@ -111,6 +115,12 @@ make e2e
 Chromium also needs some system libraries. If it does not start, install them for your distribution: [the CI workflow](.github/workflows/ci.yml) shows how it is done on Ubuntu.
 
 CI runs `make check`, checks that the generated code is current and runs `make e2e`. The failure and load tests never run in CI.
+
+Agents that make mockups or review screens use the `frontend-design` skill, from the official plugins of Claude Code. It is not needed to run or test the project:
+
+```sh
+claude plugin install frontend-design@claude-plugins-official
+```
 
 ## Load target
 

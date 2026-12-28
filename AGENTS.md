@@ -59,7 +59,7 @@ Every decision that needs Mateus is asked one at a time, whatever its subject:
 
 Before a slice builds a new screen, or changes the layout of an existing one, an agent makes mockups of it:
 
-- With the `frontend-design` skill, in `.claude/skills/`, and based on `docs/design.md`, which wins where they differ
+- With the `frontend-design` skill, installed as the [README](README.md#develop-and-test) says, and based on `docs/design.md`, which wins where they differ
 - In desktop and at 360 px, with every state that changes the layout
 - Mateus approves them or asks for changes. The implementer starts only after the approval
 - What the approval decides beyond `docs/design.md` goes into that document first
