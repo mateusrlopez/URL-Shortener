@@ -8,7 +8,7 @@ It is made of a Go modular monolith, a React web app, PostgreSQL, two Redis inst
 
 ![A short link is created with the alias summer-sale, copied and opened, and then its visits are seen in the web app](docs/images/demo.gif)
 
-*Recorded in the running app, inside a drawn browser window. The accounts, links, destination page and earlier visits are made up.*
+*Recorded in the running app, inside a drawn browser window. The account, the links and their dates, the destination page and the earlier visits are made up.*
 
 ## What it is not
 

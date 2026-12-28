@@ -68,7 +68,7 @@ Before a slice builds a new screen, or changes the layout of an existing one, an
 ## Roles
 
 - **Implementer:** works on one slice, in its own worktree, changing only the paths it owns.
-- **Reviewer:** a different agent. Checks each criterion against the code, not just whether tests pass, and reports without fixing.
+- **Reviewer:** a different agent. Checks each criterion against the code, not just whether tests pass, and reports without fixing. When a slice changes a screen, it also critiques the design with the `frontend-design` skill, only as points of attention: Mateus picks which ones to act on.
 
 ## Definition of done
 
