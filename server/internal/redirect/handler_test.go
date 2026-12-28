@@ -394,6 +394,8 @@ func TestPathsOutsideTheRoutes(t *testing.T) {
 	// An empty segment: mux redirects to the clean path, on the same host.
 	for path, clean := range map[string]string{
 		"//abcdefg": "/abcdefg", "/a//my-alias": "/a/my-alias", "///example.com": "/example.com",
+		// Even when the clean path has no route.
+		"//abc/def": "/abc/def", "/x/../y/z": "/y/z", "//api/none": "/api/none",
 	} {
 		got := s.do(t, http.MethodGet, path)
 		if got.status/100 != 3 || got.header.Get("Location") != clean {

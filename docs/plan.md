@@ -318,6 +318,6 @@ Can start from the contract, using simulated responses. Merging requires the rea
 - [x] **73 · Error pages**
   - Goal: every error page that a person can open has the look of the app, by the decision of Mateus of 2026-12-27: the four of the redirect, the addresses that match no route, and those of NGINX, which also serves their font.
   - Depends on: 72
-  - Owns: `server/internal/redirect/` for its pages, the line of `server/cmd/server/` that puts them in place, `deploy/nginx/nginx.conf`, `deploy/Dockerfile`, `deploy/smoke/smoke.sh`, and in the documents, "Pages outside the app" in `docs/design.md` and the role of NGINX in `docs/architecture.md`
+  - Owns: `server/internal/redirect/` for its pages, the line of `server/cmd/server/` that puts them in place, with its test, `deploy/nginx/nginx.conf`, `deploy/Dockerfile`, `deploy/smoke/smoke.sh`, and in the documents, "Pages outside the app" in `docs/design.md` and the role of NGINX in `docs/architecture.md`
   - Criteria: AC-RED-04, AC-RED-05, AC-RED-06 and AC-OPS-06 (the look of their pages, with the same status codes)
   - Verify: each page in the running environment, at 360 px and in desktop, with both instances stopped too, and the answers of the API are the same as before.

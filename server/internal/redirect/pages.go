@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"io"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -39,13 +40,14 @@ var (
 
 // NotFoundPage serves next, which routes with mux, except for a GET or HEAD that
 // matches no route: it gets the page of an unknown link instead of the plain
-// text of mux. The API keeps the answers of mux.
+// text of mux. The API keeps the answers of mux, and so does a path that mux
+// redirects to its clean form.
 //
 // It is not a route: a pattern for every path would also match a GET of an API
 // path that only has other methods, and hide its 405.
 func NotFoundPage(mux *http.ServeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !strings.HasPrefix(r.URL.Path, "/api/") {
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !strings.HasPrefix(r.URL.Path, "/api/") && isClean(r.URL.EscapedPath()) {
 			if _, pattern := mux.Handler(r); pattern == "" {
 				writePage(w, notFoundPage)
 				return
@@ -53,6 +55,13 @@ func NotFoundPage(mux *http.ServeMux, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isClean reports whether mux takes path as it is. It redirects one with an empty
+// or a dot segment before looking for a route.
+func isClean(name string) bool {
+	clean := path.Clean(name)
+	return name == clean || name == clean+"/"
 }
 
 func writePage(w http.ResponseWriter, p page) {

@@ -58,6 +58,9 @@ func TestIdentityRoutesAnswerOnTheApplicationHostOnly(t *testing.T) {
 			// The page of the redirect, whose database is down in this test.
 			"/abc1234":   {http.StatusServiceUnavailable, "text/html; charset=utf-8"},
 			"/a/example": {http.StatusServiceUnavailable, "text/html; charset=utf-8"},
+			// No route: the page of the redirect too, but not for the API.
+			"/abc/def":  {http.StatusNotFound, "text/html; charset=utf-8"},
+			"/api/none": {http.StatusNotFound, "text/plain; charset=utf-8"},
 		} {
 			rec := serveHost(a, http.MethodGet, host, path, "")
 			if contentType := rec.Header().Get("Content-Type"); rec.Code != want.status || contentType != want.contentType {

@@ -117,7 +117,7 @@ Whoever opens a short address that does not lead anywhere gets a page of the ser
 
 - "URL Shortener" in the header is only text, and there is no button: who arrives is a visitor of the link, and the home page would lead them to a login.
 - They load nothing but the font, which NGINX serves on the same domain. Without it, the text shows in the font of the system.
-- The API keeps its own answers, which the app reads. A malformed request that NGINX refuses by itself keeps the page of NGINX.
+- Any address under `/api`, on either domain, keeps the answers of the API, which the app reads. A malformed request that NGINX refuses by itself keeps the page of NGINX.
 
 ### Words
 
