@@ -177,7 +177,8 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*app, 
 		redisCache:   redisCache,
 		accounts:     accounts,
 		// Requests from another origin are refused before any route.
-		public:   httpserver.New(httpserver.Instrument(identity.RefuseOtherOrigins(mux), logger, metrics), logger),
+		public: httpserver.New(httpserver.Instrument(
+			redirect.NotFoundPage(mux, identity.RefuseOtherOrigins(mux)), logger, metrics), logger),
 		internal: httpserver.New(internalMux, logger),
 
 		eventsDB: eventsDB,

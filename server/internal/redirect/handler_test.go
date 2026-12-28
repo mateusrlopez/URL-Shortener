@@ -83,7 +83,7 @@ func serveRecording(t *testing.T, resolver redirect.Links, recorder redirect.Vis
 	httpserver.RegisterHealth(mux, readiness)
 	redirect.New(resolver, recorder, logger, now).Register(mux)
 
-	server := httptest.NewServer(httpserver.Instrument(mux, logger, observability.NewMetrics()))
+	server := httptest.NewServer(httpserver.Instrument(redirect.NotFoundPage(mux, mux), logger, observability.NewMetrics()))
 	t.Cleanup(server.Close)
 	client := server.Client()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -172,9 +172,10 @@ func (s *site) expect(t *testing.T, path string, status int, want string) {
 	if !strings.Contains(got.body, "<title>"+want+"</title>") {
 		t.Errorf("GET %s: body = %q, want the page %q", path, got.body, want)
 	}
-	// Self-contained: nothing to load from anywhere.
+	// Self-contained but for the font, which NGINX serves on the same domain.
+	body := strings.Replace(got.body, "url(/assets/figtree.woff2)", "", 1)
 	for _, external := range []string{"src=", "//", "@import", "url("} {
-		if strings.Contains(got.body, external) {
+		if strings.Contains(body, external) {
 			t.Errorf("GET %s: the page has %q", path, external)
 		}
 	}
@@ -386,11 +387,9 @@ func TestPathsOutsideTheRoutes(t *testing.T) {
 	t.Parallel()
 	s := serve(t, links.NewStore(redirectPool(t, downDatabase, 2)), time.Now)
 
-	// The 404 of mux.
+	// The page of an unknown link (AC-RED-04).
 	for _, path := range []string{"/", "/a/", "/abcdefg/", "/a/my-alias/", "/abcdefg/x", "/a/my-alias/x", "/b/abc"} {
-		if got := s.get(t, path); got.status != http.StatusNotFound || got.body != "" && got.body != "404 page not found\n" {
-			t.Errorf("GET %s = %d %q, want the 404 of mux", path, got.status, got.body)
-		}
+		s.expect(t, path, http.StatusNotFound, notFound)
 	}
 	// An empty segment: mux redirects to the clean path, on the same host.
 	for path, clean := range map[string]string{

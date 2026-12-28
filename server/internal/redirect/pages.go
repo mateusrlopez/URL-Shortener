@@ -1,9 +1,26 @@
 package redirect
 
 import (
+	_ "embed"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
+)
+
+// The pages are files because the image of NGINX has them too, for the errors
+// that it answers by itself (deploy/Dockerfile). Only NGINX uses
+// page-not-found.html. They follow "Pages outside the app" of docs/design.md,
+// and load nothing but the font, which NGINX serves.
+var (
+	//go:embed pages/not-found.html
+	notFoundHTML string
+	//go:embed pages/expired.html
+	expiredHTML string
+	//go:embed pages/deactivated.html
+	deactivatedHTML string
+	//go:embed pages/unavailable.html
+	unavailableHTML string
 )
 
 // page is a complete answer, fixed in advance: nothing from the request or from
@@ -14,36 +31,28 @@ type page struct {
 }
 
 var (
-	notFoundPage = newPage(http.StatusNotFound,
-		"Link not found", "There is no link at this address.")
-	expiredPage = newPage(http.StatusGone,
-		"Link expired", "This link has expired and no longer redirects.")
-	deactivatedPage = newPage(http.StatusGone,
-		"Link deactivated", "This link was deactivated and no longer redirects.")
-	unavailablePage = newPage(http.StatusServiceUnavailable,
-		"Temporarily unavailable", "The link could not be opened. Try again in a moment.")
+	notFoundPage    = page{http.StatusNotFound, notFoundHTML}
+	expiredPage     = page{http.StatusGone, expiredHTML}
+	deactivatedPage = page{http.StatusGone, deactivatedHTML}
+	unavailablePage = page{http.StatusServiceUnavailable, unavailableHTML}
 )
 
-// newPage builds a page that loads nothing: the style is inline, and the empty
-// icon keeps browsers from asking for one.
-func newPage(status int, title, text string) page {
-	return page{status: status, body: `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,">
-<title>` + title + `</title>
-<style>
-body { font-family: system-ui, sans-serif; margin: 4rem auto; max-width: 30rem; padding: 0 1rem; text-align: center; }
-</style>
-</head>
-<body>
-<h1>` + title + `</h1>
-<p>` + text + `</p>
-</body>
-</html>
-`}
+// NotFoundPage serves next, which routes with mux, except for a GET or HEAD that
+// matches no route: it gets the page of an unknown link instead of the plain
+// text of mux. The API keeps the answers of mux.
+//
+// It is not a route: a pattern for every path would also match a GET of an API
+// path that only has other methods, and hide its 405.
+func NotFoundPage(mux *http.ServeMux, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !strings.HasPrefix(r.URL.Path, "/api/") {
+			if _, pattern := mux.Handler(r); pattern == "" {
+				writePage(w, notFoundPage)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writePage(w http.ResponseWriter, p page) {
